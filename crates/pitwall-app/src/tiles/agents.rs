@@ -124,7 +124,8 @@ pub fn tool_names(cx: &App) -> Vec<String> {
 /// The skills for agents of the extensions (agent-tools.md §11.11) as
 /// agents get them: each extension that is on, whose `agents/SKILL.md`
 /// reads and whose tools agents may use now (Tile tools on, a tile's
-/// switch on), for the projects the user gave it to.
+/// switch on), for every project it is on for (all but the ones unticked
+/// on its card).
 pub fn skills(cx: &App) -> Vec<pitwall_core::rules::ext_skills::ExtSkill> {
     if !enabled(cx) {
         return Vec::new();
@@ -132,12 +133,12 @@ pub fn skills(cx: &App) -> Vec<pitwall_core::rules::ext_skills::ExtSkill> {
     let ui = crate::ui_state::get(cx);
     let mut out = Vec::new();
     for m in crate::extensions::enabled(&crate::extensions::found(cx), &ui) {
-        let projects = ui.extension(&m.id).skill_projects;
-        if projects.is_empty() || !m.contributes.tiles.iter().any(|t| t.agents && tile_on(&m.id, &t.id, cx)) {
+        let off = ui.extension(&m.id).projects_off;
+        if !m.contributes.tiles.iter().any(|t| t.agents && tile_on(&m.id, &t.id, cx)) {
             continue;
         }
         let Some(Ok(skill)) = crate::extensions::folder_of(&m.id, cx).and_then(|d| pitwall_core::extensions::agent_skill::read(&d, &m.id)) else { continue };
-        out.push(pitwall_core::rules::ext_skills::ExtSkill { id: m.id.clone(), name: m.name.clone(), description: skill.description.clone(), text: skill.for_agents(&m.name), projects });
+        out.push(pitwall_core::rules::ext_skills::ExtSkill { id: m.id.clone(), name: m.name.clone(), description: skill.description.clone(), text: skill.for_agents(&m.name), projects: vec![], all_but: Some(off) });
     }
     out
 }
@@ -150,22 +151,16 @@ pub fn sync_skills(cx: &App) {
     pitwall_core::rules::ext_skills::sync(&pitwall_core::rules::Dirs::of(e.paths()), &skills(cx));
 }
 
-/// Whether agents of `project` get extension `ext`'s skill.
+/// Whether agents of `project` get extension `ext`'s skill: it is on for
+/// that project.
 pub fn skill_in(ext: &str, project: &str, cx: &App) -> bool {
-    crate::ui_state::get(cx).extension(ext).skill_projects.iter().any(|p| p == project)
+    crate::extensions::agent_env::on_in(ext, project, cx)
 }
 
-/// Give agents of `project` extension `ext`'s skill, or take it away.
+/// Turn extension `ext` on or off for `project`: its skill and its
+/// variables.
 pub fn set_skill_in(ext: &str, project: &str, on: bool, cx: &mut App) {
-    let (e, p) = (ext.to_string(), project.to_string());
-    crate::ui_state::update(cx, |ui| {
-        *ui = std::mem::take(ui).with_extension(&e, |x| {
-            x.skill_projects.retain(|q| *q != p);
-            if on {
-                x.skill_projects.push(p.clone());
-            }
-        })
-    });
+    crate::extensions::agent_env::set_on_in(ext, project, on, cx)
 }
 
 /// A call placed and delivered, its answer still to come.

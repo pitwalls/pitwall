@@ -47,6 +47,7 @@
 
 pub mod activity;
 pub mod check;
+pub mod env;
 pub mod index;
 pub mod install;
 pub mod keys;
@@ -215,6 +216,9 @@ pub struct Manifest {
     /// permission (MiB, above [`TILE_SQL_MIB`], at most
     /// [`MAX_TILE_SQL_MIB`]).
     pub sql_mib: Option<u32>,
+    /// Format 2: the variables its component may set on agents with the
+    /// `agents.env` permission ([`env`]), as the manifest lists them.
+    pub env_names: Vec<String>,
 }
 
 /// A permission a manifest asks for, and why, in the extension's words.
@@ -476,6 +480,7 @@ impl Manifest {
             net_hosts: vec![],
             net_setting_hosts: vec![],
             sql_mib: None,
+            env_names: vec![],
         }
     }
 
@@ -990,6 +995,7 @@ pub fn parse_for(text: &str, pitwall: &str) -> Result<Manifest, String> {
     let memory_mib = if format >= 2 { parse_memory(obj.get("permissions"))? } else { None };
     let (net_hosts, net_setting_hosts) = if format >= 2 { parse_net(obj.get("permissions"), &settings)? } else { (vec![], vec![]) };
     let sql_mib = if format >= 2 { parse_sql(obj.get("permissions"))? } else { None };
+    let env_names = if format >= 2 { env::parse_names(obj.get("permissions"))? } else { vec![] };
     // Each tile tool's name, as agents get it, within what they take.
     for t in contributes.tiles.iter().filter(|t| t.agents) {
         tools::check_mcp_name(id, None)?;
@@ -1031,7 +1037,7 @@ pub fn parse_for(text: &str, pitwall: &str) -> Result<Manifest, String> {
     }
     check_web_views(&contributes, &settings)?;
     let Listing { tagline, categories, homepage, repository, license, screenshots } = listing;
-    Ok(Manifest { id: id.to_string(), name, version, demo, docs, icon, icon_file, description, tagline, categories, homepage, repository, license, screenshots, settings, adapter, agent_env, match_agents, actions, source, format, pitwall: min_pitwall, permissions, contributes, service, update, memory_mib, net_hosts, net_setting_hosts, sql_mib })
+    Ok(Manifest { id: id.to_string(), name, version, demo, docs, icon, icon_file, description, tagline, categories, homepage, repository, license, screenshots, settings, adapter, agent_env, match_agents, actions, source, format, pitwall: min_pitwall, permissions, contributes, service, update, memory_mib, net_hosts, net_setting_hosts, sql_mib, env_names })
 }
 
 /// The longest tagline.

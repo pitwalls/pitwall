@@ -83,6 +83,9 @@ done.
   - `memory` (more than 64 MiB, at most 512) and `sql` (more than 100 MiB,
     at most 2048): `{ "reason": "…", "mib": 128 }`, granted with the
     extension.
+  - `agents.env`: `{ "reason": "…", "names": ["MY_URL"] }`, the variables
+    it may set on agents (≤ 16; `PATH`, `PITWALL_*`, loader, proxy, `GIT_*`
+    and agents' own login variables refused).
 - `"badges": true` and `"asks": true` in `contributes` let the tile put
   badges on sidebar rows and questions in the floating control.
 - **Toolbar button** (at most one): `"contributes": { "toolbar": { "icon":
@@ -386,6 +389,11 @@ impl MyTile {
 - `agents::queue_add(&id, text)` (`agents.queue`): into the agent's Next
   up, marked "From <name>", waiting for the user's Send. ≤ 4 000
   characters; 3 waiting per agent; one per agent every 10 s (`Busy`).
+- `agents::set_env(&[("MY_URL", "{setting:server}"), ("MY_SESSION", "{agent_id}")])`
+  (`agents.env`): variables on agents Pitwall starts from now on in the
+  projects it is on for; the whole set; values plain text, a plain
+  `{setting:KEY}` (never a secret), `{agent_name}`, `{agent_id}`,
+  `{project}`.
 - `badges::set(&[Badge::count(Row::Agent(id), 2).tone(Tone::Warn)])`
   (`"badges": true`): the whole set each time, `&[]` clears.
 - `asks::set(&[Ask::new("id", "Question?").suggest("Yes").blocking()])`

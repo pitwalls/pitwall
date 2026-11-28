@@ -732,6 +732,7 @@ impl SettingsView {
             if on {
                 card = card.children(self.permissions_view(ui, &m, cx));
                 card = card.children(self.agent_tiles_view(ui, &m, cx));
+                card = card.children(Self::projects_view(ui, &m, cx));
                 card = card.children(Self::contributions(ui, &m).map(|d| d.pt(px(10.)).border_t_1().border_color(ui.t.line)));
                 card = card.children(Self::toolbar_row(ui, &m, cx));
             } else if asked_here {
@@ -1712,6 +1713,8 @@ mod page_tests;
 mod page_shots;
 #[cfg(test)]
 mod media_shots;
+#[cfg(test)]
+mod agent_env_shots;
 
 #[cfg(test)]
 mod tests {

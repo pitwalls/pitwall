@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use pitwall_core::extensions::permissions::{AGENTS_QUEUE, AGENTS_READ, PROJECTS_READ};
+use pitwall_core::extensions::permissions::{AGENTS_ENV, AGENTS_QUEUE, AGENTS_READ, PROJECTS_READ};
 use serde_json::{json, Value};
 
 use crate::bindings::pitwall::tile::{agents, asks, badges, status};
@@ -86,6 +86,9 @@ pub(crate) struct Group {
     /// The manifest contributes `status`.
     pub status: bool,
     pub methods: Arc<dyn Methods>,
+    /// The variables its `agents.env` permission lists (`set-env` may set
+    /// only these).
+    pub env_names: Vec<String>,
     noted: BTreeSet<String>,
     /// The badges it set last, as shown (a grant taken back drops the
     /// ones that need it).
@@ -94,12 +97,17 @@ pub(crate) struct Group {
 
 impl Group {
     pub fn new(badges: bool, asks: bool, methods: Arc<dyn Methods>) -> Group {
-        Group { badges, asks, status: false, methods, noted: BTreeSet::new(), shown: Vec::new() }
+        Group { badges, asks, status: false, methods, env_names: Vec::new(), noted: BTreeSet::new(), shown: Vec::new() }
     }
 
     /// With the status, when `m` contributes it.
     pub fn with_status(self, m: &pitwall_core::extensions::Manifest) -> Group {
         Group { status: m.tile_status(), ..self }
+    }
+
+    /// With the variables `m`'s `agents.env` lists.
+    pub fn with_env(self, m: &pitwall_core::extensions::Manifest) -> Group {
+        Group { env_names: m.env_names.clone(), ..self }
     }
 }
 
@@ -185,6 +193,26 @@ impl agents::Host for HostState {
             return Err(HostError::TooLarge);
         }
         self.method("queue.add", json!({ "agentId": agent, "text": text })).map(|_| ())
+    }
+
+    fn set_env(&mut self, vars: Vec<agents::EnvVar>) -> Result<(), HostError> {
+        if !self.grants.has(AGENTS_ENV) {
+            return Err(HostError::Denied);
+        }
+        if !self.count_call() {
+            return Err(HostError::Busy);
+        }
+        let pairs: Vec<(String, String)> = vars.into_iter().map(|v| (v.name, v.value)).collect();
+        match pitwall_core::extensions::env::check_set(&self.group.env_names, &self.setting_defs, &pairs) {
+            Ok(set) => {
+                self.pending.push(crate::host::Pending::Ui(UiRequest::AgentEnv(set)));
+                Ok(())
+            }
+            Err(why) => {
+                self.host_log(LogLevel::Warn, format!("agents.set-env: {why}; the variables stay as they were"));
+                Err(HostError::Invalid(why))
+            }
+        }
     }
 }
 

@@ -63,6 +63,11 @@ pub const FILES_WRITE: &str = "files.write";
 /// (`contributes.tiles[].shortcut`). Never on by default: its keys are
 /// bound only once the user grants it.
 pub const SHORTCUT: &str = "shortcut";
+/// Set the variables the manifest names (`{"reason": …, "names": [...]}`)
+/// on agents Pitwall starts in the projects the extension is on for,
+/// from the next start (docs/spec/tile-sdk/platform-services.md §14.6,
+/// [`super::env`]). Never on by default.
+pub const AGENTS_ENV: &str = "agents.env";
 
 /// How much a permission lets an extension do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +107,7 @@ pub fn action_needs(m: &str) -> Option<&'static str> {
 }
 
 /// Every permission this Pitwall knows, the ones it serves first.
-pub const ALL: [Permission; 15] = [
+pub const ALL: [Permission; 16] = [
     Permission { name: AGENTS_READ, title: "Read your agents", detail: "Their names, projects, folders, branches and statuses, and their changes as they happen. A status can quote what an agent is waiting on (a command it asks to run). Never what is on their screens.", risk: Risk::Medium, risk_note: None, available: true },
     Permission { name: PROJECTS_READ, title: "Read your projects", detail: "The folders of the projects in Pitwall.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: WORKTREES_READ, title: "Read your worktrees", detail: "Each project's git worktrees: their folders, branches and the agent working in each.", risk: Risk::Low, risk_note: None, available: true },
@@ -117,6 +122,7 @@ pub const ALL: [Permission; 15] = [
     Permission { name: SQL, title: "Keep a larger database", detail: "Its tiles' own database may grow to the size shown instead of the 100 MiB every extension gets. Only its own data: it gives no access to anything else.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: FILES_READ, title: "Read files in your projects", detail: "Its tiles may read the files of the project each one is open in (its space, or the agent it opened next to) and follow their changes. Never .git, never another project. What they read, a .env file too, can reach the servers it may connect to.", risk: Risk::Medium, risk_note: None, available: true },
     Permission { name: FILES_WRITE, title: "Change files in your projects", detail: "Its tiles may write, make, rename and move to the Trash files of the project each one is open in. Never .git or Pitwall's own files, never another project.", risk: Risk::High, risk_note: Some("You and your agents run what is in your projects: a file it changes (a script, a config, a test) changes what runs next. Removed files go to the Trash."), available: true },
+    Permission { name: AGENTS_ENV, title: "Set variables on your agents", detail: "Agents Pitwall starts from now on, in the projects you leave ticked on its card, get the variables listed here. Their values are shown on its card: plain text, its own settings, or the agent's name, session and project. Never a secret.", risk: Risk::Medium, risk_note: Some("An agent and the tools it runs read these variables: a value that points somewhere else changes where they connect."), available: true },
     Permission { name: SHORTCUT, title: "Use a keyboard shortcut", detail: "The keys listed here open its tile from anywhere in Pitwall. Pitwall's own shortcuts always stay Pitwall's; you can change the keys in its card.", risk: Risk::Low, risk_note: None, available: true },
 ];
 
@@ -144,6 +150,7 @@ pub fn listed(m: &Manifest, name: &str) -> Vec<String> {
     match name {
         NET => m.net_hosts.iter().map(|h| h.written()).chain(m.net_setting_hosts.iter().map(|k| setting_host_words(m, k))).collect(),
         FILES_READ | FILES_WRITE => vec![FILES_SCOPE.to_string()],
+        AGENTS_ENV => m.env_names.clone(),
         SHORTCUT => m.contributes.tiles.iter().filter_map(|t| t.shortcut.as_ref().map(|k| format!("{}: {}", t.title, super::keys::shortcut_label(k, crate::platform::MAC)))).collect(),
         _ => vec![],
     }
@@ -189,7 +196,7 @@ pub fn available(name: &str) -> bool {
 /// only read (and notifications), yes; any that acts (showing, focusing,
 /// queueing, starting), never.
 pub fn on_by_default(name: &str) -> bool {
-    find(name).is_some_and(|p| p.available && p.risk != Risk::High) && !ACTION_METHODS.iter().any(|(_, p)| *p == name) && name != SHORTCUT
+    find(name).is_some_and(|p| p.available && p.risk != Risk::High) && !ACTION_METHODS.iter().any(|(_, p)| *p == name) && name != SHORTCUT && name != AGENTS_ENV
 }
 
 /// Why `name` can't be granted here, in a few words; `None` when it can.
@@ -259,6 +266,9 @@ pub fn after_update(old: &Manifest, new: &Manifest, decisions: &Decisions) -> De
     if new.net_hosts.iter().any(|h| !was.contains(&h.written())) || new.net_setting_hosts.iter().any(|k| !old.net_setting_hosts.contains(k)) {
         out.remove(NET);
     }
+    if new.env_names.iter().any(|n| !old.env_names.contains(n)) {
+        out.remove(AGENTS_ENV);
+    }
     out
 }
 
@@ -305,6 +315,22 @@ mod tests {
         assert!(!after_update(&plain, &both, &d).contains_key(NET), "a new setting host: asked again");
         assert!(after_update(&both, &both, &d).contains_key(NET));
     }
+    /// `agents.env`: off by default, its names listed as written, asked
+    /// again when an update adds a name.
+    #[test]
+    fn agents_env_lists_its_names_and_asks_again_for_a_new_one() {
+        let with = |names: &str| crate::extensions::parse(&format!(r#"{{"v": 2, "id": "x", "name": "X", "permissions": {{"agents.env": {{"reason": "So its plugin finds the server", "names": {names}}}}}}}"#)).unwrap();
+        let one = with(r#"["X_URL"]"#);
+        let two = with(r#"["X_URL", "X_AGENT"]"#);
+        assert_eq!(listed(&two, AGENTS_ENV), ["X_URL", "X_AGENT"]);
+        assert!(!on_by_default(AGENTS_ENV));
+        let mut d = Decisions::new();
+        d.insert(AGENTS_ENV.into(), Decision { granted: true, at: 1 });
+        assert!(after_update(&two, &one, &d).contains_key(AGENTS_ENV), "fewer names: kept");
+        assert!(!after_update(&one, &two, &d).contains_key(AGENTS_ENV), "a new name: asked again");
+        assert!(crate::extensions::parse(r#"{"v": 2, "id": "x", "name": "X", "permissions": {"agents.env": {"reason": "r", "names": ["PATH"]}}}"#).unwrap_err().contains("may not set"));
+    }
+
     use crate::extensions::{PermissionAsk, Manifest};
 
     fn asking(names: &[&str]) -> Manifest {

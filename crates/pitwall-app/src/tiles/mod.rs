@@ -1274,6 +1274,8 @@ fn ui_request(id: &str, req: UiRequest, cx: &mut App) {
         UiRequest::ScrollTo { .. } | UiRequest::Badges(_) | UiRequest::Asks(_) | UiRequest::AskResult { .. } | UiRequest::Status { .. } | UiRequest::PutImage { .. } | UiRequest::DropImage(_) => {}
         // As for an agent that needs the user (not while Pitwall is in
         // front), and a toast with Open in the main window.
+        // Its variables on agents, kept for the agents started from now on.
+        UiRequest::AgentEnv(vars) => crate::extensions::agent_env::set(id, vars, cx),
         UiRequest::Notify { title, body } => {
             crate::platform::notify_attention(format!("{name}: {title}"), body.clone(), cx);
             let open = crate::extensions::manifest_of(id, cx).and_then(|m| m.contributes.tiles.first().map(|t| t.id.clone())).map(|view| pitwall_core::extensions::view::Open::View { view, item: None });
