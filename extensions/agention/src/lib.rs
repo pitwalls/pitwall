@@ -193,6 +193,7 @@ impl Inbox {
         if result.is_err() { self.refreshing = false; self.problem("Could not start the inbox request. Check its network permission.", false); self.schedule(cx, None); }
     }
     fn load_next(&mut self, mut keys: Vec<ThreadKey>, cx: &mut Cx<Self>) {
+        if self.signed_out { self.refreshing = false; return; }
         let Some(key) = keys.pop() else {
             self.refreshing = false; self.publish();
             if std::mem::take(&mut self.refresh_again) { self.refresh(cx); } else { self.start_poll(cx); }
@@ -211,7 +212,9 @@ impl Inbox {
                     let through = d.messages.iter().map(|m| m.seq).max().unwrap_or(after);
                     messages.append(&mut d.messages);
                     if through < d.thread.last_seq && through > after { t.detail_page(key, through, messages, rest, cx); return; }
-                    d.messages = messages; t.details.insert(key, d); t.publish(); cx.notify();
+                    d.messages = messages; t.details.insert(key, d);
+                    if rest.is_none() { t.publish(); }
+                    cx.notify();
                 } else { t.problem("The server returned an unreadable thread.", false); }
             }
             if let Some(rest) = rest { t.load_next(rest, cx); }
