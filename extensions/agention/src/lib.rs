@@ -171,7 +171,7 @@ impl Inbox {
         let path = format!("/api/operator/v1/threads?group=agent&limit=100{}", cursor.map(|c| format!("&cursor={}", encode(&c))).unwrap_or_default());
         let result = cx.fetch(self.request(&path), move |t, r, cx| {
             if generation != t.generation { return; }
-            let Some(r) = t.response(r, cx) else { t.refreshing = false; return; };
+            let Some(r) = t.response(r, cx) else { t.refreshing = false; cx.notify(); return; };
             match r.json::<ThreadPage>() {
                 Ok(page) => {
                     all.extend(page.threads);
@@ -216,7 +216,7 @@ impl Inbox {
         match cx.fetch(self.request(&path).timeout(Duration::from_secs(30)), move |t, r, cx| {
             if generation != t.generation { return; }
             t.poll = None;
-            let Some(r) = t.response(r, cx) else { return; };
+            let Some(r) = t.response(r, cx) else { cx.notify(); return; };
             match r.json::<WaitPage>() {
                 Ok(page) => {
                     t.since = Some(page.since); t.backoff = 1;
@@ -239,6 +239,7 @@ impl Inbox {
     }
     fn response(&mut self, r: Result<net::Response, net::Error>, cx: &mut Cx<Self>) -> Option<net::Response> {
         match r {
+            Ok(r) if self.signed_out => { let _ = r; None }
             Ok(r) if r.ok() => { self.error = None; status::set(status::State::Ready, "Connected"); Some(r) }
             Ok(r) if r.status == 401 || r.status == 404 => {
                 self.problem(if r.status == 401 { "Your API key is missing, expired or revoked. Replace it in Setup." } else { "The API key needs threads:read, threads:write and sessions:read, or the server does not support operator v1." }, true); None

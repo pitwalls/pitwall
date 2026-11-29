@@ -92,3 +92,35 @@ fn wait_reuses_cursor_and_never_overlaps() {
     assert_eq!(s.waits.len(),1);
     assert!(s.requests.iter().any(|(_,url,_)| url.contains("since=position-next")));
 }
+#[test]
+fn floating_control_answers_have_the_same_take_back_window() {
+    let (fake,mut tile)=start();
+    tile.wait_for_text("Publish this release?",Duration::from_secs(3));
+    let id=tile.asks()[0].id.clone();
+    tile.answer(&id,&[1]);
+    assert!(fake.state.lock().unwrap().writes.is_empty());
+    tile.advance(Duration::from_secs(6));
+    assert_eq!(fake.state.lock().unwrap().writes[0]["answers"][0]["picks"],serde_json::json!([1]));
+}
+#[test]
+fn unconfirmed_write_retries_with_the_same_id_and_body() {
+    let (fake,mut tile)=start();
+    tile.wait_for_text("Publish this release?",Duration::from_secs(3));
+    fake.state.lock().unwrap().fail_write=true;
+    tile.click_label("Decline").advance(Duration::from_secs(6));
+    tile.click_label("Retry");
+    let s=fake.state.lock().unwrap();
+    let posts:Vec<_>=s.requests.iter().filter(|(method,_,_)|method=="POST").collect();
+    assert_eq!(posts.len(),2);
+    assert_eq!(posts[0].2,posts[1].2);
+    assert_eq!(s.writes.len(),1);
+}
+#[test]
+fn absent_key_never_starts_an_authenticated_request() {
+    let fake=Arc::new(Operator::default()); let f=fake.clone();
+    let mut tile=Harness::build(env!("CARGO_MANIFEST_DIR")).setting("server","https://operator.example").grant("net")
+        .serve(move |req,reply|f.handle(req,reply)).open("main");
+    assert!(tile.find_text("Add an operator API key").is_some(),"{}",tile.text_snapshot());
+    tile.advance(Duration::from_secs(30));
+    assert!(fake.state.lock().unwrap().requests.is_empty());
+}

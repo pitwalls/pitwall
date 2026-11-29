@@ -24,7 +24,7 @@ impl Operator {
         s.requests.push((req.method.clone(),req.url.to_string(),body.clone()));
         // Reference is resolved by Pitwall before the fake receives the request.
         if s.reject || !req.headers.iter().any(|h| h.name.eq_ignore_ascii_case("authorization") && h.value == "Bearer test-operator-key") {
-            respond(req,reply,401,json!({"error":"unauthenticated"})); return;
+            respond(req,reply,401,json!({"error":{"code":"unauthenticated","message":"Sign in with an operator API key"}})); return;
         }
         let result = if path == "/api/operator/v1/sessions" {
             json!({"agents":[{"agent":"builder","tags":[],"sessions":[{"session":"agent-one","status":{"state":"working","title":"Prepare release"}}],"truncated":false}]})
@@ -38,7 +38,7 @@ impl Operator {
         } else if path.ends_with("/messages") && req.method == "POST" {
             assert_eq!(body["seen_through"],3,"only acknowledge messages actually loaded");
             assert!(body["request_id"].as_str().is_some_and(|id| !id.is_empty()));
-            if s.fail_write { s.fail_write = false; respond(req,reply,503,json!({"error":"busy"})); return; }
+            if s.fail_write { s.fail_write = false; respond(req,reply,503,json!({"error":{"code":"internal","message":"Try again"}})); return; }
             if !s.writes.iter().any(|w| w["request_id"] == body["request_id"]) {
                 if let Some(answer) = body["answers"].as_array().and_then(|a| a.first()) {
                     assert_eq!(answer["ask"],2);
@@ -60,5 +60,5 @@ impl Operator {
         for reply in waits { reply(Ok(NetResponse {status:200,headers:vec![],body:serde_json::to_vec(&json!({"threads":[],"since":"position-next"})).unwrap(),url:"https://operator.example/api/operator/v1/wait".into()})); }
     }
 }
-fn thread(s: &State) -> Value { json!({"agent":"builder","session":"agent-one","number":7,"title":"Release approval","last_seq":3,"unread":if s.read {0}else{1},"open_asks":{"count":if s.answered {0}else{1}}}) }
+fn thread(s: &State) -> Value { json!({"agent":"builder","session":"agent-one","number":7,"title":"Release approval","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","last_seq":3,"read_through":0,"message_count":1,"archived":s.archived,"status":if s.answered {"answered"}else{"open"},"links":{"pull_requests":0,"branches":0},"credential_active":true,"unread":if s.read {0}else{1},"open_asks":{"count":if s.answered {0}else{1},"asks":if s.answered {vec![]}else{vec![json!({"number":2,"seq":3})]},"blocking":!s.answered,"overdue":false}}) }
 fn respond(req: NetRequest, reply: NetReply, status:u16, body:Value) { reply(Ok(NetResponse {status, headers:vec![],body:serde_json::to_vec(&body).unwrap(),url:req.url.to_string()})); }

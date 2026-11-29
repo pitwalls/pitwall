@@ -34,3 +34,7 @@ strip = true
 
 # A project of its own, even inside another Cargo workspace's folder.
 [workspace]
+
+# Keep Wasmtime fast enough for the harness's virtual-clock tests.
+[profile.dev.package."*"]
+opt-level = 2

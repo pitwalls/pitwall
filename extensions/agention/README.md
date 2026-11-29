@@ -1,30 +1,41 @@
-# Agention
+# Agention (3.0 preview)
 
-A checklist you add to, tick and filter; an agent can open it with a list to show (input.schema.json).
+Your agents’ threads and questions in one Pitwall tile. Threads are grouped
+by agent and session. Pick suggested answers, write your own words, decline,
+or reply to the thread; every send has a five second Undo window. Mark read
+and Archive apply only through messages the tile has loaded.
 
-A [Pitwall](https://github.com/pitwalls/pitwall) tile, written in Rust with
-`pitwall-extension` (preview: WIT `pitwall:tile@0.1.0`).
+The inbox connects to the server’s operator v1 API. Its operator API key needs
+`threads:read`, `threads:write`, and `sessions:read`. Pitwall keeps the key in
+its secure store and adds it to requests by reference; the tile never reads it.
+A missing, revoked, expired or insufficiently scoped key shows a setup message.
+
+Allow network access to your server and agent access for counts and questions
+beside the matching agent. Matching uses the session’s stable agent ID, never
+its display name. Allow the shortcut permission to open the inbox with ⌘⇧U.
+The toolbar count shows open asks. One long poll follows the server cursor;
+connection failures retry with backoff and rate limits respect `Retry-After`.
+Failed message sends keep their original request IDs when retried.
+
+This is the inbox implementation (plan item 8b1). The Setup view, server and
+plugin management, bundled update, and screenshots follow in items 8b2–8b5.
+The server address and `apiKey` setting names are kept for those integrations.
 
 ## Develop
 
+This extension was generated fresh with `pitwall extension new --template
+list --sdk ../.. --no-skill`, then implemented against the public SDK and
+[Agention 0.8.0’s operator API](https://github.com/WayfarerLabs/agention/blob/v0.8.0/docs/operator-api.md).
+No adapter or previous tile source was reused.
+
 ```sh
-rustup target add wasm32-wasip2   # once
-pitwall extension dev             # build, check, load into Pitwall; again on every save
-cargo test                        # the tests in tests/ run the built tile
-pitwall extension check .         # the manifest, the component and its limits
+cargo test                         # neutral in-memory API; no real server
+cargo build --release --target wasm32-wasip2
+cp target/wasm32-wasip2/release/agention.wasm tile.wasm
+pitwall extension check .           # offline manifest/component checks
 ```
 
-`pitwall extension dev` builds with `cargo build --release --target
-wasm32-wasip2`, copies the component to `tile.wasm` beside
-`extension.json`, checks it, and asks the running Pitwall to load it as a
-development extension (reloaded after each build, keeping its state).
-
-## Files
-
-| File | What |
-|---|---|
-| `extension.json` | The manifest: id, name, version, the tile (`contributes.tiles`), settings, permissions with your reasons |
-| `src/lib.rs` | The tile: state, `render`, listeners |
-| `tests/` | Tests with `pitwall-extension-test` |
-| `input.schema.json` | What the tile can be opened with (by you or an agent), as a JSON schema |
-| `AGENTS.md` | Where the authoring skill is, for the coding agent working here |
+`src/model.rs` holds the subset of the operator v1 schema used here;
+`src/lib.rs` contains the inbox and request controller. `tests/fake/` models
+the API’s authentication, message IDs, seen cursors and read/archive marks.
+Tests use the public harness and virtual clock, with no sockets or keychain.
