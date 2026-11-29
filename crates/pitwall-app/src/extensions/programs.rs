@@ -262,7 +262,7 @@ impl Programs {
 
     fn refuse(&mut self, id: &str, gen: u64, request: &Request, why: String, cx: &mut Context<Self>) {
         let n = name(request);
-        if let Some(m) = self.managed.get_mut(id) { m.pending.remove(&n); m.cancelled_pending.remove(&n); m.remember(n.clone(), supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() }); }
+        if let Some(m) = self.managed.get_mut(id).filter(|m| m.generation == gen) { m.pending.remove(&n); m.cancelled_pending.remove(&n); m.remember(n.clone(), supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() }); }
         send(id, gen, Reply::Event(supervisor::Event::Changed { name: n, status: supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() } }), cx);
         match request {
             Request::Run { task, .. } => send(id, gen, Reply::Event(supervisor::Event::Finished { task: *task, exit: None, stdout: String::new(), stderr: why.clone(), private_output: false }), cx),
@@ -274,7 +274,7 @@ impl Programs {
     }
 
     fn approved(&mut self, id: &str, gen: u64, request: Request, approved: Prepared, always: bool, cx: &mut Context<Self>) {
-        if self.managed.get(id).is_some_and(|m| m.cancelled_pending.contains(&name(&request))) {
+        if self.managed.get(id).is_some_and(|m| m.generation == gen && m.cancelled_pending.contains(&name(&request))) {
             self.refuse(id, gen, &request, "The program was stopped while approval was pending. Nothing was run.".into(), cx); return;
         }
         if !granted(id, cx) || self.held.contains(id) || generation(id, cx) != Some(gen) || self.managed.get(id).is_none_or(|m| m.cancelled.load(Ordering::Acquire)) {
@@ -427,12 +427,16 @@ impl Programs {
         let activity_guard = current.supervisor.track_activity();
         let (sender, ext, task) = (self.sender.clone(), id.to_string(), *task);
         activity(id, "programs: download", format!("{} → {} (SHA-256 {})", req.url, req.to, req.sha256), None, cx);
-        cx.background_executor().spawn(async move {
+        // Bounded native workers keep blocking HTTP and unpacking off
+        // GPUI's shared background executor as well as its UI thread.
+        if let Err(e) = std::thread::Builder::new().name("extension-download".into()).spawn(move || {
             let _serialize = lock.lock().unwrap();
             let fetch = super::program_download::Https { cancelled };
             let outcome = pitwall_core::extensions::downloads::download(&data, &allowed, &req, &fetch).map(|i| i.path);
             drop(activity_guard);
             let _ = sender.unbounded_send((ext, gen, Reply::Downloaded { task, outcome }));
-        }).detach();
+        }) {
+            self.refuse(id, gen, &request, format!("Couldn't start the download worker: {e}"), cx);
+        }
     }
 }

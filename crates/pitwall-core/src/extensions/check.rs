@@ -1445,6 +1445,17 @@ mod tests {
     }
 
     #[test]
+    fn check_lists_program_patterns_and_agent_variable_names_as_written() {
+        let m = super::super::parse(r#"{"v":2,"id":"helper","name":"Helper","permissions":{"programs":{"reason":"Local helper","commands":[{"command":"helper","args":["say","*"]}],"downloads":["https://files.example.com/releases/*"]},"agents.env":{"reason":"Plugin address","names":["HELPER_URL"]}}}"#).unwrap();
+        let report = Report { does: does(&m, None), ..Default::default() }.text();
+        assert!(report.contains("helper say '*'"), "{report}");
+        assert!(report.contains("Download: https://files.example.com/releases/*"), "{report}");
+        assert!(report.contains("HELPER_URL"), "{report}");
+        assert!(!report.contains("It runs no program of its own"), "{report}");
+        assert!(super::super::parse(r#"{"v":2,"id":"helper","name":"Helper","permissions":{"programs":{"reason":"Local helper","commands":[{"command":"python3","args":["**"]}]}}}"#).unwrap_err().contains("Shells and interpreters"));
+    }
+
+    #[test]
     fn check_says_what_is_wrong_and_what_it_does() {
         let t = crate::testing::TempDir::new("check");
         let r = check(&t.path().join("nope"), None);

@@ -14,7 +14,7 @@ impl Fetcher for Https {
     fn still_allowed(&self) -> bool { !self.cancelled.load(Ordering::Acquire) }
 
     fn get(&self, url: &str, allowed: &[String], limit: u64) -> Result<Vec<u8>, String> {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout(Duration::from_secs(180)).redirects(0).https_only(true).user_agent(concat!("pitwall/", env!("CARGO_PKG_VERSION"))).build();
+        let agent = ureq::AgentBuilder::new().try_proxy_from_env(false).timeout_connect(Duration::from_secs(15)).timeout(Duration::from_secs(180)).redirects(0).https_only(true).user_agent(concat!("pitwall/", env!("CARGO_PKG_VERSION"))).build();
         let mut address = url.to_string();
         for _ in 0..=5 {
             if !self.still_allowed() { return Err("The download was cancelled.".into()); }
