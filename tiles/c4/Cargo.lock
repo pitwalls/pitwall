@@ -1306,6 +1306,7 @@ dependencies = [
  "sha2",
  "similar",
  "toml",
+ "url",
  "uuid",
  "widestring",
  "windows-sys 0.61.2",

@@ -63,6 +63,7 @@ pub struct TileHandle {
     id: String,
     tx: mpsc::Sender<Msg>,
     stop: Arc<AtomicBool>,
+    secret_reach: Arc<std::sync::RwLock<crate::net::Reach>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -118,6 +119,9 @@ impl TileHandle {
     /// badges on rows it may no longer see go. (The memory limit and the
     /// database's size are set at start: they apply after a restart.)
     pub fn set_grants(&self, grants: Grants) -> bool {
+        // Secret-bearing sends observe a revoke immediately, even while
+        // the component is busy and has not handled the queued update.
+        *self.secret_reach.write().unwrap_or_else(|e| e.into_inner()) = grants.reach();
         self.post(Msg::Grants(grants))
     }
 
@@ -212,18 +216,20 @@ pub(crate) fn spawn(host: TileHost, ext: Extension, options: StartOptions, mut s
     let stop = Arc::new(AtomicBool::new(false));
     let id = ext.id().to_string();
     let flag = stop.clone();
+    let secret_reach = Arc::new(std::sync::RwLock::new(options.grants.reach()));
+    let live_reach = secret_reach.clone();
     let done = tx.clone();
     let thread = std::thread::Builder::new()
         .name(format!("tile:{id}"))
         .spawn(move || {
-            let reason = match Worker::start(&host, &ext, options, rx, done, flag, &mut sink) {
+            let reason = match Worker::start(&host, &ext, options, rx, done, (flag, live_reach), &mut sink) {
                 Ok(mut w) => w.run().err().unwrap_or(StopReason::Stopped),
                 Err(reason) => reason,
             };
             sink(TileOutput::Stopped(reason));
         })
         .map_err(|e| LoadError::Host(e.to_string()))?;
-    Ok(TileHandle { id, tx, stop, thread: Some(thread) })
+    Ok(TileHandle { id, tx, stop, secret_reach, thread: Some(thread) })
 }
 
 struct Worker<'a> {
@@ -273,7 +279,8 @@ fn stop_reason(e: &wasmtime::Error, call: &'static str, limit: Duration, stop: &
 }
 
 impl<'a> Worker<'a> {
-    fn start(host: &TileHost, ext: &Extension, options: StartOptions, rx: mpsc::Receiver<Msg>, done: mpsc::Sender<Msg>, stop: Arc<AtomicBool>, sink: &'a mut Sink) -> Result<Worker<'a>, StopReason> {
+    fn start(host: &TileHost, ext: &Extension, options: StartOptions, rx: mpsc::Receiver<Msg>, done: mpsc::Sender<Msg>, control: (Arc<AtomicBool>, Arc<std::sync::RwLock<crate::net::Reach>>), sink: &'a mut Sink) -> Result<Worker<'a>, StopReason> {
+        let (stop, secret_reach) = control;
         let inner = host.inner();
         let data_dir = &inner.config.data_dir;
         let wasm = ext.read_wasm().map_err(|e| StopReason::LoadFailed(e.to_string()))?;
@@ -314,8 +321,10 @@ impl<'a> Worker<'a> {
             known_views: ext.tiles().iter().map(|t| t.id.clone()).collect(),
             setting_defs: manifest.settings.clone(),
             settings: data.settings(),
+            secret_data: data.clone(),
             secrets: inner.config.secrets.clone(),
             grants: options.grants.clone(),
+            secret_reach,
             kv,
             stdout,
             stderr,
@@ -864,4 +873,22 @@ fn coalesce(batch: &mut Vec<Msg>) {
     let keep: Vec<bool> = batch.iter().rev().map(|m| key(m).is_none_or(|k| seen.insert(k))).collect();
     let mut keep = keep.into_iter().rev();
     batch.retain(|_| keep.next().unwrap_or(true));
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn revoking_secret_reach_does_not_wait_for_the_worker() {
+        let (tx, rx) = mpsc::channel();
+        let reach = Arc::new(std::sync::RwLock::new(crate::net::Reach {
+            hosts: pitwall_core::extensions::net::parse_hosts(&["api.example.com"]).unwrap(), own_server: None,
+        }));
+        let handle = TileHandle { id: "hello".into(), tx, stop: Arc::new(AtomicBool::new(false)), secret_reach: reach.clone(), thread: None };
+        assert!(reach.read().unwrap().check(&url::Url::parse("https://api.example.com").unwrap()).is_ok());
+        handle.set_grants(Grants::default());
+        assert!(reach.read().unwrap().check(&url::Url::parse("https://api.example.com").unwrap()).is_err(), "the worker has not received the queued grant update yet");
+        assert!(matches!(rx.recv().unwrap(), Msg::Grants(_)));
+    }
 }

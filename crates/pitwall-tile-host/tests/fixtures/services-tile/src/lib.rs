@@ -34,7 +34,11 @@ fn said<E: std::fmt::Display>(what: &str, r: Result<(), E>) -> String {
 
 impl Services {
     fn fetch(&mut self, url: String, cx: &mut Cx<Self>) {
-        let sent = cx.fetch(net::Request::get(url).header("Accept", "text/plain"), |t, answer, cx| {
+        self.request(net::Request::get(url).header("Accept", "text/plain"), cx);
+    }
+
+    fn request(&mut self, request: net::Request, cx: &mut Cx<Self>) {
+        let sent = cx.fetch(request, |t, answer, cx| {
             t.status = match answer {
                 Ok(r) => format!("fetched {}: {}", r.status, r.text()),
                 Err(e) => format!("fetch failed: {e}"),
@@ -77,6 +81,16 @@ impl Tile for Services {
         let actions = h_flex()
             .id("do")
             .gap_1()
+            .child(b(cx, "fetch-secret", "Fetch with key", |t, cx| t.request(net::Request::get("https://api.example.com/secret").bearer("token"), cx)))
+            .child(b(cx, "fetch-secret-other", "Key to other host", |t, cx| t.request(net::Request::get("https://other.example.org/secret").bearer("token"), cx)))
+            .child(b(cx, "fetch-secret-unknown", "Unknown key", |t, cx| t.request(net::Request::get("https://api.example.com/secret").bearer("unknown"), cx)))
+            .child(b(cx, "log-secret", "Log a legacy key", |_, _| {
+                if let Ok(Some(key)) = settings::secret("token") {
+                    log::info(format!("key: {key}"));
+                    println!("stdout: {key}");
+                    eprintln!("stderr: {key}");
+                }
+            }))
             .child(b(cx, "fetch", "Fetch", |t, cx| t.fetch("https://api.example.com/items?x=1".into(), cx)))
             .child(b(cx, "fetch-other", "Fetch elsewhere", |t, cx| t.fetch("https://other.example.org/".into(), cx)))
             .child(b(cx, "fetch-own", "Ask the server", |t, cx| match service::url("/api/ping") {

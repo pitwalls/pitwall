@@ -100,7 +100,7 @@ pub mod tools;
 pub use pitwall_extension_macros::tools;
 pub mod widgets;
 
-pub use element::{button, div, h_flex, icon, icon_button, input, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, Interactive, IntoElement, ParentElement, Text};
+pub use element::{button, div, h_flex, icon, icon_button, input, secret_field, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, SecretField, Interactive, IntoElement, ParentElement, Text};
 pub use blocks::{code_view, diff_view, diff_view_unified, CodeView, DiffView};
 pub use canvas::{canvas, Canvas, TextFont, TextWeight, Viewport};
 pub use group::{agents, asks, badges};
@@ -136,7 +136,7 @@ pub const SETUP_VIEW: &str = "setup";
 
 /// Everything a tile usually needs: `use pitwall_extension::prelude::*;`.
 pub mod prelude {
-    pub use crate::element::{button, div, h_flex, icon, icon_button, input, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, Interactive, IntoElement, ParentElement, Text};
+    pub use crate::element::{button, div, h_flex, icon, icon_button, input, secret_field, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, SecretField, Interactive, IntoElement, ParentElement, Text};
     pub use crate::blocks::{code_view, diff_view, diff_view_unified, CodeView, DiffView, Mark};
     pub use crate::canvas::{canvas, Canvas, Label, Paint, Region, Shape, TextFont, TextWeight, Viewport};
     pub use crate::group::agents::{self, Agent};

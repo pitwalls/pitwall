@@ -27,6 +27,10 @@ interface net {
   /// A header, as sent or received.
   record header {
     name: string,
+    /// An entire value `secret(key)` or `bearer(key)` references a
+    /// declared secret setting. The host fills it in only after checking
+    /// the current explicit net host grant, including every redirect.
+    /// Other values stay literal; responses always contain literal text.
     value: string,
   }
 

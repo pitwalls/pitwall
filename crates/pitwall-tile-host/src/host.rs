@@ -60,8 +60,11 @@ pub(crate) struct HostState {
     pub setting_defs: Vec<SettingDef>,
     /// The stored settings, re-read on `settings_changed`.
     pub settings: BTreeMap<String, String>,
+    pub secret_data: crate::ExtensionData,
     pub secrets: Arc<dyn Secrets>,
+    known_secrets: std::sync::Mutex<BTreeSet<String>>,
     pub grants: Grants,
+    pub secret_reach: Arc<std::sync::RwLock<crate::net::Reach>>,
     pub kv: KvStore,
     pub timers: BTreeMap<u32, Timer>,
     next_timer: u32,
@@ -133,8 +136,10 @@ pub(crate) struct StateParts {
     pub known_views: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
     pub settings: BTreeMap<String, String>,
+    pub secret_data: crate::ExtensionData,
     pub secrets: Arc<dyn Secrets>,
     pub grants: Grants,
+    pub secret_reach: Arc<std::sync::RwLock<crate::net::Reach>>,
     pub kv: KvStore,
     pub stdout: LogPipe,
     pub stderr: LogPipe,
@@ -161,7 +166,10 @@ impl HostState {
             known_views: p.known_views,
             setting_defs: p.setting_defs,
             settings: p.settings,
+            secret_data: p.secret_data,
             secrets: p.secrets,
+            known_secrets: Default::default(),
+            secret_reach: p.secret_reach,
             grants: p.grants,
             kv: p.kv,
             timers: BTreeMap::new(),
@@ -272,8 +280,27 @@ impl HostState {
         self.calls <= HOST_CALLS_PER_SECOND
     }
 
+    fn read_secret(&self, key: &str) -> Option<String> {
+        let value = self.secrets.secret(&self.extension, key)?;
+        if !value.is_empty() { self.known_secrets.lock().unwrap_or_else(|e| e.into_inner()).insert(value.clone()); }
+        Some(value)
+    }
+
+    /// A known secret never reaches Log, including legacy `secret` callers.
+    fn redact(&self, message: &str) -> String {
+        let mut out = message.to_string();
+        for d in self.setting_defs.iter().filter(|d| d.kind == SettingKind::Secret) {
+            self.read_secret(&d.key);
+        }
+        let mut values: Vec<String> = self.known_secrets.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
+        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        for value in values { out = out.replace(&value, "[redacted]"); }
+        out
+    }
+
     /// A line in the tile's Log from the host itself.
     pub fn host_log(&mut self, level: LogLevel, message: String) {
+        let message = self.redact(&message);
         self.pending.push(Pending::Log(LogLine { level, message, at: self.clock.system_now(), from_host: true }));
     }
 
@@ -282,17 +309,17 @@ impl HostState {
             self.dropped_lines += 1;
             return;
         }
-        self.pending.push(Pending::Log(LogLine { level, message: cut(&message, MAX_LOG_LINE), at: self.clock.system_now(), from_host: false }));
+        self.pending.push(Pending::Log(LogLine { level, message: cut(&self.redact(&message), MAX_LOG_LINE), at: self.clock.system_now(), from_host: false }));
     }
 
     /// Stdout and stderr lines written so far, into the Log.
     pub fn drain_stdio(&mut self, all: bool) {
         let at = self.clock.system_now();
         for line in self.stdout.take_lines(all) {
-            self.pending.push(Pending::Log(LogLine { level: LogLevel::Info, message: line, at, from_host: false }));
+            self.pending.push(Pending::Log(LogLine { level: LogLevel::Info, message: self.redact(&line), at, from_host: false }));
         }
         for line in self.stderr.take_lines(all) {
-            self.pending.push(Pending::Log(LogLine { level: LogLevel::Warn, message: line, at, from_host: false }));
+            self.pending.push(Pending::Log(LogLine { level: LogLevel::Warn, message: self.redact(&line), at, from_host: false }));
         }
     }
 
@@ -505,6 +532,11 @@ impl storage::Host for HostState {
 }
 
 impl settings::Host for HostState {
+    fn secret_set(&mut self, key: String) -> bool {
+        self.setting_defs.iter().any(|d| d.key == key && d.kind == SettingKind::Secret)
+            && self.read_secret(&key).is_some()
+    }
+
     fn get(&mut self, key: String) -> Option<settings::SettingValue> {
         let def = self.setting_defs.iter().find(|d| d.key == key)?;
         match def.json(self.settings.get(&key).map(String::as_str))? {
@@ -520,7 +552,11 @@ impl settings::Host for HostState {
             return Err(HostError::Busy);
         }
         match self.setting_defs.iter().find(|d| d.key == key) {
-            Some(d) if d.kind == SettingKind::Secret => Ok(self.secrets.secret(&self.extension, &key)),
+            Some(d) if d.kind == SettingKind::Secret => match self.secret_data.secret_reference_only(&key) {
+                Ok(false) => Ok(self.read_secret(&key)),
+                // An unreadable marker never restores the legacy getter.
+                Ok(true) | Err(_) => Err(HostError::Denied),
+            },
             _ => Err(HostError::Invalid(format!("the manifest has no secret setting “{}”", cut(&key, 80)))),
         }
     }

@@ -38,6 +38,7 @@ mod comp;
 pub use comp::Comps;
 mod charts;
 mod widgets;
+pub(crate) mod secret_field;
 
 /// How often a field's typing reaches the tile at most.
 const CHANGE_EVERY: Duration = Duration::from_millis(50);
@@ -64,6 +65,7 @@ struct Field {
 /// What a node keeps across frames.
 #[derive(Default)]
 struct NodeState {
+    secret: Option<Entity<secret_field::SecretField>>,
     field: Option<Field>,
     scroll: Option<ScrollHandle>,
     /// Where it was last drawn (positions in events are relative to it).
@@ -328,6 +330,15 @@ impl TileView {
                 _ => st.field = None,
             }
             match &node.element {
+                Element::SecretField(spec) => {
+                    if !st.secret.as_ref().is_some_and(|s| s.read(cx).key() == spec.key) {
+                        let (ext, spec, path) = (self.ext.clone(), spec.clone(), path.clone());
+                        st.secret = Some(cx.new(|cx| secret_field::SecretField::new(&ext, &path, &spec, cx)));
+                    }
+                }
+                _ => st.secret = None,
+            }
+            match &node.element {
                 Element::Scroll(_) => {
                     st.scroll.get_or_insert_with(ScrollHandle::new);
                 }
@@ -420,6 +431,7 @@ impl TileView {
             .filter_map(|i| {
                 let st = self.nodes.get(&self.paths[i])?;
                 let h = match &frame.nodes[i].element {
+                    Element::SecretField(_) => st.secret.as_ref().map(|s| s.read(cx).focus_handle(cx)),
                     Element::Input(inp) if !inp.disabled => st.field.as_ref().map(|f| f.input.read(cx).focus_handle(cx)),
                     Element::Input(_) => None,
                     Element::Button(b) if b.disabled => None,
@@ -679,6 +691,11 @@ impl TileView {
             }
             return;
         }
+        // Secure fields own every editing key, modified ones included.
+        // No component shortcut may observe typing in a native field.
+        if self.nodes.values().filter_map(|s| s.secret.as_ref()).any(|s| s.read(cx).editing_focused(window, cx)) {
+            return;
+        }
         // The components' keys (a confirm sheet's Enter, a slider's
         // arrows, a checkbox's Space…), before typing: a number field
         // steps on Up and Down.
@@ -813,6 +830,7 @@ impl TileView {
                 let d = self.interact(d.id(id).flex_none().items_center().justify_center(), node, &path, f, st, t, cx);
                 d.debug_selector(move || sel.clone()).child(kit::icon(name, size, inherit.color)).into_any_element()
             }
+            Element::SecretField(_) => st.and_then(|s| s.secret.clone()).map(|s| div().id(id.clone()).debug_selector(move || sel.clone()).child(s).into_any_element()).unwrap_or_else(|| div().into_any_element()),
             Element::Input(_) => {
                 let Some(field) = st.and_then(|s| s.field.as_ref()) else { return div().into_any_element() };
                 let (d, f) = render::apply(div(), &node.style, t);

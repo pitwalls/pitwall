@@ -363,6 +363,8 @@ pub enum Event {
     /// project: read [`files::project`](crate::files::project) again. Its
     /// watches on the old project ended.
     ProjectChanged(String),
+    /// A secret was saved or removed by the user; its value stays in Pitwall.
+    SecretChanged { key: String, set: bool },
 }
 
 /// A listener's event: what the SDK hands a closure made with

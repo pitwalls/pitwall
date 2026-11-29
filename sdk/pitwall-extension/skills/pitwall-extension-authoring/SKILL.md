@@ -500,3 +500,12 @@ The design and reference: `docs/spec/tile-sdk/` in Pitwall's repository
 and the WIT files in the SDK's `wit/` folder, every item documented. The
 website's Extensions pages have a page per component group (Form controls,
 Feedback, Layout, Data display, Charts) with screenshots and examples.
+
+For secrets, place `secret_field("apiKey")` in the Setup view and query
+`settings::secret_set`; react to `Event::SecretChanged { key, set }`.
+Never use ordinary `input` for credentials. Use
+`net::Request::bearer("apiKey")` or `.secret_header("X-API-Key", "apiKey")`
+so the host resolves it only for granted hosts, redirects included.
+`session.enter_secret(path, Some("fixture-key"))` exercises the host path
+in harness tests without sending a plaintext input event. Legacy
+`settings::secret` is retained only for the adapter migration.

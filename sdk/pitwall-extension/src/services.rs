@@ -94,6 +94,16 @@ pub mod net {
             self
         }
 
+        /// Send a declared secret as this header, filled in by Pitwall.
+        pub fn secret_header(self, name: impl Into<String>, key: &str) -> Request {
+            self.header(name, format!("secret({key})"))
+        }
+
+        /// Send `Authorization: Bearer <secret>`, filled in by Pitwall.
+        pub fn bearer(self, key: &str) -> Request {
+            self.header("Authorization", format!("bearer({key})"))
+        }
+
         /// The body.
         pub fn body(mut self, body: impl Into<Vec<u8>>) -> Request {
             self.body = Some(body.into());

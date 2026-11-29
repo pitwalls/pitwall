@@ -22,6 +22,8 @@ mod widgets;
 #[derive(Default)]
 struct Hello {
     clicks: u32,
+    secret_events: u32,
+    secret_shortcuts: u32,
     ticks: u32,
     typed: String,
     content: String,
@@ -208,6 +210,7 @@ impl Tile for Hello {
                     cx.notify();
                 }
             }
+            Event::SecretChanged { .. } => { self.secret_events += 1; cx.notify(); }
             Event::ToolCancelled(_) => {
                 self.cancelled += 1;
                 cx.notify();
@@ -227,10 +230,23 @@ impl Hello {
     /// its tiles use, the count it keeps, and Reset.
     fn setup(&mut self, cx: &mut Cx<Self>) -> AnyElement {
         let greeting = settings::text("greeting").unwrap_or_else(|| "Hello".to_string());
+        let shortcut = cx.listener(|this: &mut Hello, _, cx| { this.secret_shortcuts += 1; cx.notify(); });
+        cx.bind_key("ctrl-j", shortcut);
+        let plain_shortcut = cx.listener(|this: &mut Hello, _, cx| { this.secret_shortcuts += 1; cx.notify(); });
+        cx.bind_key("j", plain_shortcut);
         v_flex()
             .id("setup")
             .gap(px(12.0))
             .p(px(14.0))
+            .child(text(format!("Secure page shortcuts: {}", self.secret_shortcuts)).id("secret-shortcuts"))
+            .child(secret_field("token").id("token-field").placeholder("API key"))
+            .child(text(format!("Secret set: {}; changes: {}", settings::secret_set("token"), self.secret_events)).id("secret-state"))
+            .child(text(format!("Raw secret getter: {}", match settings::secret("token") {
+                Err(HostError::Denied) => "denied",
+                Ok(Some(_)) => "legacy-readable",
+                Ok(None) => "unset",
+                Err(_) => "invalid",
+            })).id("raw-secret-state"))
             .child(text("Hello greets you in its tiles and counts your clicks.").id("setup-intro").text_color(Token::Text2))
             .child(key_values().entry("Greeting", greeting).entry("Clicks", self.clicks.to_string()).id("setup-facts"))
             .child(

@@ -81,7 +81,7 @@ pub trait Tile: Sized + 'static {
     /// the theme, settings or grants changed. By default the tile renders
     /// again when the theme, its settings or its grants change.
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
-        if matches!(event, Event::Theme(_) | Event::SettingsChanged | Event::GrantsChanged(_)) {
+        if matches!(event, Event::Theme(_) | Event::SettingsChanged | Event::SecretChanged { .. } | Event::GrantsChanged(_)) {
             cx.notify();
         }
     }
@@ -643,6 +643,7 @@ impl<T: 'static> Cx<T> {
                 disabled,
             }),
             Kind::Icon(i) => wit::Element::Icon(wit::Icon::Named(i.name().to_string())),
+            Kind::SecretField { key, placeholder } => wit::Element::SecretField(wit::SecretField { key, placeholder }),
             Kind::Input(spec) => {
                 // Every field reports its edits, so the SDK knows what it
                 // holds and sends `value` only when it differs.
@@ -1120,6 +1121,7 @@ pub fn handle<T: Tile>(event: wit::Event) -> bool {
             wit::Event::ToolCancelled(call) => tile.on_event(&Event::ToolCancelled(call), cx),
             wit::Event::FilesChanged(c) => tile.on_event(&Event::FilesChanged { watch: crate::files::WatchId(c.watch), paths: c.paths }, cx),
             wit::Event::ProjectChanged(view) => tile.on_event(&Event::ProjectChanged(view), cx),
+            wit::Event::SecretChanged(s) => tile.on_event(&Event::SecretChanged { key: s.key, set: s.set }, cx),
         }
         std::mem::take(&mut cx.notified)
     })

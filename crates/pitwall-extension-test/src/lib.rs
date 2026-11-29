@@ -371,7 +371,8 @@ impl Harness {
     fn start(self, view: ViewSpec) -> Session {
         let data = tempfile::tempdir().expect("a temporary data folder");
         let ext = Extension::load(&self.dir).unwrap_or_else(|e| panic!("{} can't be loaded: {e}", self.dir.display()));
-        let host = TileHost::new(HostConfig { data_dir: data.path().to_path_buf(), secrets: Arc::new(FakeSecrets(self.secrets.clone())), methods: self.methods.clone() }).expect("the tile runtime starts");
+        let secrets = Arc::new(FakeSecrets(std::sync::Mutex::new(self.secrets.clone())));
+        let host = TileHost::new(HostConfig { data_dir: data.path().to_path_buf(), secrets: secrets.clone(), methods: self.methods.clone() }).expect("the tile runtime starts");
         host.set_fetcher(self.net.clone());
         let fs = files::Fs::new(&host, data.path(), self.project.as_deref(), &self.project_files);
         let view = view.in_project(fs.project.clone());
@@ -394,6 +395,7 @@ impl Harness {
         let mut s = Session {
             _data: data,
             host,
+            secrets,
             ext,
             store,
             handle,
@@ -487,11 +489,11 @@ fn json_content(v: &serde_json::Value) -> ui::Content {
     ui::Content { id: None, json: Some(v.to_string()), bytes: None, call: None, tool: None, caller: None, append: false, large: None }
 }
 
-struct FakeSecrets(HashMap<String, String>);
+struct FakeSecrets(std::sync::Mutex<HashMap<String, String>>);
 
 impl Secrets for FakeSecrets {
     fn secret(&self, _extension: &str, key: &str) -> Option<String> {
-        self.0.get(key).cloned()
+        self.0.lock().unwrap().get(key).cloned()
     }
 }
 
@@ -572,6 +574,7 @@ fn key_paths(f: &Frame) -> Vec<String> {
 
 /// A running tile, with what it has shown, logged and asked for so far.
 pub struct Session {
+    secrets: Arc<FakeSecrets>,
     _data: tempfile::TempDir,
     host: TileHost,
     ext: Extension,
@@ -983,6 +986,7 @@ impl Session {
                         if input.multiline { " multiline" } else { "" }
                     )
                 }
+                Element::SecretField(s) => format!("secret-field key={:?} set={}", s.key, self.secrets.secret(self.ext.id(), &s.key).is_some()),
                 Element::SearchField(s) => {
                     let text = self.texts.get(&(view.to_string(), paths[i].clone())).filter(|t| !t.is_empty());
                     format!("search-field{}{}", s.placeholder.as_ref().map(|p| format!(" placeholder={p:?}")).unwrap_or_default(), text.map(|t| format!(" text={t:?}")).unwrap_or_default())
@@ -1304,6 +1308,24 @@ impl Session {
     pub fn open_view(&mut self, view: &str, tile: &str, content: Option<serde_json::Value>) -> &mut Self {
         self.check_running();
         assert!(self.handle.open_view(ViewSpec { id: view.to_string(), tile: tile.to_string(), content: content.as_ref().map(json_content), project: self.fs.project.clone() }));
+        self.settle()
+    }
+
+    /// Enter (or remove with `None`) a secret through a host-owned field.
+    /// Unlike `type_text`, the value never becomes an input event.
+    pub fn enter_secret(&mut self, path: &str, value: Option<&str>) -> &mut Self {
+        let field = self.find_key(path).expect("a secure field at this path");
+        let Element::SecretField(spec) = field.node.element else { panic!("that node is not a secure field") };
+        assert!(self.ext.manifest().settings.iter().any(|s| s.key == spec.key && s.kind == pitwall_core::extensions::SettingKind::Secret), "the key must name a declared secret");
+        self.store.protect_secret(&spec.key).expect("the reference-only marker saved before the secret");
+        assert!(value.is_none_or(|v| v.len() <= 4096 && !v.chars().any(char::is_control)), "a secure field takes one line of at most 4096 bytes");
+        let mut secrets = self.secrets.0.lock().unwrap();
+        match value {
+            Some(v) => { secrets.insert(spec.key.clone(), v.to_string()); }
+            None => { secrets.remove(&spec.key); }
+        }
+        drop(secrets);
+        self.handle.send(Event::SecretChanged(ui::SecretChange { key: spec.key, set: value.is_some() }));
         self.settle()
     }
 

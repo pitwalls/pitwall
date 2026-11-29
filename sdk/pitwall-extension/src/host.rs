@@ -213,6 +213,11 @@ pub mod storage {
 /// form and sends [`Event::SettingsChanged`](crate::events::Event) when
 /// they change.
 pub mod settings {
+    /// Whether the declared secret is set, without reading its value.
+    pub fn secret_set(key: &str) -> bool {
+        crate::bindings::pitwall::tile::settings::secret_set(key)
+    }
+
     use super::wit::settings;
     use super::HostError;
 
@@ -265,6 +270,8 @@ pub mod settings {
     /// The value of `secret` setting `key`, from the system's secure
     /// store; `None` when the user hasn't set it. Keep it in memory only:
     /// never store, log or show it.
+    /// Legacy only: secure-field keys return `Denied`. Use `secret_set`
+    /// and HTTP header references for new Setup views.
     pub fn secret(key: &str) -> Result<Option<String>, HostError> {
         settings::secret(key).map_err(HostError::from)
     }
