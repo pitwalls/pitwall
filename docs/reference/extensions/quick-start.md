@@ -143,7 +143,7 @@ The harness, `pitwall-extension-test`, can also type into fields (`type_into`, `
 
 ## Share it
 
-To give a tile to others, pack it and sign it: `pitwall extension pack`, then `pitwall extension sign <file>`. Send the `.pwtile` file and its `.minisig` together. [Packaging](packaging.md) covers making a key and shipping updates, and [Install](install.md) covers what the other person sees.
+To give a tile to others, pack it and sign it: `pitwall extension pack`, then `pitwall extension sign <file>`. Send the `.pwtile` file and its `.pwsig` together. [Packaging](packaging.md) covers making a key and shipping updates, and [Install](install.md) covers what the other person sees.
 
 ### Share a preview tile
 

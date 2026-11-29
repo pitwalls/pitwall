@@ -10,7 +10,7 @@ On top of what every package needs:
 
 - **A `LICENSE` file** in the package, and its SPDX name (`MIT`, `Apache-2.0`…) in the entry.
 - **A `"description"`** in `extension.json`: the one line Browse shows.
-- **A GitHub release** of the tile's repository with the `.pwtile` and its `.minisig` as assets.
+- **A GitHub release** of the tile's repository with the `.pwtile` and its `.pwsig` as assets.
 - **The commit** the component was built from, so that it can be rebuilt for Verified.
 - **1 to 3 categories:** `git`, `ci`, `databases`, `apis`, `notes`, `monitoring`, `docs`, `fun`, `other`.
 
@@ -26,7 +26,7 @@ pitwall extension pack
 pitwall extension sign my-tile-1.0.0.pwtile
 ```
 
-Tag the commit you built from, then make a GitHub release with both files, `my-tile-1.0.0.pwtile` and `my-tile-1.0.0.pwtile.minisig`. Once a version is in the index, its file must never change. To fix something, release a new version.
+Tag the commit you built from, then make a GitHub release with both files, `my-tile-1.0.0.pwtile` and `my-tile-1.0.0.pwtile.pwsig`. Once a version is in the index, its file must never change. To fix something, release a new version.
 
 ## Publish
 
