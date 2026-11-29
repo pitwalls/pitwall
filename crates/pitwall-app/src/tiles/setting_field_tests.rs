@@ -32,7 +32,10 @@ fn editor(tile: &Entity<TileView>, path: &str, cx: &mut VisualTestContext) -> En
 fn only_the_host_field_changes_a_grant_bearing_value(cx: &mut TestAppContext) {
     let t=TempDir::new("setting-field");let root=t.path().join("data");put(&root);
     super::tests::init(&root,cx);
-    cx.update(|cx|crate::accounts::model(cx).update(cx,|m,_|m.set_paths(pitwall_core::paths::Paths::new(root.clone()))));
+    cx.update(|cx| {
+        crate::accounts::model(cx).update(cx,|m,_|m.set_paths(pitwall_core::paths::Paths::new(root.clone())));
+        crate::extensions::follow(cx);
+    });
     cx.update(|cx|crate::ui_state::update(cx,|u|*u=std::mem::take(u).set_extension("settings-test",true)));
     let (tile,cx)=cx.add_window_view(|_,cx|TileView::new("settings-test","main",cx));
     cx.simulate_resize(gpui::size(gpui::px(700.),gpui::px(1000.)));
@@ -69,4 +72,5 @@ fn only_the_host_field_changes_a_grant_bearing_value(cx: &mut TestAppContext) {
     assert_eq!(input.read_with(cx,|i,_|i.text().to_string()),"https://pending.example.com");
     assert!(tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Shortcuts: 1"),"the host edit never reached a component shortcut");
     assert_eq!(cx.update(|_,cx|crate::extensions::connections::settings_values("settings-test",cx).get("greeting").cloned()).as_deref(),Some("Hi"));
+    assert_eq!(cx.update(|_,cx|crate::ui_state::get(cx).extension("settings-test").values.get("greeting").cloned()).as_deref(),Some("Hi"),"mirrored in ui.json state too");
 }

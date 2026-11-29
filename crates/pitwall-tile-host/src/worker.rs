@@ -125,13 +125,13 @@ impl TileHandle {
         self.post(Msg::Grants(grants))
     }
 
-    /// The extension's settings changed on disk ([`ExtensionData::set_setting`]):
-    /// the worker reads them again and the guest gets `settings-changed`.
-    /// One setting changed (a host field or settings.set).
+    /// One setting changed on disk ([`ExtensionData::set_setting`]): read
+    /// values again and deliver `settings-changed(some(key))`.
     pub fn setting_changed(&self, key: &str) -> bool {
         self.post(Msg::SettingsChanged(Some(key.to_string())))
     }
 
+    /// Bulk refresh: read settings again and deliver `settings-changed(none)`.
     pub fn settings_changed(&self) -> bool {
         self.post(Msg::SettingsChanged(None))
     }
