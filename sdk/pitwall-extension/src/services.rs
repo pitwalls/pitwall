@@ -584,7 +584,8 @@ pub mod notify {
 
 /// Show the user a file or a page in Pitwall. The manifest asks for
 /// `show`, which the user turns on; without it, [`HostError::Denied`].
-/// These only show: the tile gets nothing back.
+/// These only show: the tile gets nothing back. External browser links
+/// use the separate `show.browser` grant, as [`show::browser`] describes.
 pub mod show {
     use crate::HostError;
 

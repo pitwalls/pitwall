@@ -318,7 +318,8 @@ In tests, `notifications()` lists what it sent.
 
 ## Opening a file or a page
 
-With the `show` permission:
+Files and in-app pages need `show`; the external browser needs its own
+`show.browser` permission. Both start off until the user allows them.
 
 | Call | Does |
 |---|---|
