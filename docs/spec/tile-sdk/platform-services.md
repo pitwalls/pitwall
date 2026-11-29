@@ -97,6 +97,20 @@ The tile gets `ask-answered(ask-answer { id, picks, text, declined })`
 and `agents-changed` (coalesced; only with `agents.read`) as events.
 `queue-add` returns at once (no task): the daemon's checks are
 synchronous.
+
+**Event-driven nudges.** An extension receiving an external event can use
+`queue-add` to notify a specific agent, so the agent need not poll for
+events. The notification should identify the item and the tool to read
+its current details. This is the public SDK path; Pitwall owns session
+delivery. Success acknowledges queue acceptance, not delivery or action.
+Automatic sending requires the extension's send-without-asking opt-in
+and the agent's Auto-send setting. It waits for a settled Idle or Done
+agent, does not interrupt Working agents, and does not restart Stopped
+agents. Existing queue limits apply; authors should coalesce bursts and
+avoid duplicate nudges. Receiving external events still depends on the
+extension's supported event source and runtime lifecycle; this call does
+not grant a background lifetime or an inbound listener.
+
 Pitwall keeps the last set while the tile is suspended or dropped ([2.3](runtime.md#23-lifecycle)),
 so questions stay in the control; an answer to a dropped tile
 instantiates it first. "Open in inbox" on the card becomes "Open
