@@ -297,7 +297,12 @@ What phase 5 built for the index, publishing, Verified and takedowns
 
 #### Creating the real index repository (the owner's checklist)
 
-Nothing has been created or published yet. To open the index:
+The public `pitwalls/pitwall-extensions` repository and its workflows
+exist. GitHub Pages is configured at
+`https://pitwalls.github.io/pitwall-extensions/`. The catalog is not live:
+there are no listings, the publishing environment has no index signing
+key, and Pitwall has no pinned index or review keys. Complete this
+checklist before treating Browse as ready:
 
 1. **Create the repository** `pitwalls/pitwall-extensions` (public), or
    pick its final name and change `OFFICIAL_REPO` and `OFFICIAL_BASE`.
@@ -319,9 +324,11 @@ Nothing has been created or published yet. To open the index:
    `OFFICIAL_REVIEW_KEYS`.
 5. **Labels and forms.** Add a `report` label. The issue form
    `report.yml` is in the template.
-6. **Pages.** Decide whether `dist/` is served from
-   `raw.githubusercontent.com` (the default `OFFICIAL_BASE`, with ETags)
-   or from GitHub Pages, and set `OFFICIAL_BASE` to match.
+6. **Pages.** `publish.yml` uploads `dist/` as a Pages artifact; it never
+   commits generated files. `OFFICIAL_BASE` points to
+   `https://pitwalls.github.io/pitwall-extensions/v1/`. Keep that address
+   aligned with the deployment; the repository's raw `dist/` path has no
+   generated catalog.
 7. **Run `publish.yml` once by hand.** Check that Pitwall built with the
    keys reads the index (an empty one is fine).
 8. **Before Browse opens to the public:** the threat model in
