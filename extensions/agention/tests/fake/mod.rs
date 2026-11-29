@@ -13,6 +13,7 @@ pub struct State {
     pub archived: bool,
     pub read: bool,
     pub reject: bool,
+    pub auth_status: Option<u16>,
     pub fail_write: bool,
     pub limit_wait: bool,
     pub discovery_status: Option<u16>,
@@ -35,7 +36,8 @@ impl Operator {
         }
         // Reference is resolved by Pitwall before the fake receives the request.
         if s.reject || !req.headers.iter().any(|h| h.name.eq_ignore_ascii_case("authorization") && h.value == "Bearer test-operator-key") {
-            respond(req,reply,401,json!({"error":{"code":"unauthenticated","message":"Sign in with an operator API key"}})); return;
+            let status = s.auth_status.unwrap_or(401);
+            respond(req,reply,status,json!({"error":{"code":if status == 404 {"not_found"}else{"unauthenticated"},"message":"The key does not allow this operation"}})); return;
         }
         let result = if path == "/api/operator/v1/sessions" {
             json!({"agents":[{"agent":"builder","tags":[],"sessions":[{"session":"agent-one","status":{"state":"working","title":"Prepare release"}}],"truncated":false}]})

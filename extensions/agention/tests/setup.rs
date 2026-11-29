@@ -32,12 +32,13 @@ fn saved_key_connects_and_key_removal_clears_inbox_contributions() {
 }
 #[test]
 fn invalid_key_discovery_failure_and_unsupported_versions_explain_the_problem() {
-    for state in ["unauthenticated", "offline", "unsupported"] {
+    for state in ["unauthenticated", "missing_scope", "offline", "unsupported"] {
         let fake = Arc::new(Operator::default());
         {
             let mut s = fake.state.lock().unwrap();
             match state {
                 "unauthenticated" => s.reject = true,
+                "missing_scope" => { s.reject = true; s.auth_status = Some(404); }
                 "offline" => s.discovery_status = Some(503),
                 _ => s.unsupported = true,
             }
@@ -46,6 +47,7 @@ fn invalid_key_discovery_failure_and_unsupported_versions_explain_the_problem() 
         let snapshot = tile.text_snapshot();
         let expected = match state {
             "unauthenticated" => "missing, expired or revoked",
+            "missing_scope" => "needs threads:read",
             "offline" => "Check the address",
             _ => "Server needs an update",
         };
