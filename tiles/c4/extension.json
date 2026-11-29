@@ -3,7 +3,7 @@
   "id": "c4",
   "name": "C4 diagrams",
   "version": "0.1.0",
-  "pitwall": ">=0.8.0",
+  "pitwall": ">=0.9.0",
   "icon": "assets/icon.png",
   "description": "C4 diagrams your agents draw and your docs hold, shown next to their terminal, with click to zoom",
   "tagline": "Architecture diagrams your agents draw",

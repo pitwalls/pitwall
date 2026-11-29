@@ -4,6 +4,10 @@ All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org
 
 ## Unreleased
 
+- Extensions can draw their own Setup view using host-owned settings and secure credential fields. The public SDK supports approved native programs, supervision, pinned downloads, external sign-in links and project-scoped agent environment variables.
+- Agention 3.0 brings a fresh inbox, secure connection setup, optional local server management, and pinned Claude Code/Codex plugin setup. Updates preserve extension data and saved credentials while asking for new permissions.
+- `pitwall extension new --program` scaffolds a helper with explicit approval and fake-program tests. C4, Notes and Agention packages include their license and listing media and require the matching 0.9 runtime.
+
 ### Highlights
 
 - Next up moved to the agent's tile, and the right Details panel is gone. While prompts wait for an agent, its tile's header shows "2 queued"; click it (or "Show Next up for <agent>" in the command palette) for a small popover with the numbered queue, Send now and Remove, items an extension queued marked as before, the Auto-send switch and the last prompt sent. Esc or a click outside closes it. You still queue with "name: prompt" in the palette, Review's "Add to Next up", `pitwall queue` or an extension, and Auto-send works as before; the prompt box that sat in the panel is gone. So are the panel's Changes list and Files tab (Review and the files viewer have both), its worktree list (the sidebar has it), the top bar's Details button and ⌘. (Ctrl+>). An extension's right-panel sections (`contributes.panels`) still install but aren't shown, and `pitwall extension check` says to make them views.
