@@ -123,6 +123,7 @@ fn setup_shots() {
     settle(&mut cx, "its Setup view", &mut |cx| drawn(cx, &settings));
     shoot(&mut cx, "page");
     shoot(&mut cx, "secure-unset");
+    cx.update(|cx| crate::tiles::tiles(cx).update(cx, |t, cx| t.protect_secret("hello", "token", cx).unwrap()));
     cx.update(|cx| crate::extensions::connections::set_settings_secret("hello", "token", Some("fixture-key-42".into()), cx, |error, _| assert!(error.is_none())));
     settle(&mut cx, "its saved secure field", &mut |cx| settings.read(cx).setup_view_shown().is_some_and(|(_, v)| v.read(cx).texts().iter().any(|t| t.contains("Secret set: true"))));
     shoot(&mut cx, "secure-saved");

@@ -60,6 +60,7 @@ pub(crate) struct HostState {
     pub setting_defs: Vec<SettingDef>,
     /// The stored settings, re-read on `settings_changed`.
     pub settings: BTreeMap<String, String>,
+    pub secret_data: crate::ExtensionData,
     pub secrets: Arc<dyn Secrets>,
     known_secrets: std::sync::Mutex<BTreeSet<String>>,
     pub grants: Grants,
@@ -135,6 +136,7 @@ pub(crate) struct StateParts {
     pub known_views: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
     pub settings: BTreeMap<String, String>,
+    pub secret_data: crate::ExtensionData,
     pub secrets: Arc<dyn Secrets>,
     pub grants: Grants,
     pub kv: KvStore,
@@ -163,6 +165,7 @@ impl HostState {
             known_views: p.known_views,
             setting_defs: p.setting_defs,
             settings: p.settings,
+            secret_data: p.secret_data,
             secrets: p.secrets,
             known_secrets: Default::default(),
             secret_reach: Arc::new(std::sync::RwLock::new(p.grants.reach())),
@@ -549,7 +552,11 @@ impl settings::Host for HostState {
             return Err(HostError::Busy);
         }
         match self.setting_defs.iter().find(|d| d.key == key) {
-            Some(d) if d.kind == SettingKind::Secret => Ok(self.read_secret(&key)),
+            Some(d) if d.kind == SettingKind::Secret => match self.secret_data.secret_reference_only(&key) {
+                Ok(false) => Ok(self.read_secret(&key)),
+                // An unreadable marker never restores the legacy getter.
+                Ok(true) | Err(_) => Err(HostError::Denied),
+            },
             _ => Err(HostError::Invalid(format!("the manifest has no secret setting “{}”", cut(&key, 80)))),
         }
     }

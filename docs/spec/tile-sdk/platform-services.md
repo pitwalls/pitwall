@@ -287,7 +287,11 @@ Only declared secret keys are accepted. A current explicit `net` host
 grant is checked before each send, including redirects; the legacy own
 server exception does not authorize secret headers. Known secret values
 are redacted from Log and request errors. The value-returning legacy
-`settings.secret` remains until 8c4; programs' environment references
+`settings.secret` remains until 8c4 for untouched legacy keys. A key saved
+or removed through a secure field is durably marked reference-only before
+the keychain write and its raw getter returns `denied`, including after a
+restart or update. Marker errors fail closed; marker persistence failures
+refuse the secret write. Programs' environment references
 come with 8a a4. Arbitrary tile visuals remain capable of imitation, as
 [the threat model](permissions.md#55-threat-model-and-outside-review) notes.
 

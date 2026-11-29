@@ -117,10 +117,14 @@ to the component; use hosts you trust with the credential. Ordinary tile
 visuals can imitate a secure field, so enter credentials only through
 Pitwall's field behavior on the extension's page.
 
-The legacy `settings::secret(key)` still returns the value for existing
-tiles until the adapter migration removes it (plan 8c4). New extensions
-should use references; the legacy API is not a guarantee that components
-cannot read their own secrets.
+The legacy `settings::secret(key)` remains until the adapter migration
+removes it (plan 8c4), but returns `Denied` for a key entered through a
+secure field. Before writing the keychain, Pitwall durably marks that key
+as reference-only in host-owned extension data. A failed marker write
+refuses the secret save. The marker survives restarts, updates, Go back,
+and removing or replacing just the value. Existing legacy keys never
+entered through a secure field keep their old API behavior, so old tiles
+continue working; new extensions should use references.
 
 `settings::open()` opens the extension's page in the Extensions tile, at its Setup view when it has one (below), for a "Set up" button when something the tile needs isn't set.
 

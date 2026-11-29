@@ -87,6 +87,13 @@ impl SecretStore for Unavailable {
     }
 }
 
+/// The saved-secret state, without its value, in the platform's words.
+pub fn saved_label() -> &'static str {
+    if cfg!(target_os = "macos") { "Saved in your keychain" }
+    else if cfg!(windows) { "Saved in Windows Credential Manager" }
+    else { "Saved in your keyring" }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,11 +109,4 @@ mod tests {
         m.delete("a").unwrap();
         assert_eq!(m.get("a").unwrap(), None);
     }
-}
-
-/// The saved-secret state, without its value, in the platform's words.
-pub fn saved_label() -> &'static str {
-    if cfg!(target_os = "macos") { "Saved in your keychain" }
-    else if cfg!(windows) { "Saved in Windows Credential Manager" }
-    else { "Saved in your keyring" }
 }

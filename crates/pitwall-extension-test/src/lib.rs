@@ -1317,6 +1317,7 @@ impl Session {
         let field = self.find_key(path).expect("a secure field at this path");
         let Element::SecretField(spec) = field.node.element else { panic!("that node is not a secure field") };
         assert!(self.ext.manifest().settings.iter().any(|s| s.key == spec.key && s.kind == pitwall_core::extensions::SettingKind::Secret), "the key must name a declared secret");
+        self.store.protect_secret(&spec.key).expect("the reference-only marker saved before the secret");
         assert!(value.is_none_or(|v| v.len() <= 4096 && !v.chars().any(char::is_control)), "a secure field takes one line of at most 4096 bytes");
         let mut secrets = self.secrets.0.lock().unwrap();
         match value {

@@ -691,6 +691,11 @@ impl TileView {
             }
             return;
         }
+        // Secure fields own every editing key, modified ones included.
+        // No component shortcut may observe typing in a native field.
+        if self.nodes.values().filter_map(|s| s.secret.as_ref()).any(|s| s.read(cx).editing_focused(window, cx)) {
+            return;
+        }
         // The components' keys (a confirm sheet's Enter, a slider's
         // arrows, a checkbox's Space…), before typing: a number field
         // steps on Up and Down.

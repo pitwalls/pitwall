@@ -67,6 +67,12 @@ pub fn secret_store(cx: &mut App) -> Arc<dyn SecretStore> {
     secrets(cx).store
 }
 
+/// Tests inject an in-memory store; never opens the user's keychain.
+#[cfg(test)]
+pub(crate) fn set_test_secret_store(store: Arc<dyn SecretStore>, cx: &mut App) {
+    cx.set_global(Secrets { store, scope: String::new() });
+}
+
 fn secrets(cx: &mut App) -> Secrets {
     if let Some(s) = cx.try_global::<Secrets>() {
         return s.clone();

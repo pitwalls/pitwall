@@ -26,7 +26,10 @@ interface settings {
 
   /// The value of `secret` setting `key`, from the system's secure store:
   /// `none` when the user hasn't set it. `host-error.invalid` when `key`
-  /// isn't one of the manifest's secret settings. Keep it in memory only:
+  /// isn't one of the manifest's secret settings. `denied` for keys the
+  /// user has saved or removed through a host-owned secure field (the
+  /// reference-only boundary persists across restarts and updates).
+  /// Legacy keys keep this API until the adapter migration. Keep it in memory only:
   /// never store it, log it or show it.
   secret: func(key: string) -> result<option<string>, host-error>;
 

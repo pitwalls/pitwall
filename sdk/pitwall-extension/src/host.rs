@@ -270,6 +270,8 @@ pub mod settings {
     /// The value of `secret` setting `key`, from the system's secure
     /// store; `None` when the user hasn't set it. Keep it in memory only:
     /// never store, log or show it.
+    /// Legacy only: secure-field keys return `Denied`. Use `secret_set`
+    /// and HTTP header references for new Setup views.
     pub fn secret(key: &str) -> Result<Option<String>, HostError> {
         settings::secret(key).map_err(HostError::from)
     }

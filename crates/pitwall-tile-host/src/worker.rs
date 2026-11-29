@@ -314,6 +314,7 @@ impl<'a> Worker<'a> {
             known_views: ext.tiles().iter().map(|t| t.id.clone()).collect(),
             setting_defs: manifest.settings.clone(),
             settings: data.settings(),
+            secret_data: data.clone(),
             secrets: inner.config.secrets.clone(),
             grants: options.grants.clone(),
             kv,

@@ -60,6 +60,39 @@ impl ExtensionData {
         platform::write_private(&self.dir.join(SETTINGS_FILE), &bytes)
     }
 
+    /// Permanently mark this key as reference-only before a host-owned
+    /// secure field writes its value to the secure store. Only keys, never
+    /// secret values, live here. The component's files API reaches only
+    /// `files/`, not this host-owned folder. Updates and Go back keep it.
+    pub fn protect_secret(&self, key: &str) -> std::io::Result<()> {
+        let path = self.secret_marker(key);
+        let dir = path.parent().expect("a marker folder");
+        platform::private_dir(dir)?;
+        platform::write_private(&path, b"reference-only-v1\n")?;
+        // write_private synced the file before its atomic rename. Sync
+        // the created directory entries too before any keychain write.
+        for dir in dir.ancestors().take(4) { platform::sync_directory(dir)?; }
+        Ok(())
+    }
+
+    /// Whether the raw legacy getter must refuse this key. Any existing
+    /// marker (including malformed bytes) protects it; unreadable state
+    /// is an error and callers must fail closed. Only never-existing
+    /// state permits the legacy value-returning getter.
+    pub fn secret_reference_only(&self, key: &str) -> std::io::Result<bool> {
+        match std::fs::read(self.secret_marker(key)) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn secret_marker(&self, key: &str) -> PathBuf {
+        // Hex encodes a manifest key without allowing it to name a path.
+        let name: String = key.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.join("secret-references").join(format!("{name}.marker"))
+    }
+
     /// Bytes its key-value store takes on disk.
     pub fn storage_bytes(&self) -> u64 {
         std::fs::metadata(self.dir.join(KV_FILE)).map(|m| m.len()).unwrap_or(0)
@@ -251,5 +284,28 @@ mod tests {
         assert_eq!(data.settings().into_iter().collect::<Vec<_>>(), [("greeting".to_string(), "Hi".to_string())]);
         assert_eq!(data.dir(), t.path().join("extension-data").join("hello"));
         assert!(ExtensionData::new(t.path(), "other").settings().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn secret_protection_survives_reopen_and_malformed_markers_fail_closed() {
+        let root = tempfile::tempdir().unwrap();
+        let data = ExtensionData::new(root.path(), "hello");
+        assert!(!data.secret_reference_only("token").unwrap());
+        data.protect_secret("token").unwrap();
+        let reopened = ExtensionData::new(root.path(), "hello");
+        assert!(reopened.secret_reference_only("token").unwrap());
+        std::fs::write(reopened.secret_marker("token"), b"malformed").unwrap();
+        assert!(reopened.secret_reference_only("token").unwrap());
+        let broken = reopened.secret_marker("other");
+        std::fs::create_dir_all(&broken).unwrap();
+        assert!(reopened.secret_reference_only("other").is_err());
+        assert!(reopened.protect_secret("other").is_err(), "unpersistable protection refuses the write");
+        data.protect_secret("../token").unwrap();
+        assert!(data.secret_marker("../token").starts_with(data.dir().join("secret-references")));
     }
 }
