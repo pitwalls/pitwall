@@ -9,7 +9,8 @@ This project is a **Pitwall extension with a tile**: Rust, built to a
 WebAssembly component for `wasm32-wasip2`, that Pitwall runs in a sandbox and
 draws in its own theme. The tile describes what to show as a tree of
 elements; Pitwall lays it out and sends back what the user did. It never
-draws pixels and can't reach files, the network or other programs (WIT
+draws pixels and has no direct filesystem, network or process access. Use
+the host services with their grants and approvals (WIT
 `pitwall:tile@0.1.0`, a preview: it may change before 1.0).
 
 ## Commands
@@ -529,3 +530,68 @@ schema key: Pitwall reads and owns its value and saves on Enter/blur.
 Do not attach listeners or try to set its displayed value. The field
 updates granted dynamic network hosts while preserving explicit refusals.
 Harness: `enter_setting(path, text)`; assert errors and `saved_setting(key)`.
+
+## Native programs and pinned downloads
+
+Use `programs` for new helpers/servers; the legacy `service` block is kept
+only until migration item 8c3. Native programs run as the user outside the
+component sandbox. Declare `permissions.programs` with a reason and 1–16
+`commands` (`{ "command": "helper", "args": ["--version"] }`), plus up to
+16 optional HTTPS `downloads` patterns. Program names resolve on the
+user's login PATH, or name executables under `{data}`. Arguments match
+literals, `*` for one argument or a final `**` for the rest. Shells and
+interpreters cannot use unrestricted `**`. `{data}` and non-secret
+`{setting:KEY}` substitutions are supported; never put secrets in argv.
+
+Request one-shot work with
+`programs::run(&programs::Command::new("helper").arg("--version"), Duration::from_secs(30))`.
+It returns a task id while approval may still be pending; handle
+`Event::ProgramFinished(done)` and match `done.task`. `done.exit` can be
+`None` on refusal/failure. At most four runs/downloads wait or run
+together, with ten minutes per run and 1 MiB per output stream.
+
+For supervision use `programs::start("server", &command, Some("127.0.0.1:8790"))`,
+`status(name)` and `stop(name)`; handle `Event::ProgramChanged(change)`.
+There are four supervised slots, with retries after 1/5/30 seconds.
+Running for ten minutes resets the retry sequence. Check server readiness
+yourself; a running program's approved loopback listen address grants HTTP
+reach only while it runs. An already-listening server still requires the
+exact start approval, is reported with no PID, and is never killed by
+Pitwall; Stop/revoke removes only its temporary reach. Program grants keep
+components available in the background, with no hidden renders and
+hidden timer ticks at most once a second. Revoke/off/update/remove/quit
+stop managed groups, cancel pending work and remove their reach.
+
+Patterns do not replace approval. Pitwall shows Run / Always / Deny for
+the resolved command, folder, environment references, timeout versus
+supervised mode, private-output mode and listen scope. Changed exact
+requests ask again; live grants/settings/patterns/resolved paths are
+rechecked when approval is answered. Removing an Always line affects
+future requests, not a run already delivered.
+
+Use `.env("NAME", "plain value")` or `.env_secret("NAME", "apiKey")` on
+`Command`; the host creates a clean environment and resolves only
+declared secret references after approval, then redacts those values
+from output. `Command::cwd("relative/path")` stays within `{data}`.
+For one-time links/credentials use `.private_output()`: its bounded,
+redacted completion is transient, omitted from Log/Activity/status/Debug.
+Consume and discard it; never save it, render it or include it in an agent
+reply. Do not put credentials in command arguments.
+
+Use `programs::download(url, RELEASE_SHA256, "bin/helper-1.2.3", programs::Unpack::Gzip)`
+with the release's 64-hex SHA-256 pinned in source. Handle
+`Event::DownloadFinished(done)` and its `outcome`. Only declared HTTPS
+origins/paths are allowed, every redirect is checked, compressed/unpacked
+sizes are at most 50 MiB, and archives refuse links or paths out. The
+result must go to a new relative path under `{data}`: never overwrite an
+installed version. Downloading does not run it; a matching command pattern
+and exact approval are still required.
+
+Use the harness fake table, never real native programs in a tile test:
+`Harness::load(".").program("helper", ProgramOutput { exit: 0, stdout: "ok".into(), stderr: String::new() })`,
+`approve_programs(Approval::Deny)` (or `Once` / `Always`), `program_approvals()`,
+`programs_run()`, `revoke_program_always()`, `program_status(name)`,
+`crash_program(name)` plus virtual `advance`, `program_elsewhere(address)`,
+and `download_bytes(url, bytes)`. Test denied/allowed/changed exact lines,
+secret redaction, private-output non-retention, restarts, live revocation,
+a hostile archive, a wrong hash and an existing destination.

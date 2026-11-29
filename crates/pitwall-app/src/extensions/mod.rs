@@ -573,6 +573,8 @@ pub fn set_found(found: Vec<Found>, cx: &mut App) {
 #[cfg(test)]
 mod agent_env_tests;
 #[cfg(test)]
+mod programs_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::ui_state::UiState;

@@ -722,6 +722,22 @@ mod tests {
     }
 
     #[test]
+    fn programs_stop_and_copy_data_even_without_a_managed_service() {
+        let mut old = manifest("");
+        old.service = None;
+        old.programs = Some(super::super::programs::Permission { commands: vec![super::super::programs::Pattern { command: "helper".into(), args: vec![] }], downloads: vec![] });
+        let new = old.clone();
+        let i = PlanInput { service_here: false, ..input(&[]) };
+        let steps = plan(&old, &new, &i);
+        assert_eq!(steps.iter().map(|p| &p.step).collect::<Vec<_>>(), [&Step::Backup, &Step::Install]);
+        assert!(steps[0].title.contains("Stops its programs"));
+        assert_eq!(steps[0].lines, ["/pw/extension-data/kit → /pw/extension-backups/kit/<time>/data"]);
+        assert!(backup_of(&old, &new).is_none(), "programs use a host-owned copy, never an extension command");
+        let empty = PlanInput { has_data: false, ..i };
+        assert_eq!(plan(&old, &new, &empty)[0].step, Step::Backup, "even without data, stop before changing files");
+    }
+
+    #[test]
     fn agents_first_runs_the_setup_before_the_service() {
         let old = manifest("");
         let new = bumped(&old, "v2", Order::AgentsFirst);

@@ -105,6 +105,10 @@ impl TileHandle {
     /// the guest gets `visibility`).
     /// Deliver a program event or its current loopback addresses.
     pub fn program_reply(&self, reply: crate::programs::Reply) -> bool {
+        if let crate::programs::Reply::Listening(addresses) = &reply {
+            let mut live = self.secret_reach.write().unwrap_or_else(|e| e.into_inner());
+            if live.programs_allowed { live.programs = addresses.iter().filter(|a| a.ip().is_loopback()).copied().collect(); }
+        }
         self.post(Msg::Program(reply))
     }
 
@@ -127,7 +131,11 @@ impl TileHandle {
     pub fn set_grants(&self, grants: Grants) -> bool {
         // Secret-bearing sends observe a revoke immediately, even while
         // the component is busy and has not handled the queued update.
-        *self.secret_reach.write().unwrap_or_else(|e| e.into_inner()) = grants.reach();
+        let mut live = self.secret_reach.write().unwrap_or_else(|e| e.into_inner());
+        let mut reach = grants.reach();
+        if reach.programs_allowed && live.programs_allowed { reach.programs = live.programs.clone(); }
+        *live = reach;
+        drop(live);
         self.post(Msg::Grants(grants))
     }
 
@@ -922,7 +930,7 @@ mod secret_tests {
     fn revoking_secret_reach_does_not_wait_for_the_worker() {
         let (tx, rx) = mpsc::channel();
         let reach = Arc::new(std::sync::RwLock::new(crate::net::Reach {
-            hosts: pitwall_core::extensions::net::parse_hosts(&["api.example.com"]).unwrap(), own_server: None,
+            hosts: pitwall_core::extensions::net::parse_hosts(&["api.example.com"]).unwrap(), own_server: None, ..Default::default()
         }));
         let handle = TileHandle { id: "hello".into(), tx, stop: Arc::new(AtomicBool::new(false)), secret_reach: reach.clone(), thread: None };
         assert!(reach.read().unwrap().check(&url::Url::parse("https://api.example.com").unwrap()).is_ok());

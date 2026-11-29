@@ -5,7 +5,7 @@ use pitwall_extension::prelude::*;
 use pitwall_extension::{programs, tools::{Call, Reply, ToolError}};
 
 #[derive(Default)]
-struct Desk { message: String, ticks: u64 }
+struct Desk { message: String, ticks: u64, batch: String }
 
 #[derive(serde::Deserialize)]
 struct Empty {}
@@ -21,7 +21,7 @@ impl Desk {
 impl Tile for Desk {
     fn new(cx: &mut Cx<Self>) -> Self {
         cx.every(Duration::from_millis(100), |t: &mut Desk, cx| { t.ticks += 1; cx.notify(); });
-        Self { message: "Ready".into(), ticks: 0 }
+        Self { message: "Ready".into(), ticks: 0, batch: String::new() }
     }
 
     fn render(&mut self, _: &str, cx: &mut Cx<Self>) -> impl IntoElement {
@@ -30,8 +30,15 @@ impl Tile for Desk {
             .child(text("Local helper").id("title"))
             .child(text(self.message.clone()).id("status"))
             .child(text(format!("Ticks: {}", self.ticks)).id("ticks"))
+            .child(text(self.batch.clone()).id("batch"))
             .child(h_flex().id("do").gap_1().flex_wrap()
                 .child(b(cx, "run", "Run once", |t, _| t.message = result(programs::run(&programs::Command::new("helper").args(["say", "one"]), Duration::from_secs(5)))))
+                .child(b(cx, "batch", "Shared slots", |t, _| {
+                    let command = programs::Command::new("helper").args(["say", "one"]);
+                    let accepted = (0..4).filter(|_| programs::run(&command, Duration::from_secs(5)).is_ok()).count();
+                    let fifth = programs::download("https://files.example.com/helper/one", "e81d3b0e9d82feaaf5f6e55bdff24731d7eee08632ffa63801e6397290c5d20a", "bin/fifth", programs::Unpack::None);
+                    t.batch = format!("Accepted {accepted}; fifth: {}", result(fifth));
+                }))
                 .child(b(cx, "private", "Private result", |t, _| t.message = result(programs::run(&programs::Command::new("helper").args(["say", "one"]).private_output(), Duration::from_secs(5)))))
                 .child(b(cx, "changed", "Another argument", |t, _| t.message = result(programs::run(&programs::Command::new("helper").args(["say", "two"]), Duration::from_secs(5)))))
                 .child(b(cx, "secret", "Run with key", |t, _| t.message = result(programs::run(&programs::Command::new("helper").args(["say", "one"]).env_secret("HELPER_TOKEN", "token"), Duration::from_secs(5)))))

@@ -81,7 +81,12 @@ impl HostState {
                 None
             }
             Reply::Event(supervisor::Event::Changed { name, status: s }) => {
-                self.programs.statuses.insert(name.clone(), s.clone());
+                if !name.starts_with("task/") {
+                    if self.programs.statuses.len() >= 128 && !self.programs.statuses.get(&name).is_some_and(|s| matches!(s.state, supervisor::State::Asking | supervisor::State::Starting | supervisor::State::Running)) {
+                        if let Some(old) = self.programs.statuses.iter().find(|(_, s)| !matches!(s.state, supervisor::State::Asking | supervisor::State::Starting | supervisor::State::Running)).map(|(n, _)| n.clone()) { self.programs.statuses.remove(&old); }
+                    }
+                    self.programs.statuses.insert(name.clone(), s.clone());
+                }
                 Some(Event::ProgramChanged(wit::Changed { name, status: status(s) }))
             }
             Reply::Event(supervisor::Event::Finished { task, exit, stdout, stderr, private_output }) => {
@@ -112,7 +117,7 @@ impl wit::Host for HostState {
         let command = command(cmd);
         self.program_check(&command)?;
         if !core::valid_name(&name) { return Err(HostError::Invalid("A program name needs 1 to 64 letters, digits, dots, dashes or underscores.".into())); }
-        if self.programs.statuses.iter().filter(|(_, s)| matches!(s.state, supervisor::State::Asking | supervisor::State::Starting | supervisor::State::Running)).count() >= core::MAX_PROGRAMS && !self.programs.statuses.contains_key(&name) { return Err(HostError::Busy); }
+        if self.programs.statuses.iter().filter(|(_, s)| matches!(s.state, supervisor::State::Asking | supervisor::State::Starting | supervisor::State::Running)).count() >= core::MAX_PROGRAMS && !self.programs.statuses.get(&name).is_some_and(|s| matches!(s.state, supervisor::State::Asking | supervisor::State::Starting | supervisor::State::Running)) { return Err(HostError::Busy); }
         if let Some(addr) = &listen { pitwall_core::extensions::service::loopback(addr).map_err(HostError::Invalid)?; }
         self.programs.statuses.insert(name.clone(), supervisor::Status { state: supervisor::State::Asking, ..Default::default() });
         self.pending.push(Pending::Ui(UiRequest::Program(Request::Start { name, command, listen })));

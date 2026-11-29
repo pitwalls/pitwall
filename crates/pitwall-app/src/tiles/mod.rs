@@ -1007,6 +1007,10 @@ impl Tiles {
         self.program_kept = ids;
         for id in gained {
             if !self.running.contains_key(&id) { self.start(&id, BTreeSet::new(), None, cx); }
+            else if self.running.get(&id).is_some_and(|r| r.state == State::Dropped) {
+                let state = self.running.get_mut(&id).and_then(|r| r.saved.take());
+                self.revive(&id, state, cx);
+            }
             if let Some(r) = self.running.get_mut(&id) {
                 r.suspended = false;
                 r.hidden_seq += 1;

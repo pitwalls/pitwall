@@ -37,6 +37,9 @@ pub struct Reach {
     pub own_server: Option<std::net::SocketAddr>,
     /// Supervised programs, over HTTP and only while running.
     pub programs: Vec<std::net::SocketAddr>,
+    /// Live authority to add supervised loopback addresses (no address
+    /// is granted until its exact start request is approved).
+    pub programs_allowed: bool,
 }
 
 impl Reach {
@@ -112,7 +115,7 @@ pub fn secret_reference(value: &str) -> Option<(&str, bool)> {
 impl SecretHeaders {
     pub(crate) fn check_reach(&self, url: &url::Url) -> Result<(), FetchError> {
         let hosts = self.reach.read().unwrap_or_else(|e| e.into_inner()).hosts.clone();
-        Reach { hosts, own_server: None }.check(url).map_err(FetchError::Denied)
+        Reach { hosts, own_server: None, ..Default::default() }.check(url).map_err(FetchError::Denied)
     }
 }
 
@@ -370,7 +373,7 @@ mod tests {
     use pitwall_core::extensions::net::parse_hosts;
 
     fn reach(hosts: &[&str]) -> Reach {
-        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None, programs: vec![] }
+        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None, programs: vec![], programs_allowed: false }
     }
 
     fn req(url: &str) -> Request {
@@ -424,7 +427,7 @@ mod tests {
 
     #[test]
     fn its_own_server_only() {
-        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()), programs: vec![] };
+        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()), programs: vec![], programs_allowed: false };
         assert!(check(req("http://127.0.0.1:8790/api/items"), &r).is_ok());
         assert!(check(req("http://localhost:8790/api/items"), &r).is_ok());
         assert!(check(req("http://127.0.0.1:8791/"), &r).is_err());
@@ -450,7 +453,7 @@ mod secret_tests {
 
     fn outgoing(url: &str, hosts: &[String]) -> (Outgoing, Arc<RwLock<Reach>>, Arc<Store>) {
         let hosts = pitwall_core::extensions::net::parse_hosts(&hosts.iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
-        let reach = Reach { hosts, own_server: None };
+        let reach = Reach { hosts, own_server: None, ..Default::default() };
         let live = Arc::new(RwLock::new(reach.clone()));
         let store = Arc::new(Store(AtomicUsize::new(0)));
         let request = Request { method: "GET".into(), url: url.into(), headers: vec![Header { name: "Authorization".into(), value: "bearer(token)".into() }], body: None, timeout_ms: Some(2000) };

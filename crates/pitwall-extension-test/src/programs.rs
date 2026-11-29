@@ -1,7 +1,7 @@
 //! Fake program table: the real pattern, resolution and approval rules,
 //! redacted outputs and virtual restarts. No native program is spawned.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use pitwall_core::extensions::programs::{Prepared, Request, supervisor::{Event, State, Status}};
@@ -9,12 +9,8 @@ use pitwall_tile_host::programs::Reply;
 
 use crate::{Approval, Session};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Output { pub exit: i32, pub stdout: String, pub stderr: String }
-
-impl Default for Output {
-    fn default() -> Self { Self { exit: 0, stdout: String::new(), stderr: String::new() } }
-}
 
 pub(crate) struct Running {
     pub command: Prepared,
@@ -26,7 +22,6 @@ pub(crate) struct Running {
 
 pub(crate) struct Fake {
     pub outputs: BTreeMap<String, Output>,
-    pub secrets: HashMap<String, String>,
     pub approval: Approval,
     pub always: BTreeSet<String>,
     pub asked: Vec<Prepared>,
@@ -38,7 +33,7 @@ pub(crate) struct Fake {
 }
 
 impl Default for Fake {
-    fn default() -> Self { Self { outputs: BTreeMap::new(), secrets: HashMap::new(), approval: Approval::Once, always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
+    fn default() -> Self { Self { outputs: BTreeMap::new(), approval: Approval::Once, always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
 }
 
 impl Session {
@@ -141,8 +136,8 @@ impl Session {
         let mut output = self.programs.outputs.get(&raw).cloned().unwrap_or_default();
         for (_, v) in &prepared.env {
             if let pitwall_core::extensions::programs::EnvValue::Secret(key) = v {
-                let Some(secret) = self.programs.secrets.get(key) else { self.program_denied(&request, name, format!("Secret {key} is not saved.")); return; };
-                output.stdout = output.stdout.replace(secret, "[secret]"); output.stderr = output.stderr.replace(secret, "[secret]");
+                let Some(secret) = self.secrets.0.lock().unwrap().get(key).cloned() else { self.program_denied(&request, name, format!("Secret {key} is not saved.")); return; };
+                output.stdout = output.stdout.replace(&secret, "[secret]"); output.stderr = output.stderr.replace(&secret, "[secret]");
             }
         }
         self.programs.ran.push(prepared.clone());

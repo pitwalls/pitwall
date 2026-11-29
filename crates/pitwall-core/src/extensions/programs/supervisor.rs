@@ -108,6 +108,10 @@ impl Supervisor {
         for j in self.jobs.lock().unwrap().values() { j.stop.store(true, Ordering::Release); }
     }
 
+    pub fn settled_name(&self, name: &str) -> bool {
+        self.jobs.lock().unwrap().get(name).is_none_or(|j| j.done.load(Ordering::Acquire))
+    }
+
     pub fn settled(&self) -> bool {
         self.jobs.lock().unwrap().values().all(|j| j.done.load(Ordering::Acquire))
     }
@@ -131,10 +135,16 @@ impl Supervisor {
         jobs.insert(name.clone(), job.clone());
         drop(jobs);
         let timeout = timeout.clamp(Duration::from_millis(1), Duration::from_secs(600));
-        std::thread::Builder::new().name("extension-program".into()).spawn(move || {
-            run(&name, task, &job, timeout, &login_path, secrets.as_ref(), &sink);
+        let worker_job = job.clone();
+        let worker_name = name.clone();
+        if let Err(e) = std::thread::Builder::new().name("extension-program".into()).spawn(move || {
+            run(&worker_name, task, &worker_job, timeout, &login_path, secrets.as_ref(), &sink);
+            worker_job.done.store(true, Ordering::Release);
+        }) {
             job.done.store(true, Ordering::Release);
-        }).map_err(|e| format!("Can't start the program worker: {e}"))?;
+            self.jobs.lock().unwrap().remove(&name);
+            return Err(format!("Can't start the program worker: {e}"));
+        }
         Ok(true)
     }
 }
@@ -146,6 +156,15 @@ impl Drop for Supervisor {
 fn changed(name: &str, job: &Job, status: Status, sink: &Sink) {
     *job.status.lock().unwrap() = status.clone();
     sink(Event::Changed { name: name.to_string(), status });
+}
+
+fn cut(mut text: String, limit: usize) -> String {
+    if text.len() > limit {
+        let mut end = limit;
+        while !text.is_char_boundary(end) { end -= 1; }
+        text.truncate(end);
+    }
+    text
 }
 
 fn redact(text: &str, secrets: &[String]) -> String {
@@ -173,21 +192,21 @@ fn output(mut source: super::super::process::Output, name: String, stderr: bool,
             kept.extend_from_slice(&buf[..n.min(room)]);
             for b in &buf[..n] {
                 if *b == b'\n' {
-                    let text = if long { "[output line too long]".into() } else { redact(&String::from_utf8_lossy(&line), &secrets) };
+                    let text = if long { "[output line too long]".into() } else { cut(redact(&String::from_utf8_lossy(&line), &secrets), 4096) };
                     if !private_output { sink(Event::Log { name: name.clone(), text, stderr }); }
                     line.clear(); long = false;
                 } else if line.len() < OUTPUT_BYTES { line.push(*b); } else { long = true; }
             }
         }
         if !line.is_empty() || long {
-            let text = if long { "[output line too long]".into() } else { redact(&String::from_utf8_lossy(&line), &secrets) };
+            let text = if long { "[output line too long]".into() } else { cut(redact(&String::from_utf8_lossy(&line), &secrets), 4096) };
             if !private_output { sink(Event::Log { name, text, stderr }); }
         }
         // If the cap split a secret, omit the partial last line.
         if kept.len() == OUTPUT_BYTES {
             kept.truncate(kept.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1));
         }
-        let _ = tx.send(redact(&String::from_utf8_lossy(&kept), &secrets));
+        let _ = tx.send(cut(redact(&String::from_utf8_lossy(&kept), &secrets), OUTPUT_BYTES));
     });
     rx
 }
@@ -200,7 +219,17 @@ fn pause(stop: &AtomicBool, duration: Duration) -> bool {
     !stop.load(Ordering::Acquire)
 }
 
+// A task always finishes, including missing secrets, pre-spawn cancellation
+// and native spawn errors. Otherwise its shared host slot would never free.
+struct Completion { task: Option<u32>, sink: Sink, private_output: bool, error: String }
+impl Drop for Completion {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() { (self.sink)(Event::Finished { task, exit: None, stdout: String::new(), stderr: std::mem::take(&mut self.error), private_output: self.private_output }); }
+    }
+}
+
 fn run(name: &str, task: Option<u32>, job: &Job, timeout: Duration, login_path: &str, secrets: &dyn Secrets, sink: &Sink) {
+    let mut completion = Completion { task, sink: sink.clone(), private_output: job.command.private_output, error: "The program stopped before it could finish.".into() };
     let fail = |why: String| changed(name, job, Status { state: State::Failed, why: Some(why), ..Default::default() }, sink);
     let mut attempts = 0;
     loop {
@@ -212,21 +241,23 @@ fn run(name: &str, task: Option<u32>, job: &Job, timeout: Duration, login_path: 
                 EnvValue::Text(value) => value.clone(),
                 EnvValue::Secret(key) => match secrets.get(key) {
                     Some(value) if !value.is_empty() => { hidden.push(value.clone()); value },
-                    _ => { fail(format!("Secret “{key}” is not saved. Nothing was run.")); return; }
+                    _ => { completion.error = format!("Secret “{key}” is not saved. Nothing was run."); fail(completion.error.clone()); return; }
                 },
             };
             env.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
             env.push((key.clone(), value));
         }
+        if job.stop.load(Ordering::Acquire) { changed(name, job, Status::default(), sink); return; }
         if job.listen.is_some_and(super::super::service::taken) {
             changed(name, job, Status { state: State::Running, why: Some("Running elsewhere; Pitwall did not start it and will not stop it.".into()), ..Default::default() }, sink);
             while pause(&job.stop, Duration::from_millis(100)) {}
             changed(name, job, Status::default(), sink); return;
         }
+        if job.stop.load(Ordering::Acquire) { changed(name, job, Status::default(), sink); return; }
         changed(name, job, Status { state: State::Starting, ..Default::default() }, sink);
         let (mut process, stdout, stderr) = match super::super::process::start_service(&job.command.program, &job.command.args, &job.command.cwd, &env) {
             Ok(p) => p,
-            Err(e) => { fail(format!("Couldn't start its program: {e}")); return; }
+            Err(e) => { completion.error = format!("Couldn't start its program: {e}"); fail(completion.error.clone()); return; }
         };
         let out = output(stdout, name.into(), false, hidden.clone(), job.command.private_output, sink.clone());
         let err = output(stderr, name.into(), true, hidden, job.command.private_output, sink.clone());
@@ -252,6 +283,7 @@ fn run(name: &str, task: Option<u32>, job: &Job, timeout: Duration, login_path: 
         if let Some(task) = task {
             let stopped = job.stop.load(Ordering::Acquire);
             changed(name, job, Status { state: if stopped { State::Stopped } else if timed_out { State::Failed } else { State::Exited }, pid: None, exit, why: timed_out.then(|| "It took longer than its time limit and was stopped.".into()) }, sink);
+            completion.task = None;
             sink(Event::Finished { task, exit, stdout, stderr, private_output: job.command.private_output }); return;
         }
         if job.stop.load(Ordering::Acquire) { changed(name, job, Status::default(), sink); return; }
@@ -312,6 +344,18 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn failed_run_delivers_completion_and_releases_its_task() {
+        let root = crate::testing::TempDir::new("program-failure");
+        let supervisor = Supervisor::new();
+        let (sink, events) = sink();
+        let mut cmd = command("once", root.path());
+        cmd.program = root.path().join("not-installed");
+        supervisor.launch("task/1".into(), Some(1), cmd, None, Duration::from_secs(1), String::new(), Arc::new(Saved), sink).unwrap();
+        let event = loop { let e = events.recv_timeout(Duration::from_secs(3)).unwrap(); if matches!(e, Event::Finished { .. }) { break e; } };
+        assert!(matches!(event, Event::Finished { task: 1, exit: None, ref stderr, .. } if stderr.contains("Couldn't start")));
     }
 
     #[test]

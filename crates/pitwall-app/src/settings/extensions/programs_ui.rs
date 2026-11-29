@@ -51,7 +51,7 @@ impl SettingsView {
             let (id, key) = (m.id.clone(), g.key.clone());
             let remove = button(ui, format!("program-remove-always-{id}-{key}"), "Remove", false).on_click(cx.listener(move |_, _, _, cx| programs::remove_always(&id, &key, cx)));
             col = col.child(div().flex().items_start().gap(px(8.)).child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
-                .child(kit::mono_text(g.line, &ui.t)).child(kit::hint(format!("In {}", g.folder), &ui.t))
+                .child(kit::mono_text(g.line, &ui.t)).child(kit::hint(format!("In {}", g.folder), &ui.t)).children((!g.scope.is_empty()).then(|| kit::hint(g.scope, &ui.t)))
                 .children(g.variables.into_iter().map(|v| kit::mono_text(v, &ui.t)))).child(remove));
         }
         Some(col)

@@ -400,8 +400,7 @@ impl Harness {
         if let Some(info) = service_info(&ext, self.own_server) {
             handle.set_service(info);
         }
-        let mut programs = self.programs;
-        programs.secrets = self.secrets.clone();
+        let programs = self.programs;
         let mut s = Session {
             programs,
             _data: data,

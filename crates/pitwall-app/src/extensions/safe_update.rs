@@ -777,7 +777,8 @@ async fn rollback(cx: &mut AsyncApp, f: &Facts, backup: Option<&Path>, confirm: 
     let mut notes = Vec::new();
     let v = |m: &Manifest| m.version.clone().unwrap_or_else(|| "the earlier copy".into());
     let service = f.service_here && f.old.service.is_some();
-    if service {
+    let programs = f.old.programs.is_some() || f.new.programs.is_some();
+    if service || programs {
         hold(cx, &id, true).await;
     }
     let i2 = id.clone();
@@ -815,6 +816,7 @@ async fn rollback(cx: &mut AsyncApp, f: &Facts, backup: Option<&Path>, confirm: 
             v(&f.old)
         ));
     }
+    if programs && !service { hold(cx, &id, false).await; }
     if service {
         hold(cx, &id, false).await;
         let st = settle(cx, &id, t.ready).await;
@@ -991,9 +993,10 @@ pub fn last_backup(id: &str, cx: &App) -> Option<(PathBuf, Note)> {
 pub fn go_back(id: &str, restore_data: bool, replace_changed: bool, cx: &mut App, done: impl FnOnce(Outcome, &mut App) + 'static) {
     let backup = if restore_data { last_backup(id, cx) } else { None };
     let data = service::data_dir(id, cx);
+    let stop_programs = super::manifest_of(id, cx).is_some_and(|m| m.programs.is_some());
     let id = id.to_string();
     cx.spawn(async move |cx| {
-        if backup.is_some() {
+        if backup.is_some() || stop_programs {
             hold(cx, &id, true).await;
         }
         let i2 = id.clone();
@@ -1018,7 +1021,7 @@ pub fn go_back(id: &str, restore_data: bool, replace_changed: bool, cx: &mut App
                 o = Outcome::Failed(format!("Its previous files are back, but its data couldn't be put back: {why}"));
             }
         }
-        if backup.is_some() {
+        if backup.is_some() || stop_programs {
             hold(cx, &id, false).await;
         }
         let i2 = id.clone();

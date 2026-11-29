@@ -199,7 +199,7 @@ impl Grants {
     /// Where its tiles' requests may go.
     pub fn reach(&self) -> net::Reach {
         let hosts = if self.has(NET_PERMISSION) { self.hosts.clone() } else { vec![] };
-        net::Reach { hosts, own_server: self.own_server, programs: self.program_servers.clone() }
+        net::Reach { hosts, own_server: self.own_server, programs: self.program_servers.clone(), programs_allowed: self.has(pitwall_core::extensions::permissions::PROGRAMS) }
     }
 
     /// The most its database may take, in bytes.

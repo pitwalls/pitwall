@@ -118,3 +118,13 @@ fn private_output_is_not_in_the_view_log_or_debug_snapshots() {
     assert!(!format!("{:?}", t.ui_requests()).contains(credential));
     assert!(!format!("{:?}", t.programs_run()).contains(credential));
 }
+
+#[test]
+fn runs_and_downloads_share_four_pending_slots() {
+    let mut t = helper().open("main");
+    t.click_key("do/batch");
+    assert_eq!(t.programs_run().len(), 4);
+    assert!(t.text_snapshot().contains("Accepted 4; fifth: busy"), "{}", t.text_snapshot());
+    t.click_key("do/run");
+    assert_eq!(t.programs_run().len(), 5, "completion releases a slot");
+}

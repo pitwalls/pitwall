@@ -668,3 +668,14 @@ pub fn unhide(window: &mut Window) {
     #[cfg(not(windows))]
     let _ = window;
 }
+
+/// A real text renderer for offscreen screenshot tests. On macOS the
+/// Cocoa platform itself must be created on the main thread, while its
+/// text system can be constructed on a test thread.
+#[cfg(test)]
+pub fn screenshot_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    { std::sync::Arc::new(gpui_apple::AppleTextSystem::new()) }
+    #[cfg(not(target_os = "macos"))]
+    { gpui_platform::current_platform(true).text_system() }
+}

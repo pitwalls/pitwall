@@ -453,7 +453,10 @@ pub fn does(m: &Manifest, path: Option<&str>) -> Vec<Does> {
             .permissions
             .iter()
             .map(|p| match super::permissions::unavailable_why(&p.name) {
-                None => format!("{}: {}", p.name, p.reason),
+                None => {
+                    let listed = super::permissions::listed(m, &p.name);
+                    if listed.is_empty() { format!("{}: {}", p.name, p.reason) } else { format!("{}: {}\n    {}", p.name, p.reason, listed.join("\n    ")) }
+                },
                 Some(why) => format!("{}: {} ({why}: never granted here)", p.name, p.reason),
             })
             .collect::<Vec<_>>();
