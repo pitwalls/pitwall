@@ -17,9 +17,9 @@ The toolbar count shows open asks. One long poll follows the server cursor;
 connection failures retry with backoff and rate limits respect `Retry-After`.
 Failed message sends keep their original request IDs when retried.
 
-This is the inbox implementation (plan item 8b1). The Setup view, server and
-plugin management, bundled update, and screenshots follow in items 8b2–8b5.
-The server address and `apiKey` setting names are kept for those integrations.
+The inbox and Setup view implement plan items 8b1–8b2. Server and plugin
+management and the bundled update follow in items 8b3–8b5. The server address
+and `apiKey` setting names remain stable for those integrations.
 
 ## Develop
 
@@ -40,3 +40,26 @@ pitwall extension check .           # offline manifest/component checks
 `src/lib.rs` contains the inbox and request controller. `tests/fake/` models
 the API’s authentication, message IDs, seen cursors and read/archive marks.
 Tests use the public harness and virtual clock, with no sockets or keychain.
+
+## Connect a server
+
+Open **Set up** from the inbox. Enter your server address in the host-owned
+Server address field. Network access must also be allowed in Permissions;
+changing the address preserves an explicit refusal.
+
+Use **Open server** to sign in in your browser (allow the separate browser-link
+permission first), then open **Settings → API keys** and create an operator
+key with `threads:read`, `threads:write` and `sessions:read`. Paste it into
+the secure field. Pitwall saves it in the system secure store without sending
+its value to this extension. **Check connection** checks the public operator
+API versions, then authenticates to load the inbox. Setup shows Connected or
+a reason to fix, including an unsupported server or a missing/revoked key.
+
+Changing the address or replacing/removing the key invalidates old replies.
+Removing a key clears the inbox’s questions and counts. Server installation
+and agent plugin management follow separately.
+
+`test/app.json` uses independent Setup cases against a neutral loopback fake.
+The generic shipped-extension app test captures unset, saved and failing
+states in dark and light with `PITWALL_TILE_SHOTS=<output-folder>`; it never
+opens a visible app window or reads the real user’s server/keychain.

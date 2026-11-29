@@ -13,8 +13,13 @@ pub struct State {
     pub archived: bool,
     pub read: bool,
     pub reject: bool,
+    pub auth_status: Option<u16>,
     pub fail_write: bool,
     pub limit_wait: bool,
+    pub discovery_status: Option<u16>,
+    pub unsupported: bool,
+    pub hold_threads: bool,
+    pub thread_replies: Vec<NetReply>,
     pub waits: Vec<NetReply>,
 }
 impl Operator {
@@ -23,13 +28,21 @@ impl Operator {
         let path = req.url.path().to_string();
         let body: Value = req.body.as_ref().map(|b| serde_json::from_slice(b).unwrap()).unwrap_or(Value::Null);
         s.requests.push((req.method.clone(),req.url.to_string(),body.clone()));
+        if path == "/api/operator" {
+            assert!(!req.headers.iter().any(|h| h.name.eq_ignore_ascii_case("authorization")), "discovery is public");
+            let status = s.discovery_status.unwrap_or(200);
+            let versions = if s.unsupported { vec![2] } else { vec![1] };
+            respond(req,reply,status,json!({"versions":versions})); return;
+        }
         // Reference is resolved by Pitwall before the fake receives the request.
         if s.reject || !req.headers.iter().any(|h| h.name.eq_ignore_ascii_case("authorization") && h.value == "Bearer test-operator-key") {
-            respond(req,reply,401,json!({"error":{"code":"unauthenticated","message":"Sign in with an operator API key"}})); return;
+            let status = s.auth_status.unwrap_or(401);
+            respond(req,reply,status,json!({"error":{"code":if status == 404 {"not_found"}else{"unauthenticated"},"message":"The key does not allow this operation"}})); return;
         }
         let result = if path == "/api/operator/v1/sessions" {
             json!({"agents":[{"agent":"builder","tags":[],"sessions":[{"session":"agent-one","status":{"state":"working","title":"Prepare release"}}],"truncated":false}]})
         } else if path == "/api/operator/v1/threads" {
+            if s.hold_threads { s.thread_replies.push(reply); return; }
             json!({"threads": if s.archived {vec![]}else{vec![thread(&s)]},"total":if s.archived {0}else{1},"as_of":"position-1"})
         } else if path == "/api/operator/v1/wait" {
             if s.limit_wait {
@@ -61,6 +74,17 @@ impl Operator {
         } else { panic!("unexpected operator route: {} {}",req.method,path); };
         respond(req,reply,200,result);
     }
+    #[allow(dead_code)]
+    pub fn release_threads(&self) {
+        let (replies, body) = {
+            let mut s = self.state.lock().unwrap();
+            (std::mem::take(&mut s.thread_replies), json!({"threads":[thread(&s)]}))
+        };
+        for reply in replies {
+            reply(Ok(NetResponse {status:200,headers:vec![],body:serde_json::to_vec(&body).unwrap(),url:"https://operator.example/api/operator/v1/threads".into()}));
+        }
+    }
+    #[allow(dead_code)]
     pub fn wake(&self) {
         let waits = std::mem::take(&mut self.state.lock().unwrap().waits);
         for reply in waits { reply(Ok(NetResponse {status:200,headers:vec![],body:serde_json::to_vec(&json!({"threads":[],"since":"position-next"})).unwrap(),url:"https://operator.example/api/operator/v1/wait".into()})); }

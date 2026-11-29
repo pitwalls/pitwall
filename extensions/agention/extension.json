@@ -29,6 +29,9 @@
         "kind": "tile",
         "tile": "main"
       }
+    },
+    "setup": {
+      "view": "setup"
     }
   },
   "settings": [
@@ -36,7 +39,7 @@
       "key": "server",
       "type": "url",
       "label": "Server address",
-      "default": "http://127.0.0.1:8791"
+      "default": "http://127.0.0.1:8080"
     },
     {
       "key": "apiKey",
@@ -56,6 +59,9 @@
     },
     "shortcut": {
       "reason": "To open your inbox with \u2318\u21e7U"
+    },
+    "show.browser": {
+      "reason": "To open your server\u2019s sign-in and API key pages in your browser"
     }
   }
 }

@@ -8,7 +8,12 @@
 //!
 //! The fixture:
 //!
-//! - `tile`: the tile's id.
+//! - `tile`: the tile's id, or `setup: true` to show its Setup view on
+//!   its extension page instead.
+//! - `cases`: optional nonempty array of fixture objects. Each overrides
+//!   top-level defaults and runs with separate temporary data and server.
+//!   `settings`, `secrets`, `server` and `steps` replace those defaults
+//!   whole, so cases never share credentials or server responses.
 //! - `without`: manifest keys left out of the installed copy, each with
 //!   why (a `service`, so that nothing real is started).
 //! - `settings`, `secrets`: values to set; `{url}` is the fake's address.
@@ -16,7 +21,8 @@
 //!   the method and the path without its query; `hold` keeps the request
 //!   open (a long poll with no news). Anything else is a 404.
 //! - `size`: the view's width and height.
-//! - `steps`: `{click?, see, shot?}`.
+//! - `steps`: `{click?, see, shot?, status?}`; `status` also waits for the
+//!   host connection pill, such as `connected` or `signed out`.
 //!
 //! With `PITWALL_TILE_SHOTS=<folder>`, each step's `shot` is saved there,
 //! dark and light, as `<extension>-<shot>-<theme>.png`.
@@ -124,13 +130,69 @@ fn shipped_tiles_work_in_the_app() {
 }
 
 fn run(dir: &Path) {
-    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("test/app.json")).unwrap()).unwrap();
+    let path = dir.join("test/app.json");
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    for fixture in cases(&fixture, &path) {
+        run_case(dir, &fixture);
+    }
+}
+
+/// Expand independent cases before starting a server or touching test data.
+fn cases(fixture: &Value, path: &Path) -> Vec<Value> {
+    let object = fixture.as_object().unwrap_or_else(|| panic!("{}: fixture must be an object", path.display()));
+    let expanded = match object.get("cases") {
+        None => vec![fixture.clone()],
+        Some(value) => {
+            let values = value.as_array().filter(|v| !v.is_empty()).unwrap_or_else(|| panic!("{}: cases must be a nonempty array", path.display()));
+            values.iter().enumerate().map(|(i, value)| {
+                let overrides = value.as_object().unwrap_or_else(|| panic!("{}: case {} must be an object", path.display(), i + 1));
+                assert!(!overrides.contains_key("cases"), "{}: nested cases are not supported", path.display());
+                let mut merged = object.clone();
+                merged.remove("cases");
+                merged.extend(overrides.clone());
+                Value::Object(merged)
+            }).collect()
+        }
+    };
+    for (i, fixture) in expanded.iter().enumerate() {
+        let at = format!("{}, case {}", path.display(), i + 1);
+        if let Some(setup) = fixture.get("setup") { assert!(setup.is_boolean(), "{at}: setup must be true or false"); }
+        assert!(fixture["setup"] == true || fixture["tile"].as_str().is_some_and(|v| !v.is_empty()), "{at}: name tile or set setup to true");
+        for name in ["settings", "secrets"] {
+            if let Some(value) = fixture.get(name) {
+                assert!(value.as_object().is_some_and(|v| v.values().all(Value::is_string)), "{at}: {name} must be an object of strings");
+            }
+        }
+        if let Some(server) = fixture.get("server") {
+            let rows = server.as_array().unwrap_or_else(|| panic!("{at}: server must be an array"));
+            for row in rows {
+                assert!(row["method"].as_str().is_some_and(|v| !v.is_empty()) && row["path"].as_str().is_some_and(|v| v.starts_with('/')), "{at}: each server row needs method and an absolute path");
+                if let Some(status) = row.get("status") { assert!(status.as_u64().is_some_and(|s| (100..=599).contains(&s)), "{at}: server status must be 100–599"); }
+                if let Some(hold) = row.get("hold") { assert!(hold.is_boolean(), "{at}: server hold must be true or false"); }
+            }
+        }
+        if let Some(size) = fixture.get("size") {
+            assert!(size.as_array().is_some_and(|s| s.len() == 2 && s.iter().all(|n| n.as_f64().is_some_and(|n| n > 0.))), "{at}: size must hold two positive numbers");
+        }
+        let steps = fixture["steps"].as_array().filter(|s| !s.is_empty()).unwrap_or_else(|| panic!("{at}: steps must be a nonempty array"));
+        for step in steps {
+            assert!(step["see"].as_array().is_some_and(|v| !v.is_empty() && v.iter().all(Value::is_string)), "{at}: each step needs nonempty see strings");
+            if let Some(click) = step.get("click") { assert!(click.is_string(), "{at}: click must be a node path"); }
+            if let Some(status) = step.get("status") { assert!(status.as_str().is_some_and(|s| ["off", "on", "needs setup", "connecting", "connected", "signed out", "stopped", "error"].iter().any(|v| s.eq_ignore_ascii_case(v))), "{at}: status must name a host connection state"); }
+            if let Some(shot) = step.get("shot") { assert!(shot.as_str().is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))), "{at}: shot must use letters, digits, underscore or hyphen"); }
+        }
+    }
+    expanded
+}
+
+fn run_case(dir: &Path, fixture: &Value) {
     let mut manifest: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("extension.json")).unwrap()).unwrap();
     let id = manifest["id"].as_str().unwrap().to_string();
     for key in fixture["without"].as_object().into_iter().flat_map(|o| o.keys()) {
         manifest.as_object_mut().unwrap().remove(key);
     }
-    let tile_id = fixture["tile"].as_str().unwrap().to_string();
+    let setup = fixture["setup"].as_bool().unwrap_or(false);
+    let tile_id = fixture["tile"].as_str().unwrap_or_default().to_string();
     let fake = Fake::start(fixture["server"].as_array().cloned().unwrap_or_default());
     let shots = std::env::var("PITWALL_TILE_SHOTS").ok().map(PathBuf::from);
     if let Some(s) = &shots {
@@ -191,9 +253,12 @@ fn run(dir: &Path) {
     // Set up, and turned on.
     let sv = std::rc::Rc::new(std::cell::RefCell::new(None));
     let sv2 = sv.clone();
-    let _shell = cx
-        .open_window(size(px(900.), px(730.)), move |_, cx| {
-            let v = cx.new(|cx| SettingsView::new(true, cx));
+    let (shell_w, shell_h) = if setup {
+        (fixture["size"][0].as_f64().unwrap_or(1040.) as f32, fixture["size"][1].as_f64().unwrap_or(900.) as f32)
+    } else { (900., 730.) };
+    let shell = cx
+        .open_window(size(px(shell_w), px(shell_h)), move |_, cx| {
+            let v = if setup { cx.new(SettingsView::extensions_surface) } else { cx.new(|cx| SettingsView::new(true, cx)) };
             *sv2.borrow_mut() = Some(v.clone());
             cx.new(|_| super::tests::Shell(v.into(), false))
         })
@@ -216,43 +281,84 @@ fn run(dir: &Path) {
     let i2 = id.clone();
     cx.update(|cx| settings.update(cx, |v, cx| v.debug_permissions(&i2, cx)));
     cx.run_until_parked();
-    cx.update(|cx| settings.update(cx, |v, cx| v.debug_permissions_on(cx)));
+    cx.update(|cx| {
+        settings.update(cx, |v, cx| v.debug_permissions_on(cx));
+        // Register status targets before a frame can start a component,
+        // as the real app's follower does, without starting an adapter.
+        if manifest.get("adapter").is_none() {
+            crate::extensions::hub::hub(cx).update(cx, |hub, cx| hub.reconcile(cx));
+        }
+    });
     cx.run_until_parked();
     settle(&mut cx, "turned on", &mut |cx| crate::ui_state::get(cx).extension_on(&id));
 
-    // Its tile.
-    let (w, h) = (fixture["size"][0].as_f64().unwrap_or(900.) as f32, fixture["size"][1].as_f64().unwrap_or(560.) as f32);
-    let vt = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let vt2 = vt.clone();
-    let key = format!("{id}/{tile_id}");
-    let win = cx
-        .open_window(size(px(w), px(h)), move |_, cx| {
-            let v = crate::main_screen::view_tile::view(&key, cx);
-            *vt2.borrow_mut() = Some(v.clone());
-            cx.new(|_| super::tests::Shell(v.into(), true))
-        })
-        .unwrap();
-    let vtile: Entity<crate::main_screen::view_tile::ViewTile> = vt.borrow().clone().unwrap();
-    settle(&mut cx, "the tile", &mut |cx| vtile.read(cx).tile().is_some());
-    let tile = cx.update(|cx| vtile.read(cx).tile().cloned()).unwrap();
+    // Its Setup view in the host-owned page, or its ordinary tile.
+    let (win, tile) = if setup {
+        assert!(manifest["contributes"]["setup"]["view"].is_string(), "{id}: fixture asks for Setup but its manifest names none");
+        cx.update(|cx| settings.update(cx, |v, cx| v.show_extension_detail(Some(&id), cx)));
+        settle(&mut cx, "its Setup view", &mut |cx| settings.read(cx).setup_view_shown().is_some());
+        let tile = cx.update(|cx| settings.read(cx).setup_view_shown().unwrap().1);
+        (shell.into(), tile)
+    } else {
+        let (w, h) = (fixture["size"][0].as_f64().unwrap_or(900.) as f32, fixture["size"][1].as_f64().unwrap_or(560.) as f32);
+        let vt = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let vt2 = vt.clone();
+        let key = format!("{id}/{tile_id}");
+        let win = cx
+            .open_window(size(px(w), px(h)), move |_, cx| {
+                let v = crate::main_screen::view_tile::view(&key, cx);
+                *vt2.borrow_mut() = Some(v.clone());
+                cx.new(|_| super::tests::Shell(v.into(), true))
+            })
+            .unwrap();
+        let vtile: Entity<crate::main_screen::view_tile::ViewTile> = vt.borrow().clone().unwrap();
+        settle(&mut cx, "the tile", &mut |cx| vtile.read(cx).tile().is_some());
+        let tile = cx.update(|cx| vtile.read(cx).tile().cloned()).unwrap();
+        (win.into(), tile)
+    };
     for (n, step) in fixture["steps"].as_array().into_iter().flatten().enumerate() {
         if let Some(path) = step["click"].as_str() {
             let ok = cx.update(|cx| tile.read(cx).click(path, ui::MouseButton::Left, ui::Modifiers::empty(), 1, ui::Point { x: 1., y: 1. }, cx));
             assert!(ok, "{id}, step {}: no node {path} to click; it shows {:?}", n + 1, cx.update(|cx| tile.read(cx).texts()));
         }
         let want: Vec<String> = step["see"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
-        let what = format!("{id}, step {}: {want:?} (requests: {:?})", n + 1, fake.seen.lock().unwrap());
+        let status = step["status"].as_str();
+        let what = format!("{id}, step {}: {want:?}, host status {status:?} (requests: {:?})", n + 1, fake.seen.lock().unwrap());
         let deadline = Instant::now() + WAIT;
         settle(&mut cx, &what, &mut |cx| {
             let texts = tile.read(cx).texts();
-            let found = want.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())));
+            let status_matches = status.is_none_or(|expected| {
+                let m = crate::extensions::manifest_of(&id, cx).expect("its manifest");
+                let connection = crate::extensions::connections::settings_target(&id, cx);
+                crate::settings::extensions::card_status(&m, connection.as_ref(), cx).0.eq_ignore_ascii_case(expected)
+            });
+            let found = status_matches && want.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())));
             assert!(found || Instant::now() < deadline, "{what}: current texts {texts:?}; live requests {:?}", fake.seen.lock().unwrap());
             found
         });
         if let Some(name) = step["shot"].as_str() {
-            shot(&mut cx, win.into(), name);
+            shot(&mut cx, win, name);
         }
     }
-    let _ = cx.update_window(win.into(), |_, window, _| window.remove_window());
+    let _ = cx.update_window(win, |_, window, _| window.remove_window());
     cx.run_until_parked();
+}
+
+#[test]
+fn fixture_cases_are_independent_and_keep_the_original_single_case_shape() {
+    let base = serde_json::json!({"tile":"main","settings":{"server":"{url}"},"steps":[{"see":["Ready"]}]});
+    assert_eq!(cases(&base, Path::new("app.json")), vec![base.clone()]);
+    let mut multiple = base.clone();
+    multiple["cases"] = serde_json::json!([{"secrets":{}},{"secrets":{"token":"fixture-key"}}]);
+    let expanded = cases(&multiple, Path::new("app.json"));
+    assert_eq!(expanded.len(), 2);
+    assert_eq!(expanded[0]["settings"], base["settings"]);
+    assert_eq!(expanded[0]["secrets"], serde_json::json!({}));
+    assert_eq!(expanded[1]["secrets"]["token"], "fixture-key");
+}
+
+#[test]
+#[should_panic(expected = "cases must be a nonempty array")]
+fn empty_fixture_cases_have_a_clear_error() {
+    cases(&serde_json::json!({"cases":[]}), Path::new("app.json"));
 }
