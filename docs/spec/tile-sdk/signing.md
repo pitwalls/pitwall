@@ -87,3 +87,10 @@ reference docs, and pass public website builds/link checks.
 Production activation still requires the operator's keys and signed
 packages, pinned public keys in the released runtime, and a protected
 catalog publishing workflow pinned to a matching index-tool commit.
+
+## Implementation references
+
+- [RFC 8032 test vectors](https://www.rfc-editor.org/rfc/rfc8032#section-7.1), including the public test seed used for the fixed framed-envelope regression.
+- [`ring` Ed25519 key pairs](https://docs.rs/ring/0.17.14/ring/signature/struct.Ed25519KeyPair.html), [PBKDF2](https://docs.rs/ring/0.17.14/ring/pbkdf2/index.html), and [AEAD](https://docs.rs/ring/0.17.14/ring/aead/struct.LessSafeKey.html).
+- [Windows owner and DACL updates](https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-setnamedsecurityinfow).
+- [Apple filesystem permissions and ACLs](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemDetails/FileSystemDetails.html): inherited allow rules require clearing ACLs before creating key files; mode bits alone are insufficient. macOS setup also rejects volumes that ignore ownership.

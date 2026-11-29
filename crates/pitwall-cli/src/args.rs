@@ -27,9 +27,6 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand, PartialEq)]
 pub enum Command {
-    /// Set up local signing keys for an extensions catalog, offline.
-    #[command(subcommand)]
-    Catalog(CatalogCmd),
     /// Pitwall's agents and terminals.
     #[command(subcommand)]
     Agent(AgentCmd),
@@ -113,6 +110,9 @@ pub enum Command {
     /// it into the running app.
     #[command(subcommand)]
     Extension(ExtensionCmd),
+    /// Set up local signing keys for an extensions catalog, offline.
+    #[command(subcommand)]
+    Catalog(CatalogCmd),
 }
 
 #[derive(Debug, Subcommand, PartialEq)]

@@ -7,6 +7,7 @@ All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org
 - Extensions can draw their own Setup view using host-owned settings and secure credential fields. The public SDK supports approved native programs, supervision, pinned downloads, external sign-in links and project-scoped agent environment variables.
 - Agention 3.0 brings a fresh inbox, secure connection setup, optional local server management, and pinned Claude Code/Codex plugin setup. Updates preserve extension data and saved credentials while asking for new permissions.
 - `pitwall extension new --program` scaffolds a helper with explicit approval and fake-program tests. C4, Notes and Agention packages include their license and listing media and require the matching 0.9 runtime.
+- Catalog operators can create password-encrypted signing keys with `pitwall catalog setup --directory`, and publishers sign packages with `pitwall extension sign --key`. Extension packages, catalogs, block lists and reviews use purpose-specific `.pwsig` signatures verified by Pitwall; no external signing tool is needed. This replaces the preview's Minisign keys and signatures, which must be recreated with Pitwall.
 
 ### Highlights
 

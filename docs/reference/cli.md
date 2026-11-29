@@ -74,7 +74,6 @@ These work with every command.
 
 ## Commands
 
-- [`catalog`](#catalog): Set up local signing keys for an extensions catalog, offline
 - [`agent`](#agent): Pitwall's agents and terminals
 - [`machine`](#machine): Where agents can run (this Mac, agw VMs, …)
 - [`session`](#session): Sessions on other machines (agw) that can be added to Pitwall
@@ -92,28 +91,7 @@ These work with every command.
 - [`mcp`](#mcp): Run Pitwall's MCP server on stdin/stdout (its tools `show_files`, `show_folder`, `show_web`, `show_settings` and `show_device` do what `open` does). Pitwall adds it to the agents it starts; any MCP client can run it
 - [`events`](#events): Follow Pitwall as it changes: the agent list, agents that need you (blocked) or finished (done), and how many are blocked. The current list and count come first. Prints one JSON event per line until stopped (or --count)
 - [`extension`](#extension): The user's extensions: see how each stands and set one up, each step approved by the user in Pitwall (list, status, log, install, on, setup, service, first-run, set, secret, connection…). For authors, check, test and new work on a folder, offline, without the app (exit status 1 when a check fails); dev builds a tile and loads it into the running app
-
-## catalog
-
-Set up local signing keys for an extensions catalog, offline.
-
-### catalog setup
-
-Generate four encrypted signing keypairs in a new private directory: publisher, index-current, index-next and review. Refuses an existing directory. Prompts for a nonempty password twice, or reads PITWALL_SIGN_PASSWORD for headless use. Never prints a secret key.
-
-```bash
-pitwall catalog setup [OPTIONS] --directory <DIRECTORY>
-```
-
-| Option | |
-|---|---|
-| `--directory <DIRECTORY>` | A new directory outside your repository, for private keys. Required. |
-
-```bash
-pitwall catalog setup --directory /private/path/catalog-keys
-pitwall extension sign my-tile-1.0.0.pwtile --key /private/path/catalog-keys/publisher.key
-```
-
+- [`catalog`](#catalog): Set up local signing keys for an extensions catalog, offline
 
 ## agent
 
@@ -1714,4 +1692,26 @@ pitwall extension run [OPTIONS] <ID> <COMMAND> [-- <PROPS>...]
 |---|---|
 | `--json <JSON>` | The whole input as JSON text, or `-` for stdin. |
 | `--timeout <TIMEOUT>` | Give up sooner than the tool's own time (seconds; never longer). |
+
+
+## catalog
+
+Set up local signing keys for an extensions catalog, offline.
+
+### catalog setup
+
+Generate four encrypted signing keypairs in a new private directory: publisher, index-current, index-next and review. Refuses an existing directory. Prompts for a nonempty password twice, or reads PITWALL_SIGN_PASSWORD for headless use. Never prints a secret key.
+
+```bash
+pitwall catalog setup [OPTIONS] --directory <DIRECTORY>
+```
+
+| Option | |
+|---|---|
+| `--directory <DIRECTORY>` | A new directory outside your repository, for private keys. Required. |
+
+```bash
+pitwall catalog setup --directory /private/path/catalog-keys
+pitwall extension sign my-tile-1.0.0.pwtile --key /private/path/catalog-keys/publisher.key
+```
 
