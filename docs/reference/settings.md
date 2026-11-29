@@ -217,6 +217,47 @@ When rulesync isn't installed, run it with `npx -y rulesync` (downloads and runs
 
 ## Appearance
 
+### Top and bottom bars
+
+Open **Settings → Appearance → Top and bottom bars**, or right-click a bar
+item and choose **Customize bars…**. Choose **Top**, **Bottom** or **Hidden**
+for each item. The arrows change its order within that bar. Window and space
+navigation stays at the top; Search, counts, agent status, Review, Wall,
+Settings, Race Engineer and extension buttons can move. Shortcuts keep working
+when their button is hidden. Choices apply across your windows and spaces and
+are saved in `ui.json` → `bars`. **Restore defaults** restores the usual layout
+and each extension’s existing toolbar visibility choice.
+
+Under **Add account usage**, select a tool and account to add its usage to the
+bottom bar, then choose either bar. **Remove** removes that widget without
+changing its account. A hidden widget remains in the editor so it can be shown
+again. Hover a usage item for the complete values and source explanation.
+
+Usage comes from the tool’s local records. Actual plan limits retain their
+5-hour, weekly or other reported windows and reset times. Old observations are
+marked **stale**; a reset that has passed awaits an updated report. Loading and
+unavailable values are explicit. Token totals have separate 5-hour, 24-hour and
+7-day labels and never represent a percentage of your allowance.
+
+On macOS and Linux, **Enable capture** under **Claude plan limits** opts into
+Claude’s documented status-line telemetry for new or restarted local agents.
+Restart an existing agent and wait for its first response. Pitwall captures the
+reported 5-hour and weekly limits without authenticating or calling a private
+endpoint. It stores only limit observations, associated with the agent’s
+account, in its own data folder. Disabling capture stops new collection; previous
+observations can remain visible with their freshness label.
+
+Pitwall never edits your Claude settings or runs a project’s configured status
+line. If a custom status line is already configured, settings cannot be safely
+read, or launch flags provide custom settings, capture is skipped. Existing
+status lines keep their behavior; limits remain unavailable until a compatible
+feed is present. Enabling capture can hide some Claude footer hints. Windows
+currently shows Claude token totals and Codex’s recorded limits without Claude
+plan capture. The source contract is [Claude’s status-line rate-limit data](https://code.claude.com/docs/en/statusline#rate-limit-usage).
+
+![Custom bottom bar in dark mode](images/bars/bars-dark.png)
+![Custom bottom bar in light mode](images/bars/bars-light.png)
+
 ### `appearance.theme`
 
 Light or dark; system follows the OS.

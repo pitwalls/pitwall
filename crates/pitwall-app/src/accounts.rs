@@ -259,6 +259,14 @@ impl AccountsModel {
         self.usage.get(&(kind.to_string(), id.unwrap_or(accounts::DEFAULT).to_string())).cloned()
     }
 
+    pub fn usage_loading(&self) -> bool { self.usage_reading }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_usage(&mut self, kind: &str, usage: Usage) {
+        self.usage.insert((kind.into(), accounts::DEFAULT.into()), usage);
+        self.usage_at = Some(Instant::now());
+    }
+
     fn read_usage(&mut self, cx: &mut Context<Self>) {
         let mut jobs: Vec<(AgentKind, Option<Account>)> = Vec::new();
         for k in self.kinds().into_iter().filter(|k| pitwall_core::usage::readable(&k.id)) {
@@ -273,12 +281,14 @@ impl AccountsModel {
         let installed = cx.background_executor().spawn(async move {
             check.into_iter().map(|(id, cmd)| (id, pitwall_core::shell::which(&cmd).is_some())).collect::<BTreeMap<_, _>>()
         });
+        let paths = self.paths.clone();
         let task = cx.background_executor().spawn(async move {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
             let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
             jobs.into_iter()
                 .filter_map(|(k, a)| {
-                    let u = cache.usage(&k, a.as_ref(), now)?;
+                    let mut u = cache.usage(&k, a.as_ref(), now)?;
+                    if k.id == "claude" { if let Some(paths) = &paths { pitwall_core::usage::capture::apply(paths, a.as_ref().map(|a| a.id.as_str()), &mut u); } }
                     Some(((k.id.clone(), a.map(|a| a.id).unwrap_or_else(|| accounts::DEFAULT.into())), u))
                 })
                 .collect::<BTreeMap<_, _>>()

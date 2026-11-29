@@ -51,7 +51,10 @@ fn engineer_launch(engine: &Engine, engineer: bool, kind: AgentKind) -> Result<E
 /// local agents only: its config folder; for Codex, Pitwall's hooks are
 /// put in that folder first (Claude Code takes them per launch).
 fn account_env(engine: &Engine, provider: &dyn Provider, kind: &str, account: Option<&str>) -> Result<Vec<(String, String)>, String> {
-    let Some(id) = account.filter(|a| *a != crate::accounts::DEFAULT) else { return Ok(vec![]) };
+    let capture = if kind == "claude" && provider.caps().local_process && engine.claude_plan_limits() {
+        vec![(crate::usage::capture::CAPTURE_ENV.into(), "1".into())]
+    } else {vec![]};
+    let Some(id) = account.filter(|a| *a != crate::accounts::DEFAULT) else { return Ok(capture) };
     // A login folder on this Mac: only for agents whose process runs here.
     if !provider.caps().local_process {
         return Ok(vec![]);
@@ -64,7 +67,9 @@ fn account_env(engine: &Engine, provider: &dyn Provider, kind: &str, account: Op
         let file = std::path::Path::new(&acc.dir).join("hooks.json");
         let _ = hooks::install_codex_hooks_at(&file, &hooks::hook_command(engine.paths()));
     }
-    Ok(crate::accounts::env(&def, Some(acc)))
+    let mut env = crate::accounts::env(&def, Some(acc));
+    env.extend(capture);
+    Ok(env)
 }
 
 /// The environment of a process launched in `cwd` for `project` with
@@ -777,6 +782,36 @@ mod tests {
             cols: None,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn claude_capture_routes_by_host_account_and_requires_opt_in() {
+        use crate::accounts::Accounts;
+        use crate::usage::{Usage, capture};
+        let h = Harness::new(vec![]);
+        h.provider.set_caps(ProviderCaps { local_process: true, ..crate::testing::FakeProvider::local_like() });
+        let project = h.dir.path().to_string_lossy().into_owned();
+        let mut accounts = Accounts::default();
+        let kind = h.engine.kinds().find("claude").unwrap();
+        let account = accounts.add(h.engine.paths(), &kind, "Example", None).unwrap();
+        accounts.save(h.engine.paths()).unwrap();
+        let mut r = req("claude", &project, false);
+        r.account = Some(account.id.clone());
+        let agent = create(&h.engine, r).unwrap();
+        assert!(!h.provider.launched()[0].env.iter().any(|(k,_)| k == capture::CAPTURE_ENV));
+        let payload = serde_json::json!({"account":"default", "rate_limits":{"five_hour":{"used_percentage":37,"resets_at":1000}}});
+        h.engine.ingest_hook(&agent.id, &payload);
+        let mut u = Usage::default(); capture::apply(h.engine.paths(), Some(&account.id), &mut u); assert!(u.limits.is_empty());
+        h.engine.set_claude_plan_limits(true);
+        h.engine.ingest_hook("unknown", &payload);
+        capture::apply(h.engine.paths(), Some(&account.id), &mut u); assert!(u.limits.is_empty());
+        h.engine.ingest_hook(&agent.id, &payload);
+        capture::apply(&crate::paths::Paths::new(h.engine.paths().root()), Some(&account.id), &mut u);
+        assert_eq!(u.limits[0].used_percent, 37.);
+        let mut default = Usage::default(); capture::apply(h.engine.paths(), None, &mut default); assert!(default.limits.is_empty());
+        h.engine.set_claude_plan_limits(false);
+        h.engine.ingest_hook(&agent.id, &serde_json::json!({"rate_limits":{"five_hour":{"used_percentage":99}}}));
+        capture::apply(h.engine.paths(), Some(&account.id), &mut u); assert_eq!(u.limits[0].used_percent, 37.);
     }
 
     /// Accounts: a project's account for its new agents, one asked for,

@@ -5,6 +5,7 @@
 //! window that remembers its bounds, the app menu, theme tokens and a live
 //! sidebar of agents; terminals come from `pitwall-term-view`.
 
+pub mod bars;
 pub mod accounts;
 pub mod agents;
 pub mod bench;
@@ -120,6 +121,7 @@ pub fn run() {
                 let store = cx.new(|_| AgentStore::new(host.engine.views()));
                 cx.set_global(agents::StoreHandle(store.clone()));
                 cx.set_global(main_screen::EngineHandle(host.engine.clone()));
+                host.engine.set_claude_plan_limits(ui_state::get(cx).claude_plan_limits);
                 let mut kinds = host.engine.kinds().kinds();
                 kinds.push(pitwall_core::kind::custom_kind(""));
                 kit::logos::learn(&kinds);

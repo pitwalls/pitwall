@@ -26,6 +26,15 @@ pub fn plan(
     mcp: Option<&McpWiring>,
     worktree: Option<&str>,
 ) -> Plan {
+    plan_with_statusline(kind, session_id, resume, hook_command, mcp, worktree, false)
+}
+
+/// Local, explicitly enabled telemetry only; configuration compatibility is
+/// checked by the provider before requesting this per-launch setting.
+pub fn plan_with_statusline(
+    kind: &AgentKind, session_id: Option<&str>, resume: bool,
+    hook_command: &str, mcp: Option<&McpWiring>, worktree: Option<&str>, capture: bool,
+) -> Plan {
     let (args, session_id, resumed) = match session_id {
         Some(id) if resume && !kind.resume_args.is_empty() => {
             (&kind.resume_args, Some(id.to_string()), true)
@@ -86,9 +95,11 @@ pub fn plan(
         Some(m) => pitwall_proto::show::TOOLS.iter().copied().chain(m.tools.iter().map(String::as_str)).map(|t| format!("mcp__{}__{t}", pitwall_proto::show::MCP_SERVER)).collect(),
         None => vec![],
     };
+    let mut settings: serde_json::Value = serde_json::from_str(&hooks::claude_settings(hook, &allow)).unwrap_or_default();
+    if capture && hook.is_some() { settings["statusLine"] = serde_json::json!({"type":"command", "command":hook_command}); }
     if hook.is_some() || !allow.is_empty() {
         line.push_str(" --settings ");
-        line.push_str(&shell::quote(&hooks::json_arg(&hooks::claude_settings(hook, &allow), "claude-hooks")));
+        line.push_str(&shell::quote(&hooks::json_arg(&settings.to_string(), "claude-hooks")));
     }
     Plan {
         command_line: line,
@@ -247,6 +258,17 @@ mod tests {
 
     fn codex() -> AgentKind {
         kind(include_str!("../../agents/codex.toml"))
+    }
+
+    #[test]
+    fn claude_statusline_capture_is_explicit_and_uses_the_existing_relay() {
+        let off = plan(&claude(), None, false, "sh '/relay'", None, None);
+        assert!(!off.command_line.contains("statusLine"));
+        let on = plan_with_statusline(&claude(), None, false, "sh '/relay'", None, None, true);
+        assert!(on.command_line.contains("statusLine"));
+        assert!(on.command_line.contains("Stop"));
+        let no_relay = plan_with_statusline(&claude(), None, false, "", None, None, true);
+        assert!(!no_relay.command_line.contains("statusLine"));
     }
 
     #[test]

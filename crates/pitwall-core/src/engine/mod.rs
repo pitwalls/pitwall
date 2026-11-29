@@ -58,6 +58,7 @@ struct Dirty {
 }
 
 pub struct Engine {
+    claude_plan_limits: std::sync::atomic::AtomicBool,
     agents: Mutex<Vec<Agent>>,
     dirty: Mutex<Dirty>,
     wake: Condvar,
@@ -120,6 +121,7 @@ impl Engine {
         let Deps { paths, events, clock, store, providers } = deps;
         pitwall_detect::set_user_dir(paths.user_detect_dir());
         let engine = Arc::new(Engine {
+            claude_plan_limits: Default::default(),
             agents: Mutex::new(Vec::new()),
             dirty: Mutex::new(Dirty::default()),
             wake: Condvar::new(),
@@ -220,8 +222,27 @@ impl Engine {
         terminals::start(self.clone());
     }
 
+    pub fn set_claude_plan_limits(&self, enabled: bool) {
+        self.claude_plan_limits.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn claude_plan_limits(&self) -> bool {
+        self.claude_plan_limits.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// One hook payload from agent `id`.
     pub fn ingest_hook(self: &Shared, id: &str, payload: &Value) {
+        // Status-line input is telemetry, never a status/worktree hook. Keep
+        // only documented limits, scoped by the host's own agent record.
+        if payload.get("rate_limits").is_some() && payload.get("hook_event_name").is_none() {
+            if self.claude_plan_limits() {
+                let account = self.agents().iter().find(|a| a.rec.id == id && a.rec.kind == "claude" && a.facts.provider.local_process).map(|a| a.rec.account.clone());
+                if let Some(account) = account {
+                    let _ = crate::usage::capture::record(&self.paths, account.as_deref(), payload, self.now());
+                }
+            }
+            return;
+        }
         // First: an agent that made its own worktree reports where it works.
         worktree::on_hook(self, id, payload);
         crate::worktrees::on_hook(self, id, payload);
