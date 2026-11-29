@@ -39,7 +39,7 @@
       "key": "server",
       "type": "url",
       "label": "Server address",
-      "default": "http://127.0.0.1:8791"
+      "default": "http://127.0.0.1:8080"
     },
     {
       "key": "apiKey",
