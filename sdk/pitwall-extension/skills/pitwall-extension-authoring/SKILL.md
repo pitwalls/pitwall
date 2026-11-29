@@ -389,6 +389,13 @@ impl MyTile {
 - `agents::queue_add(&id, text)` (`agents.queue`): into the agent's Next
   up, marked "From <name>", waiting for the user's Send. ≤ 4 000
   characters; 3 waiting per agent; one per agent every 10 s (`Busy`).
+  Use this to push event nudges so agents need not poll: identify the
+  changed item and the tool to fetch its details. Success means queued,
+  not delivered or acted on. Automatic sending needs the extension's
+  send-without-asking opt-in plus the agent's Auto-send; it waits for a
+  settled Idle/Done agent, never interrupts Working or restarts Stopped.
+  Coalesce bursts and avoid duplicate events. This call does not itself
+  keep the extension running or create an inbound event listener.
 - `agents::set_env(&[("MY_URL", "{setting:server}"), ("MY_SESSION", "{agent_id}")])`
   (`agents.env`): variables on agents Pitwall starts from now on in the
   projects it is on for; the whole set; values plain text, a plain

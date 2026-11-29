@@ -409,6 +409,14 @@ let waiting: Vec<Agent> = agents::list()?.into_iter().filter(|a| a.waiting_on_yo
 agents::queue_add(&waiting[0].id, "Rebase on main and run the tests")?;
 ```
 
+#### Nudging an agent when something happens
+
+Use `agents::queue_add` to push an event notification to a specific agent. For example, when the extension receives a reply from its service, queue “A reply arrived for item 123; read it through the extension's tool.” The agent does not need to poll the extension to discover the event. Keep the message short, identify the item, and let the agent fetch the current details through the extension's tools.
+
+Pitwall owns delivery through the agent's session. Extensions need no terminal scripts or tmux integration. A successful call means the message was accepted into Next up; it is not a delivery receipt or confirmation that the agent acted on it. Automatic delivery requires both the extension's **send without asking** opt-in and the agent's **Auto-send** setting. It waits until the running agent is Idle or Done and has settled; it does not interrupt Working agents or restart Stopped agents. The user can also send or remove the queued item manually.
+
+Queue once for each relevant event, coalesce bursts, and respect the limits above. Do not repeatedly queue the same event while waiting for a reply. The extension still needs its own supported event source and runtime lifecycle; `queue_add` does not create a webhook receiver or keep an otherwise suspended extension running.
+
 The agents' terminals are never readable, at any grant.
 
 ### Variables on agents
