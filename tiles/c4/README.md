@@ -73,3 +73,6 @@ as built; `cargo test` rebuilds it.
 | `src/blocks.rs`, `mermaid/`, `c4.rs`, `index.rs`, `changes.rs`, `layout/` | The core (phase A) |
 | `tests/` | Native tests, and `tile.rs` with `pitwall-extension-test` |
 | `scripts/check-deps.sh` | CI's dependency check |
+
+The fonts in `build/fonts/` are build and test inputs for the label-width
+table. They stay out of the package; Pitwall draws text with its own fonts.
