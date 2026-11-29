@@ -1,0 +1,22 @@
+{
+  "v": 2,
+  "id": "{{id}}",
+  "name": "{{name_str}}",
+  "version": "0.1.0",
+  "pitwall": ">={{pitwall}}",
+  "icon": "terminal",
+  "description": "A native helper with a Setup view and explicit command approval",
+  "license": "Apache-2.0",
+  "permissions": {
+    "programs": {
+      "reason": "To check the installed Git version when you request it",
+      "commands": [{ "command": "git", "args": ["--version"] }]
+    }
+  },
+  "contributes": {
+    "setup": { "view": "setup" },
+    "tiles": [
+      { "id": "main", "title": "{{name_str}}", "icon": "terminal", "wasm": "tile.wasm", "world": "pitwall:tile@0.1.0" }
+    ]
+  }
+}

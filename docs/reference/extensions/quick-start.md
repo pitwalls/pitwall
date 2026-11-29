@@ -21,13 +21,20 @@ pitwall extension new my-tile --template blank
 cd my-tile
 ```
 
-There are three templates:
+There are four templates:
 
 | Template | What it is | Shows |
 |---|---|---|
 | `blank` | A counter kept in storage | Elements, listeners, `storage` |
 | `list` | A checklist you add to, tick and filter; it can be opened with a list to show | Keys on rows, scrolling, text fields, content, `save_state` |
 | `form` | A form that saves notes, signed with a setting; it can be opened with a draft | Multi-line fields, `settings`, toasts |
+| `program` | A tile and Setup view that check Git's version after approval | `programs`, exact command patterns, completion events, fake native helpers in tests |
+
+`pitwall extension new my-helper --program` is shorthand for
+`--template program`. Opening its Setup view runs nothing. The user grants
+Programs and clicks **Check Git version**, then approves the exact
+`git --version` command. Its harness tests use fake output and never run
+Git. See [Programs and servers](servers.md) for supervision and downloads.
 
 `--name "My tile"` sets the name Pitwall shows (by default it comes from the folder's name). Until the SDK is on crates.io, the project takes it from Pitwall's repository on GitHub; `--sdk <checkout>` takes it from a local checkout instead.
 
@@ -41,6 +48,7 @@ The new project holds:
 | `tests/tile.rs` | Tests that build the tile and run it in Pitwall's tile runtime |
 | `input.schema.json` | `list` and `form` only: what the tile can be opened with, as a JSON schema |
 | `README.md` | How to develop it |
+| `LICENSE` | Apache-2.0 license text, matching the generated manifest |
 | `AGENTS.md`, `.claude/skills/`, `.agents/skills/` | The authoring skill, for a coding agent working in the project ([For coding agents](for-agents.md)) |
 
 ## The tile

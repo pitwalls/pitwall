@@ -1292,7 +1292,7 @@ pitwall extension test . --human        # in CI: exit status 1 when a check fail
 
 ### extension new
 
-Write a starter into a new folder: a manifest, a Node adapter that speaks protocol 1 and shows one inbox thread, a README and test/pitwall.json. Its id is the folder's name. With --protocol 2 it asks for agents.read and shows your agents in its thread. With --view it draws a list view tile instead, with a palette command and a note on your agents' rows. With --service it adds a tiny local server (server.mjs) that Pitwall keeps running while the extension is on, once the user confirms its command. With --template it writes a tile instead: a Rust project (Cargo.toml, extension.json, src/lib.rs, tests/, README.md, and the authoring skill for coding agents) built to a WebAssembly component with the pitwall-extension SDK.
+Write a starter into a new folder: a manifest, a Node adapter that speaks protocol 1 and shows one inbox thread, a README and test/pitwall.json. Its id is the folder's name. With --protocol 2 it asks for agents.read and shows your agents in its thread. With --view it draws a list view tile instead, with a palette command and a note on your agents' rows. With --service it adds a tiny local server (server.mjs) that Pitwall keeps running while the extension is on, once the user confirms its command. With --template or --program it writes a tile instead: a Rust project (Cargo.toml, extension.json, src/lib.rs, tests/, README.md, and the authoring skill for coding agents) built to a WebAssembly component with the pitwall-extension SDK.
 
 ```bash
 pitwall extension new [OPTIONS] <FOLDER>
@@ -1308,9 +1308,10 @@ pitwall extension new [OPTIONS] <FOLDER>
 | `--protocol <PROTOCOL>` | The adapter protocol it speaks: 1 (an inbox of its own) or 2 (also reads Pitwall, with permissions). |
 | `--view` | A view tile, a palette command and sidebar notes (format 2, protocol 2) instead of an inbox. |
 | `--service` | An inbox and a small local server Pitwall keeps running while it is on: the extension's service (format 2, protocol 1). |
-| `--template <TEMPLATE>` | A tile (a Rust WebAssembly component) from this template: blank (a counter), list (a checklist an agent can open with items), form (a form with a setting, opened with a draft). |
-| `--sdk <CHECKOUT>` | With --template: take the SDK from this checkout of Pitwall's repository (path dependencies; relative when the new folder is inside the checkout) instead of its git URL. |
-| `--no-skill` | With --template: don't copy the authoring skill into .agents/ and .claude/; AGENTS.md points to the SDK's own copy instead (for a tile kept inside Pitwall's repository, where copies would drift). |
+| `--template <TEMPLATE>` | A tile (a Rust WebAssembly component) from this template: blank (a counter), list (a checklist an agent can open with items), form (a form with a setting, opened with a draft), program (a Setup view that runs an approved native helper). |
+| `--program` | A tile with a Setup view and a native helper through the public Programs SDK. The example checks Git's version after approval. |
+| `--sdk <CHECKOUT>` | With --template or --program: take the SDK from this checkout of Pitwall's repository (path dependencies; relative when the new folder is inside the checkout) instead of its git URL. |
+| `--no-skill` | With --template or --program: don't copy the authoring skill into .agents/ and .claude/; AGENTS.md points to the SDK's own copy instead (for a tile kept inside Pitwall's repository, where copies would drift). |
 
 ```bash
 pitwall extension new ~/code/my-inbox --name "My inbox"

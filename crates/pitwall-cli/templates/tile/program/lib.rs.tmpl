@@ -1,0 +1,49 @@
+use std::time::Duration;
+use pitwall_extension::prelude::*;
+use pitwall_extension::programs;
+
+#[derive(Default)]
+struct App {
+    pending: Option<u32>,
+    message: String,
+}
+
+impl Tile for App {
+    fn new(_cx: &mut Cx<Self>) -> Self { Self::default() }
+
+    fn render(&mut self, _view: &str, cx: &mut Cx<Self>) -> impl IntoElement {
+        v_flex().items_start().gap_3().p_4()
+            .child(text("{{name_str}}").font_semibold())
+            .child(text("Check Git through an approved native command.").text_color(Token::Text2))
+            .child(button("Check Git version").primary().disabled(self.pending.is_some()).on_click(cx.listener(|this, _, cx| {
+                let command = programs::Command::new("git").arg("--version");
+                match programs::run(&command, Duration::from_secs(10)) {
+                    Ok(task) => {
+                        this.pending = Some(task);
+                        this.message = "Waiting for approval or completion…".into();
+                    }
+                    Err(HostError::Denied) => this.message = "Allow Programs on this extension's page to check Git.".into(),
+                    Err(_) => this.message = "The version check could not be requested. Try again.".into(),
+                }
+                cx.notify();
+            })))
+            .child(text(&self.message))
+    }
+
+    fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
+        if let Event::ProgramFinished(done) = event {
+            if self.pending == Some(done.task) {
+                self.pending = None;
+                // Output is untrusted native text; keep the displayed result small.
+                self.message = if done.exit == Some(0) {
+                    done.stdout.trim().chars().take(2048).collect()
+                } else {
+                    "Git's version check did not complete. It may have been denied or Git may be unavailable. You can try again.".into()
+                };
+                cx.notify();
+            }
+        }
+    }
+}
+
+pitwall_extension::export!(App);

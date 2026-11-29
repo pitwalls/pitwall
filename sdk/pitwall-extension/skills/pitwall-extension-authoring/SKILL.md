@@ -22,6 +22,7 @@ the host services with their grants and approvals (WIT
 | `pitwall extension check .` | Offline: the manifest, the component's world and imports, limits, input schema, permission reasons. Exit status 1 when something fails |
 | `cargo test` | The tests in `tests/`: they build `tile.wasm` and run it in Pitwall's own tile runtime |
 | `pitwall extension new <id> --template blank\|list\|form` | A new project like this one |
+| `pitwall extension new <id> --program` | A tile and Setup view with an approved `git --version` command and fake Programs tests (`--template program` also works); opening it starts no helper |
 | `pitwall extension pack` | Offline: `<id>-<version>.pwtile` from the built project (manifest, `tile.wasm`, README, input schemas, assets; never sources). The same files always give the same bytes |
 | `pitwall extension sign <file>` | Offline: `<file>.minisig` with the user's minisign key. Only the user signs: never create, read or commit a secret key |
 | `pitwall extension publish <file> --repository <url> --author <handle> [--category c] [--license SPDX] [--index-dir <clone>]` | Offline: the extensions index entry for a signed package released on GitHub, written beside it or into a clone of the index, and a prefilled pull-request link. Never pushes: the user releases, pushes and opens the pull request. The index needs a `LICENSE` and a `"description"` |

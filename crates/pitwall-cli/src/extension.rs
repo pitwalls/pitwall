@@ -23,6 +23,7 @@ pub fn run(cmd: &ExtensionCmd) -> Result<(Output, bool), Error> {
         ExtensionCmd::Test { folder } if is_tile_project(folder) => report(crate::tile::test(folder)),
         ExtensionCmd::Test { folder } => report(check::test(folder, None)),
         ExtensionCmd::New { folder, name, template: Some(t), sdk, no_skill, .. } => new_tile(folder, name.as_deref(), *t, sdk.as_deref(), !*no_skill)?,
+        ExtensionCmd::New { folder, name, program: true, sdk, no_skill, .. } => new_tile(folder, name.as_deref(), crate::args::TileTemplate::Program, sdk.as_deref(), !*no_skill)?,
         ExtensionCmd::New { folder, name, protocol, view, service, .. } => {
             let shape = match (view, service) {
                 (_, true) => starter::Shape::Service,
@@ -387,7 +388,7 @@ mod tests {
     fn new_then_check_and_test() {
         let t = pitwall_core::testing::TempDir::new("cli-ext");
         let folder = t.path().join("hello-ext");
-        let (o, ok) = run(&ExtensionCmd::New { folder: folder.clone(), name: Some("Hello".into()), protocol: 1, view: false, service: false, template: None, sdk: None, no_skill: false }).unwrap();
+        let (o, ok) = run(&ExtensionCmd::New { folder: folder.clone(), name: Some("Hello".into()), protocol: 1, view: false, service: false, program: false, template: None, sdk: None, no_skill: false }).unwrap();
         assert!(ok);
         assert_eq!((o.json["id"].as_str(), o.json["name"].as_str()), (Some("hello-ext"), Some("Hello")));
         assert!(o.human.contains("pitwall extension check"));
@@ -398,7 +399,7 @@ mod tests {
         let (o, ok) = run(&ExtensionCmd::Test { folder: folder.clone() }).unwrap();
         assert!(ok, "{}", o.human);
         // Made again on the same folder: refused, as bad arguments.
-        let Err(Error::Server(e)) = run(&ExtensionCmd::New { folder, name: None, protocol: 1, view: false, service: false, template: None, sdk: None, no_skill: false }) else { panic!("made twice") };
+        let Err(Error::Server(e)) = run(&ExtensionCmd::New { folder, name: None, protocol: 1, view: false, service: false, program: false, template: None, sdk: None, no_skill: false }) else { panic!("made twice") };
         assert_eq!(e.code, code::BAD_PARAMS);
         // A folder that isn't an extension fails, with exit status 1.
         let (o, ok) = run(&ExtensionCmd::Check { folder: t.path().join("nope") }).unwrap();

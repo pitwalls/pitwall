@@ -141,7 +141,7 @@ pub enum ExtensionCmd {
     /// --view it draws a list view tile instead, with a palette command and
     /// a note on your agents' rows. With --service it adds a tiny local server (server.mjs) that Pitwall
     /// keeps running while the extension is on, once the user confirms its
-    /// command. With --template it writes a tile instead: a Rust project
+    /// command. With --template or --program it writes a tile instead: a Rust project
     /// (Cargo.toml, extension.json, src/lib.rs, tests/, README.md, and the
     /// authoring skill for coding agents) built to a WebAssembly component
     /// with the pitwall-extension SDK.
@@ -165,19 +165,24 @@ pub enum ExtensionCmd {
         service: bool,
         /// A tile (a Rust WebAssembly component) from this template: blank
         /// (a counter), list (a checklist an agent can open with items),
-        /// form (a form with a setting, opened with a draft).
-        #[arg(long, value_enum, conflicts_with_all = ["protocol", "view", "service"])]
+        /// form (a form with a setting, opened with a draft), program
+        /// (a Setup view that runs an approved native helper).
+        #[arg(long, value_enum, group = "tile_kind", conflicts_with_all = ["protocol", "view", "service", "program"])]
         template: Option<TileTemplate>,
-        /// With --template: take the SDK from this checkout of Pitwall's
+        /// A tile with a Setup view and a native helper through the public
+        /// Programs SDK. The example checks Git's version after approval.
+        #[arg(long, group = "tile_kind", conflicts_with_all = ["protocol", "view", "service", "template"])]
+        program: bool,
+        /// With --template or --program: take the SDK from this checkout of Pitwall's
         /// repository (path dependencies; relative when the new folder is
         /// inside the checkout) instead of its git URL.
-        #[arg(long, requires = "template", value_name = "CHECKOUT")]
+        #[arg(long, requires = "tile_kind", value_name = "CHECKOUT")]
         sdk: Option<PathBuf>,
-        /// With --template: don't copy the authoring skill into .agents/
+        /// With --template or --program: don't copy the authoring skill into .agents/
         /// and .claude/; AGENTS.md points to the SDK's own copy instead (for
         /// a tile kept inside Pitwall's repository, where copies would
         /// drift).
-        #[arg(long, requires = "template")]
+        #[arg(long, requires = "tile_kind")]
         no_skill: bool,
     },
     /// Develop a tile: build it (`cargo build --release --target
@@ -442,6 +447,8 @@ pub enum TileTemplate {
     List,
     /// A form with a setting, opened with a draft.
     Form,
+    /// A Setup view with an explicitly approved native helper.
+    Program,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -1240,6 +1247,18 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("pitwall").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn program_starters_accept_tile_options_and_refuse_adapter_options() {
+        let parsed = parse(&["extension", "new", "my-helper", "--program", "--sdk", "/checkout", "--no-skill"]).unwrap();
+        assert!(matches!(parsed.command, Command::Extension(ExtensionCmd::New { program: true, sdk: Some(_), no_skill: true, .. })));
+        for incompatible in [vec!["--service"], vec!["--view"], vec!["--protocol", "2"], vec!["--template", "blank"]] {
+            let mut args = vec!["extension", "new", "my-helper", "--program"];
+            args.extend(incompatible);
+            assert!(parse(&args).is_err(), "{args:?}");
+        }
+        assert!(parse(&["extension", "new", "my-helper", "--sdk", "/checkout"]).is_err());
     }
 
     #[test]
