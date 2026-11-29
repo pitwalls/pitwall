@@ -40,6 +40,7 @@ struct Managed {
     states: BTreeMap<String, supervisor::Status>,
     logs: BTreeMap<String, VecDeque<String>>,
     pending: BTreeSet<String>,
+    cancelled_pending: BTreeSet<String>,
 }
 
 impl Managed {
@@ -181,7 +182,7 @@ impl Programs {
             self.stop_all(id, cx);
             if let Some(mut old) = self.managed.remove(id) { previous.append(&mut old.previous); previous.push(old.supervisor); }
         }
-        self.managed.entry(id.into()).or_insert_with(|| Managed { generation: gen, previous, supervisor: Arc::new(supervisor::Supervisor::new()), cancelled: Arc::new(AtomicBool::new(false)), queued_logs: Arc::new(AtomicUsize::new(0)), downloads: Arc::new(std::sync::Mutex::new(())), requests: BTreeMap::new(), prepared: BTreeMap::new(), states: BTreeMap::new(), logs: BTreeMap::new(), pending: BTreeSet::new() });
+        self.managed.entry(id.into()).or_insert_with(|| Managed { generation: gen, previous, supervisor: Arc::new(supervisor::Supervisor::new()), cancelled: Arc::new(AtomicBool::new(false)), queued_logs: Arc::new(AtomicUsize::new(0)), downloads: Arc::new(std::sync::Mutex::new(())), requests: BTreeMap::new(), prepared: BTreeMap::new(), states: BTreeMap::new(), logs: BTreeMap::new(), pending: BTreeSet::new(), cancelled_pending: BTreeSet::new() });
     }
 
     fn stop_all(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -213,9 +214,7 @@ impl Programs {
         self.ensure(id, gen, cx);
         let n = name(&request);
         if let Request::Stop { name } = &request {
-            let m = self.managed.get(id).unwrap();
-            m.supervisor.stop(name);
-            send(id, gen, Reply::Listening(m.supervisor.listening()), cx);
+            self.stop(id, name, cx);
             return;
         }
         if let Request::Download { .. } = &request { self.download(id, gen, request, cx); return; }
@@ -234,7 +233,7 @@ impl Programs {
         if matches!(&request, Request::Start { .. }) && current.requests.get(&n) == Some(&request) && current.prepared.get(&n) == Some(&prepared) && current.supervisor.status(&n).state == supervisor::State::Running {
             send(id, gen, Reply::Event(supervisor::Event::Changed { name: n, status: current.supervisor.status(&name(&request)) }), cx); return;
         }
-        if !current.pending.insert(n.clone()) { self.refuse(id, gen, &request, "A request for this program is already waiting.".into(), cx); return; }
+        if !current.pending.insert(n.clone()) { return; }
         current.remember(n.clone(), supervisor::Status { state: supervisor::State::Asking, ..Default::default() });
         if crate::ui_state::get(cx).extension(id).program_grants.iter().any(|g| g.key == key) {
             self.approved(id, gen, request, prepared, false, cx); return;
@@ -245,7 +244,7 @@ impl Programs {
         details.extend(prepared.variables());
         if let Request::Start { listen: Some(address), .. } = &request { details.push(format!("HTTP access while running: http://{address}")); }
         if prepared.private_output { details.push("Output is private: returned once to this extension, never kept in Log.".into()); }
-        let ask = pitwall_daemon::approvals::Ask { action: format!("programs:{id}:{key}"), summary: summary.into(), details, requester: Requester { kind: RequesterKind::Extension, agent_id: None, name: m.name, pid: None, process: None }, caller_key: format!("extension:{id}"), risk: Risk::High };
+        let ask = pitwall_daemon::approvals::Ask { action: format!("programs:{id}:{key}:{n}"), summary: summary.into(), details, requester: Requester { kind: RequesterKind::Extension, agent_id: None, name: m.name, pid: None, process: None }, caller_key: format!("extension:{id}"), risk: Risk::High };
         // Approval waits on a condvar. A dedicated worker also keeps
         // GPUI's deterministic test executor free to draw/answer it.
         let (answered, background) = futures::channel::oneshot::channel();
@@ -263,7 +262,7 @@ impl Programs {
 
     fn refuse(&mut self, id: &str, gen: u64, request: &Request, why: String, cx: &mut Context<Self>) {
         let n = name(request);
-        if let Some(m) = self.managed.get_mut(id) { m.pending.remove(&n); m.remember(n.clone(), supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() }); }
+        if let Some(m) = self.managed.get_mut(id) { m.pending.remove(&n); m.cancelled_pending.remove(&n); m.remember(n.clone(), supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() }); }
         send(id, gen, Reply::Event(supervisor::Event::Changed { name: n, status: supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() } }), cx);
         match request {
             Request::Run { task, .. } => send(id, gen, Reply::Event(supervisor::Event::Finished { task: *task, exit: None, stdout: String::new(), stderr: why.clone(), private_output: false }), cx),
@@ -275,6 +274,9 @@ impl Programs {
     }
 
     fn approved(&mut self, id: &str, gen: u64, request: Request, approved: Prepared, always: bool, cx: &mut Context<Self>) {
+        if self.managed.get(id).is_some_and(|m| m.cancelled_pending.contains(&name(&request))) {
+            self.refuse(id, gen, &request, "The program was stopped while approval was pending. Nothing was run.".into(), cx); return;
+        }
         if !granted(id, cx) || self.held.contains(id) || generation(id, cx) != Some(gen) || self.managed.get(id).is_none_or(|m| m.cancelled.load(Ordering::Acquire)) {
             self.refuse(id, gen, &request, "Its programs permission or component changed while approval was pending.".into(), cx); return;
         }
@@ -392,7 +394,16 @@ impl Programs {
     }
 
     pub fn stop(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
-        if let Some(m) = self.managed.get(id) { m.supervisor.stop(name); send(id, m.generation, Reply::Listening(m.supervisor.listening()), cx); }
+        if let Some(m) = self.managed.get_mut(id) {
+            m.supervisor.stop(name);
+            if m.pending.contains(name) { m.cancelled_pending.insert(name.into()); }
+            send(id, m.generation, Reply::Listening(m.supervisor.listening()), cx);
+        }
+        if let Some(a) = cx.try_global::<ApprovalSource>().map(|a| a.0.clone()).or_else(|| crate::approvals::approvals(cx)) {
+            for ask in a.pending().into_iter().filter(|a| a.action.starts_with(&format!("programs:{id}:")) && a.action.ends_with(&format!(":{name}"))) {
+                let _ = a.answer(&pitwall_proto::ApprovalAnswer { id: ask.id, allow: false, remember: false });
+            }
+        }
         cx.notify();
     }
 

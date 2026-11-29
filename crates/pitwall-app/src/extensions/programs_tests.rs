@@ -197,3 +197,14 @@ fn removal_waits_for_its_program_before_deleting_its_files(cx: &mut TestAppConte
     assert!(!t.path().join("extension-data/programs").exists());
     assert!(matches!(status(cx), State::Stopped | State::Denied));
 }
+
+#[gpui::test]
+fn stop_withdraws_a_pending_start_and_never_delivers_it(cx: &mut TestAppContext) {
+    let t = TempDir::new("program-app-stop-asking");
+    let (_tile, approvals, cx) = open(t.path(), cx);
+    ask(cx); until(cx, "approval", |_| !approvals.pending().is_empty());
+    cx.update(|_, cx| programs::model(cx).update(cx, |p, cx| p.stop("programs", "server", cx)));
+    until(cx, "the stopped approval", |_| approvals.pending().is_empty());
+    until(cx, "the denied pending start", |cx| status(cx) == State::Denied);
+    assert!(cx.update(|_, cx| crate::ui_state::get(cx).extension("programs").program_grants.is_empty()));
+}
