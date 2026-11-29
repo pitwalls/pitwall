@@ -747,7 +747,8 @@ top to bottom:
    height, scrolling inside), drawn inside a frame that carries the
    extension's icon and name, like a tile's header. Before it renders
    (or while the extension is off), a skeleton; after a trap, "Setup
-   stopped" with Restart.
+   stopped" with Restart. A crash-guard pause shows "Setup paused" with
+   Resume instead of a loading skeleton; nothing starts until resumed.
 3. Permissions with their switches, programs (allowed lines, running
    ones with Stop, Restart, Log), agent environment, data size with
    Clear, Activity, Log. These stay host-drawn, so a Setup view can't
