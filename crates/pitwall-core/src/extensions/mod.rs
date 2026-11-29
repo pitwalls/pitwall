@@ -1946,7 +1946,8 @@ mod tests {
         assert!(err(r#""settings": [{"key": "a", "type": "color", "label": "A"}]"#).contains("url, secret, text, choice, bool or number"));
         assert!(err(r#""settings": [{"key": "1a", "type": "url", "label": "A"}]"#).contains("letters, digits"));
         assert!(err(r#""settings": [{"key": "a", "type": "url", "label": "A"}, {"key": "a", "type": "url", "label": "B"}]"#).contains("twice"));
-        assert!(err(r#""settings": [{"key": "a", "type": "url"}]"#).contains("needs \"label\""));
+        let schema = parse(r#"{"id":"x","name":"X","settings":[{"key":"a","type":"url"}]}"#).unwrap();
+        assert_eq!(schema.settings[0].label, "a", "schema-only settings need no UI label");
         assert!(err(r#""settings": {}"#).contains("must be an array"));
         assert!(err(r#""adapter": {"command": []}"#).contains("empty"));
         assert!(err(r#""adapter": {"command": "node x"}"#).contains("must be an array"));
