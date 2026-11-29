@@ -73,3 +73,16 @@ fn old_authenticated_responses_are_discarded_after_key_removal() {
     assert!(matches!(tile.status(), Some((ConnState::SignedOut, _))));
     assert!(!fake.state.lock().unwrap().requests.iter().any(|(_,url,_)|url.contains("/threads/7")));
 }
+#[test]
+fn changing_server_ignores_old_responses_and_uses_the_new_host() {
+    let fake = Arc::new(Operator::default()); fake.state.lock().unwrap().hold_threads = true;
+    let mut tile = configured(fake.clone()).secret("apiKey", "test-operator-key").setup();
+    tile.enter_setting("server-field", "https://second.example").unwrap();
+    fake.state.lock().unwrap().hold_threads = false;
+    fake.release_threads(); tile.settle();
+    tile.wait_for_text("Your inbox is connected to this server.", Duration::from_secs(3));
+    assert_eq!(tile.asks().len(), 1);
+    let state = fake.state.lock().unwrap();
+    assert!(state.requests.iter().any(|(_,url,_)|url.starts_with("https://second.example/") && url.contains("/threads/7")));
+    assert!(!state.requests.iter().any(|(_,url,_)|url.starts_with("https://operator.example/") && url.contains("/threads/7")));
+}

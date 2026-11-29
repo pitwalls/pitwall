@@ -70,8 +70,11 @@ impl Inbox {
             }
             cx.notify();
         });
-        if result.is_err() {
-            self.discovery_failed("Could not start the server check. Check its network permission and try again.");
+        if let Err(error) = result {
+            self.discovery_failed(match error {
+                net::Error::Denied(_) => "Allow network access to this server in Permissions below, then check the connection.",
+                _ => "Could not start the server check. Check its network permission and try again.",
+            });
         }
     }
     fn discovery_failed(&mut self, reason: &str) {
