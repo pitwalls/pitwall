@@ -222,6 +222,20 @@ impl Harness {
     /// manifest names it).
     /// A fake native program. This table is the only execution backend in the harness.
     pub fn program(mut self, name: &str, output: ProgramOutput) -> Self { self.programs.outputs.insert(name.into(), output); self }
+    /// A fake reply for this exact executable and raw argument vector.
+    /// Overrides the executable-wide `program` reply; no process runs.
+    pub fn program_command<I, S>(self, name: &str, args: I, output: ProgramOutput) -> Self
+    where I: IntoIterator<Item = S>, S: Into<String> {
+        self.program_sequence(name, args, [output])
+    }
+    /// Successive replies for one exact command (for example absent,
+    /// then installed). The last reply remains for future invocations.
+    pub fn program_sequence<I, S>(mut self, name: &str, args: I, outputs: impl IntoIterator<Item = ProgramOutput>) -> Self
+    where I: IntoIterator<Item = S>, S: Into<String> {
+        self.programs.commands.insert((name.into(), args.into_iter().map(Into::into).collect()), outputs.into_iter().collect());
+        self
+    }
+
     pub fn program_elsewhere(mut self, address: &str) -> Self { self.programs.elsewhere.insert(address.parse().expect("a loopback address")); self }
     pub fn download_bytes(mut self, url: &str, bytes: Vec<u8>) -> Self { self.programs.downloads.insert(url.into(), bytes); self }
 

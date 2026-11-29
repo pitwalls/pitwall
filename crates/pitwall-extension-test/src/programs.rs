@@ -1,7 +1,7 @@
 //! Fake program table: the real pattern, resolution and approval rules,
 //! redacted outputs and virtual restarts. No native program is spawned.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
 use pitwall_core::extensions::programs::{Prepared, Request, supervisor::{Event, State, Status}};
@@ -22,6 +22,7 @@ pub(crate) struct Running {
 
 pub(crate) struct Fake {
     pub outputs: BTreeMap<String, Output>,
+    pub commands: BTreeMap<(String, Vec<String>), VecDeque<Output>>,
     pub approval: Approval,
     pub always: BTreeSet<String>,
     pub asked: Vec<Prepared>,
@@ -33,7 +34,7 @@ pub(crate) struct Fake {
 }
 
 impl Default for Fake {
-    fn default() -> Self { Self { outputs: BTreeMap::new(), approval: Approval::Once, always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
+    fn default() -> Self { Self { outputs: BTreeMap::new(), commands: BTreeMap::new(), approval: Approval::Once, always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
 }
 
 impl Session {
@@ -119,7 +120,7 @@ impl Session {
         let (name, command) = match &request { Request::Run { task, command, .. } => (format!("task/{task}"), command), Request::Start { name, command, .. } => (name.clone(), command), _ => unreachable!() };
         let bin = data.join("fake-bin");
         std::fs::create_dir_all(&bin).unwrap();
-        for name in self.programs.outputs.keys().filter(|n| !n.contains(['/', '\\', '{'])) {
+        for name in self.programs.outputs.keys().chain(self.programs.commands.keys().map(|(name, _)| name)).filter(|n| !n.contains(['/', '\\', '{'])) {
             for file in [name.clone(), format!("{name}.exe")] { std::fs::write(bin.join(file), b"fake program; never executed").unwrap(); }
         }
         let prepared = self.ext.manifest().programs.as_ref().unwrap().prepare(command, &data, &self.ext.manifest().settings, &self.store.settings(), &bin.to_string_lossy());
@@ -133,7 +134,9 @@ impl Session {
             if self.programs.approval == Approval::Always { self.programs.always.insert(request.approval_key(&prepared)); }
         }
         let raw = command.program.clone();
-        let mut output = self.programs.outputs.get(&raw).cloned().unwrap_or_default();
+        let mut output = self.programs.commands.get_mut(&(raw.clone(), command.args.clone())).and_then(|steps| {
+            if steps.len() > 1 { steps.pop_front() } else { steps.front().cloned() }
+        }).or_else(|| self.programs.outputs.get(&raw).cloned()).unwrap_or_default();
         for (_, v) in &prepared.env {
             if let pitwall_core::extensions::programs::EnvValue::Secret(key) = v {
                 let Some(secret) = self.secrets.0.lock().unwrap().get(key).cloned() else { self.program_denied(&request, name, format!("Secret {key} is not saved.")); return; };
