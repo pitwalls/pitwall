@@ -316,9 +316,9 @@ pub enum Event {
     },
     /// The user changed their appearance settings.
     Theme(Theme),
-    /// The user changed the tile's settings; read them again with
-    /// [`settings`](crate::settings).
-    SettingsChanged,
+    /// A schema setting changed: its key, or `None` for a bulk refresh.
+    /// Read its value again with [`settings`](crate::settings).
+    SettingsChanged(Option<String>),
     /// The user granted or took back permissions; the list is what is
     /// granted now.
     GrantsChanged(Vec<String>),

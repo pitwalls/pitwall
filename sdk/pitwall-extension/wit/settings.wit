@@ -40,4 +40,9 @@ interface settings {
 
   /// Whether this declared secret is set; never returns its value.
   secret-set: func(key: string) -> bool;
+
+  /// Save an ordinary setting, validated against its schema. Secrets and
+  /// keys referenced by net/program permission patterns are denied: only
+  /// the host-owned fields may change those. Empty text restores a default.
+  set: func(key: string, value: setting-value) -> result<_, host-error>;
 }

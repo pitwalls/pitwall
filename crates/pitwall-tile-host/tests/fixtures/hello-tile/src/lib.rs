@@ -215,7 +215,7 @@ impl Tile for Hello {
                 self.cancelled += 1;
                 cx.notify();
             }
-            Event::Theme(_) | Event::SettingsChanged | Event::GrantsChanged(_) => cx.notify(),
+            Event::Theme(_) | Event::SettingsChanged(_) | Event::GrantsChanged(_) => cx.notify(),
             _ => {}
         }
     }

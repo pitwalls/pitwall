@@ -178,7 +178,7 @@ variant event {
   resize(size), visibility(bool), focus(bool),
   theme(theme-info),            // mode, look, density, reduce-motion
   timer(u32), task-done(task-result),
-  settings-changed, grants-changed(list<string>),
+  settings-changed(option<string>), grants-changed(list<string>),
   agents-changed,               // with agents.read; the snapshot is read via `pitwall`
   undo-present(u64),            // the user pressed Undo on an agent's change (11.6); phase 3
   tool-cancelled(u64),          // the call timed out or the agent went away
@@ -689,7 +689,7 @@ record) and its status. Batch 1 is #126; batch 2 is #128.
 | Line chart | `line-chart(line-chart)` | `line_chart` | Phase 2, batch 2 |
 | Status timeline | `status-timeline(status-timeline)` | `status_timeline` | Phase 2, batch 2 |
 | Secure field | `secret-field(secret-field)` | `secret_field` | Planned ([3.12](#312-the-setup-view-and-host-drawn-fields), plan 8a) |
-| Setting field | `setting-field(setting-field)` | `setting_field` | Planned ([3.12](#312-the-setup-view-and-host-drawn-fields), plan 8a) |
+| Setting field | `setting-field(setting-field)` | `setting_field` | Host-owned schema editor ([3.12](#312-the-setup-view-and-host-drawn-fields), 8a a3) |
 
 ### 3.11 The seed tiles' gaps (as built)
 
@@ -761,8 +761,8 @@ extension's tiles name, so the manifest must declare at least one tile.
 Its content grows up to 560 px, then scrolls inside. Settings' compact
 rows open the extension's page in the Extensions tile. A Setup view
 replaces the generated settings form; extensions without one retain
-that form until item 8c4 removes it. The secure field below is built in 8a a2; the setting field is planned
-(8a a3).
+that form until item 8c4 removes it. The secure and setting fields below
+are built in 8a a2 and a3.
 
 **The secure field** (`secret-field`):
 ```wit
@@ -784,10 +784,21 @@ are the trust boundary; never enter a secret into an ordinary tile input.
 **The setting field** (`setting-field`): the same idea for
 grant-bearing settings (a `url` named by `{setting:KEY}`): a host-drawn
 text field showing the value, validated on blur, saved by the host,
-then `settings-changed(key)`. A new value that changes a `net` host or a
-program line is the user's own entry, so it is granted as typed, and a
-program line it changes is asked again. Other settings the Setup view
-draws with ordinary components and saves with `settings.set`.
+then `settings-changed(some(key))`. Its WIT record is
+`setting-field { key: string, placeholder: option<string> }`; the SDK
+builder is `setting_field("server")`. The host chooses its label, reads
+its saved value and owns validation and saving; a component cannot set
+its value, add input listeners or restyle it. Unknown and secret keys
+show a host error instead of an editable field.
+
+A valid value updates a granted `net` permission's dynamic host
+immediately. Editing a field preserves an explicit permission refusal;
+it does not grant the permission's other declared hosts. Program-pattern
+keys are classified now; confirmation of changed program lines waits
+for 8a a4. Other settings the Setup view draws with ordinary components
+and saves with `settings.set`. Empty text restores the schema default.
+The harness uses `enter_setting(path, text)` to exercise this host-owned
+path without sending a component input event.
 
 **Agents and the user's attention.** "Setup by an agent"'s
 `extension.secret` opens the page at the Setup view next to the agent's

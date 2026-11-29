@@ -165,6 +165,13 @@ pub fn set_value(ext: &str, conn: Option<&str>, key: &str, value: Option<String>
     Ok(())
 }
 
+/// Mirror an ordinary setting already saved by the component's host.
+/// Do not write its data file or notify it again: the worker did both.
+pub fn mirror_tile_setting(ext: &str, key: &str, value: Option<String>, cx: &mut App) -> Result<(), String> {
+    let c = ensure(ext, None, cx)?;
+    crate::accounts::model(cx).update(cx, |a, cx| a.set_connection_value(&c.id, key, value.as_deref(), cx))
+}
+
 /// [`set_value`] on the connection Settings shows.
 pub fn set_setting_value(ext: &str, key: &str, value: Option<String>, cx: &mut App) -> Result<(), String> {
     set_value(ext, None, key, value, cx)
@@ -433,8 +440,10 @@ pub fn migrate(cx: &mut App) {
     mirror(cx);
 }
 
-/// Keep `ui.json`'s copy of each carried-over connection the same as the
-/// connection (for an older Pitwall); with none (removed), the copy goes.
+/// Keep ui.json's plain settings and secret-presence metadata current.
+/// Legacy extensions mirror only a carried-over connection; Setup views
+/// also mirror their current default connection, where their schema
+/// settings live until the connection model is removed.
 pub fn mirror(cx: &mut App) {
     let model = crate::accounts::model(cx);
     if !model.read(cx).live() {
@@ -446,7 +455,8 @@ pub fn mirror(cx: &mut App) {
         let m = manifests.get(ext);
         let per_conn: Vec<String> = m.map(|m| m.actions.iter().filter(|a| uses_setting(a)).map(|a| a.id.clone()).collect()).unwrap_or_default();
         let carried = crate::accounts::list(cx).and_then(|l| l.carried_over(ext).cloned());
-        let (values, secrets, acts) = match &carried {
+        let copy = carried.or_else(|| m.filter(|m| m.contributes.setup.is_some()).and_then(|_| settings_target(ext, cx)));
+        let (values, secrets, acts) = match &copy {
             Some(c) => copy_of(m, c),
             None => Default::default(),
         };

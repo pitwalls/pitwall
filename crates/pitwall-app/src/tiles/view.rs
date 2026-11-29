@@ -67,6 +67,7 @@ struct Field {
 struct NodeState {
     secret: Option<Entity<secret_field::SecretField>>,
     field: Option<Field>,
+    setting: Option<(String, Entity<super::setting_field::SettingEditor>)>,
     scroll: Option<ScrollHandle>,
     /// Where it was last drawn (positions in events are relative to it).
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -344,6 +345,13 @@ impl TileView {
                 }
                 _ => st.scroll = None,
             }
+            if let Element::SettingField(spec) = &node.element {
+                if st.setting.as_ref().is_none_or(|(key, _)| key != &spec.key) {
+                    let (ext, key, placeholder) = (self.ext.clone(), spec.key.clone(), spec.placeholder.clone());
+                    let editor = cx.new(|cx| super::setting_field::SettingEditor::new(&ext, &key, placeholder.as_deref(), cx));
+                    st.setting = Some((key, editor));
+                }
+            } else { st.setting = None; }
             super::blocks::Block::sync(&mut st.block, path, &node.element, cx);
             self.sync_comp(&mut st, node, path, cx);
             self.sync_widget(&mut st, node, path, cx);
@@ -434,6 +442,7 @@ impl TileView {
                     Element::SecretField(_) => st.secret.as_ref().map(|s| s.read(cx).focus_handle(cx)),
                     Element::Input(inp) if !inp.disabled => st.field.as_ref().map(|f| f.input.read(cx).focus_handle(cx)),
                     Element::Input(_) => None,
+                    Element::SettingField(_) => st.setting.as_ref().and_then(|(_, e)| e.read(cx).input()).map(|i| i.read(cx).focus_handle(cx)),
                     Element::Button(b) if b.disabled => None,
                     e if widgets::is_widget(e) => self.widget_focus(st, &frame.nodes[i], cx),
                     _ => st.focus.clone(),
@@ -640,7 +649,14 @@ impl TileView {
 
     /// The field of node `path` (tests and bench commands type with it).
     pub fn field_of(&self, path: &str) -> Option<Entity<TextInput>> {
-        self.nodes.get(path)?.field.as_ref().map(|f| f.input.clone())
+        let st = self.nodes.get(path)?;
+        st.field.as_ref().map(|f| f.input.clone())
+    }
+
+    /// The host-owned editor for a setting node (headless tests only).
+    #[cfg(test)]
+    pub fn setting_editor(&self, path: &str) -> Option<Entity<super::setting_field::SettingEditor>> {
+        self.nodes.get(path)?.setting.as_ref().map(|(_, e)| e.clone())
     }
 
     /// The texts drawn, in tree order (tests).
@@ -691,11 +707,13 @@ impl TileView {
             }
             return;
         }
-        // Secure fields own every editing key, modified ones included.
-        // No component shortcut may observe typing in a native field.
-        if self.nodes.values().filter_map(|s| s.secret.as_ref()).any(|s| s.read(cx).editing_focused(window, cx)) {
-            return;
-        }
+        // Host-owned fields keep their editing keys, including modified
+        // shortcuts. App shortcuts may still reach the containing screen.
+        let host_field = self.nodes.values().any(|s| {
+            s.secret.as_ref().is_some_and(|e| e.read(cx).editing_focused(window, cx))
+                || s.setting.as_ref().and_then(|(_, e)| e.read(cx).input()).is_some_and(|i| i.read(cx).is_focused(window))
+        });
+        if host_field { return; }
         // The components' keys (a confirm sheet's Enter, a slider's
         // arrows, a checkbox's Space…), before typing: a number field
         // steps on Up and Down.
@@ -831,6 +849,12 @@ impl TileView {
                 d.debug_selector(move || sel.clone()).child(kit::icon(name, size, inherit.color)).into_any_element()
             }
             Element::SecretField(_) => st.and_then(|s| s.secret.clone()).map(|s| div().id(id.clone()).debug_selector(move || sel.clone()).child(s).into_any_element()).unwrap_or_else(|| div().into_any_element()),
+
+            Element::SettingField(_) => {
+                let Some((_, editor)) = st.and_then(|s| s.setting.as_ref()) else { return div().into_any_element() };
+                // No component listeners or styles wrap this host-owned field.
+                div().id(id).debug_selector(move || sel.clone()).child(editor.clone()).into_any_element()
+            }
             Element::Input(_) => {
                 let Some(field) = st.and_then(|s| s.field.as_ref()) else { return div().into_any_element() };
                 let (d, f) = render::apply(div(), &node.style, t);

@@ -261,6 +261,24 @@ changed only by the user in a **host-drawn field** the Setup view places
   hosts or `programs` patterns. A component that could set them could
   point its own `net` grant, or a confirmed command, anywhere.
 
+**As built (8a a3).** `set` takes a typed `setting-value` (text, number,
+flag); a type mismatch, out-of-range number, unknown choice, invalid URL
+or unknown key is `invalid`. Empty text restores the default. The host
+saves ordinary values before returning success, then sends
+`settings-changed(some(key))` to the component, reaching all open views.
+Legacy bulk refreshes send `settings-changed(none)`. Secret and
+permission-bearing keys return `denied`, as do writes during a read-only
+agent call. The host mirrors the saved value into the app's settings.
+
+A valid host-owned `setting-field` edit updates the dynamic `net` host
+while `net` is granted. It **preserves an explicit permission refusal**:
+editing an address never grants the other hosts declared by the same
+permission. Program-pattern references are classified as grant-bearing
+now; running/confirming programs remains item 8a a4. Legacy UI metadata
+is accepted but not required; the host-owned field uses the schema key,
+not the component's label or value. The legacy generated form retains
+its metadata until 8c4.
+
 **Secrets by reference.** `settings.secret` (which returned the value)
 is removed ([plan](plan.md) 8c4, once Agention 3.0.0 no longer uses it). The component learns only whether a secret is set:
 ```wit

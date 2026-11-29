@@ -849,12 +849,16 @@ impl MainScreen {
             }
         };
         let within = if req.kind == "read" { pitwall_tile_host::agent::READ_TIME } else { pitwall_tile_host::agent::ACT_TIME };
-        let waited = cx.background_executor().spawn(async move {
+        // This wait blocks until the tile answers. Keep it on a real
+        // thread: GPUI's test executor also runs background tasks on its
+        // UI thread, where waiting would prevent the answer's delivery.
+        let (answer, waited) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
             let ran = crate::tiles::agents::wait_run(&running, within);
-            (running.call, ran)
+            let _ = answer.send((running.call, ran));
         });
         cx.spawn(async move |this, cx| {
-            let (call, ran) = waited.await;
+            let Ok((call, ran)) = waited.await else { return };
             let ran = ran.unwrap_or_else(|| pitwall_proto::tile_tools::TileRan { text: format!("It didn't answer within {} seconds.", within.as_secs()), timed_out: true, ..Default::default() });
             let _ = this.update(cx, |s, cx| {
                 crate::tiles::agents::ran(&req, Some(call), &ran, cx);

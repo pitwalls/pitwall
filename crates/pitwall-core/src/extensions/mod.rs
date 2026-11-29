@@ -63,6 +63,7 @@ pub mod preview;
 pub mod process;
 pub mod protocol;
 pub mod service;
+pub mod setting_fields;
 pub mod source;
 pub mod starter;
 pub mod toolbar;
@@ -213,6 +214,8 @@ pub struct Manifest {
     /// host of the address the user set, once granted
     /// ([`net::setting_host`]).
     pub net_setting_hosts: Vec<String>,
+    /// Settings named by network hosts or program permission patterns.
+    pub grant_settings: Vec<String>,
     /// Format 2: the size its tiles' database may grow to with the `sql`
     /// permission (MiB, above [`TILE_SQL_MIB`], at most
     /// [`MAX_TILE_SQL_MIB`]).
@@ -480,6 +483,7 @@ impl Manifest {
             memory_mib: None,
             net_hosts: vec![],
             net_setting_hosts: vec![],
+            grant_settings: vec![],
             sql_mib: None,
             env_names: vec![],
         }
@@ -995,6 +999,7 @@ pub fn parse_for(text: &str, pitwall: &str) -> Result<Manifest, String> {
     let (permissions, contributes) = if format >= 2 { (parse_permissions(obj.get("permissions"))?, parse_contributes(obj.get("contributes"))?) } else { (vec![], Contributes::default()) };
     let memory_mib = if format >= 2 { parse_memory(obj.get("permissions"))? } else { None };
     let (net_hosts, net_setting_hosts) = if format >= 2 { parse_net(obj.get("permissions"), &settings)? } else { (vec![], vec![]) };
+    let grant_settings = setting_fields::grant_keys(obj.get("permissions"));
     let sql_mib = if format >= 2 { parse_sql(obj.get("permissions"))? } else { None };
     let env_names = if format >= 2 { env::parse_names(obj.get("permissions"))? } else { vec![] };
     // Each tile tool's name, as agents get it, within what they take.
@@ -1038,7 +1043,7 @@ pub fn parse_for(text: &str, pitwall: &str) -> Result<Manifest, String> {
     }
     check_web_views(&contributes, &settings)?;
     let Listing { tagline, categories, homepage, repository, license, screenshots } = listing;
-    Ok(Manifest { id: id.to_string(), name, version, demo, docs, icon, icon_file, description, tagline, categories, homepage, repository, license, screenshots, settings, adapter, agent_env, match_agents, actions, source, format, pitwall: min_pitwall, permissions, contributes, service, update, memory_mib, net_hosts, net_setting_hosts, sql_mib, env_names })
+    Ok(Manifest { id: id.to_string(), name, version, demo, docs, icon, icon_file, description, tagline, categories, homepage, repository, license, screenshots, settings, adapter, agent_env, match_agents, actions, source, format, pitwall: min_pitwall, permissions, contributes, service, update, memory_mib, net_hosts, net_setting_hosts, grant_settings, sql_mib, env_names })
 }
 
 /// The longest tagline.
@@ -1659,7 +1664,7 @@ fn parse_settings(v: Option<&Value>) -> Result<Vec<SettingDef>, String> {
             Some(t) => return Err(format!("setting “{key}” has type “{t}”: url, secret, text, choice, bool or number")),
             None => return Err(format!("setting “{key}” needs \"type\"")),
         };
-        let label = line("label", opt_str(o, "label")?.ok_or(format!("setting “{key}” needs \"label\""))?, 60)?;
+        let label = line("label", opt_str(o, "label")?.unwrap_or(key), 60)?;
         let hint = opt_str(o, "hint")?.map(|h| line("hint", h, 300)).transpose()?;
         let placeholder = opt_str(o, "placeholder")?.map(|h| line("placeholder", h, 100)).transpose()?;
         let required = match o.get("required") {
@@ -1715,6 +1720,7 @@ fn parse_settings(v: Option<&Value>) -> Result<Vec<SettingDef>, String> {
                 if kind == SettingKind::Url && !(s.starts_with("https://") || s.starts_with("http://")) {
                     return Err(format!("setting “{key}”: its \"default\" must be an http(s) address"));
                 }
+                if kind == SettingKind::Url { setting_fields::check_url(s, false).map_err(|e| format!("setting “{key}”: its default: {e}"))?; }
                 Some(def.check_value(s).map_err(|e| format!("setting “{key}”: its \"default\": {e}"))?.ok_or(format!("setting “{key}”: its \"default\" is empty"))?)
             }
             (Some(_), k) => return Err(format!("setting “{key}”: its \"default\" must be a {}", match k {
@@ -1940,7 +1946,8 @@ mod tests {
         assert!(err(r#""settings": [{"key": "a", "type": "color", "label": "A"}]"#).contains("url, secret, text, choice, bool or number"));
         assert!(err(r#""settings": [{"key": "1a", "type": "url", "label": "A"}]"#).contains("letters, digits"));
         assert!(err(r#""settings": [{"key": "a", "type": "url", "label": "A"}, {"key": "a", "type": "url", "label": "B"}]"#).contains("twice"));
-        assert!(err(r#""settings": [{"key": "a", "type": "url"}]"#).contains("needs \"label\""));
+        let schema = parse(r#"{"id":"x","name":"X","settings":[{"key":"a","type":"url"}]}"#).unwrap();
+        assert_eq!(schema.settings[0].label, "a", "schema-only settings need no UI label");
         assert!(err(r#""settings": {}"#).contains("must be an array"));
         assert!(err(r#""adapter": {"command": []}"#).contains("empty"));
         assert!(err(r#""adapter": {"command": "node x"}"#).contains("must be an array"));

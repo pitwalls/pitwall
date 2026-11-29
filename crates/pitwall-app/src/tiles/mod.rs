@@ -56,6 +56,11 @@ pub mod form;
 pub mod group;
 pub mod render;
 pub mod shortcuts;
+pub mod setting_field;
+#[cfg(test)]
+mod setting_field_tests;
+#[cfg(test)]
+mod setting_field_shots;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -1065,7 +1070,7 @@ impl Tiles {
         // Where it may reach can follow a setting (a `{setting:KEY}` host
         // of `net`, its server's address): its grants again, first.
         self.sync_grants(cx);
-        self.settings_changed(id);
+        if let Some(h) = self.running.get(id).and_then(|r| r.handle.as_ref()) { h.setting_changed(key); }
         Ok(())
     }
 
@@ -1280,6 +1285,11 @@ fn note(text: &str) -> LogLine {
 fn ui_request(id: &str, req: UiRequest, cx: &mut App) {
     let name = crate::extensions::manifest_of(id, cx).map(|m| m.name).unwrap_or_else(|| id.to_string());
     match req {
+        UiRequest::SettingChanged { key, value } => {
+            if let Err(why) = crate::extensions::connections::mirror_tile_setting(id, &key, value, cx) {
+                crate::windows::extension_toast(id, name, why, None, cx);
+            }
+        }
         UiRequest::Toast { text, .. } => crate::windows::extension_toast(id, name, text, None, cx),
         UiRequest::OpenView(tile) => crate::windows::open_extension_view(id, &tile, cx),
         UiRequest::OpenSettings => crate::windows::open_extension_settings(id, cx),

@@ -305,7 +305,7 @@ impl Tile for C4 {
                 self.settle_views();
                 cx.notify();
             }
-            Event::GrantsChanged(_) | Event::SettingsChanged | Event::Visibility(true) => {
+            Event::GrantsChanged(_) | Event::SettingsChanged(_) | Event::Visibility(true) => {
                 let views: Vec<String> = self.views.keys().cloned().collect();
                 for v in views {
                     self.scan(&v);

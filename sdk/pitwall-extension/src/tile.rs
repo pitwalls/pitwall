@@ -81,7 +81,7 @@ pub trait Tile: Sized + 'static {
     /// the theme, settings or grants changed. By default the tile renders
     /// again when the theme, its settings or its grants change.
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
-        if matches!(event, Event::Theme(_) | Event::SettingsChanged | Event::SecretChanged { .. } | Event::GrantsChanged(_)) {
+        if matches!(event, Event::Theme(_) | Event::SettingsChanged(_) | Event::SecretChanged { .. } | Event::GrantsChanged(_)) {
             cx.notify();
         }
     }
@@ -1095,7 +1095,7 @@ pub fn handle<T: Tile>(event: wit::Event) -> bool {
                 let theme = cx.theme;
                 tile.on_event(&Event::Theme(theme), cx);
             }
-            wit::Event::SettingsChanged => tile.on_event(&Event::SettingsChanged, cx),
+            wit::Event::SettingsChanged(key) => tile.on_event(&Event::SettingsChanged(key), cx),
             wit::Event::GrantsChanged(g) => {
                 cx.granted = g.clone();
                 tile.on_event(&Event::GrantsChanged(g), cx);

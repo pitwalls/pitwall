@@ -1543,9 +1543,27 @@ impl Session {
         self.check_running();
         // A `{setting:KEY}` host of `net` follows the address, as in Pitwall.
         self.handle.set_grants(self.grants_now(&self.ext));
-        self.handle.settings_changed();
+        self.handle.setting_changed(key);
         self.settle()
     }
+
+    /// Commit text in a host-owned setting field. The value is validated
+    /// and saved by the host; no input event carries it to the component.
+    pub fn enter_setting(&mut self, key_path: &str, text: &str) -> Result<&mut Self, String> {
+        let found = self.find_key(key_path).ok_or("No such setting field.")?;
+        let Element::SettingField(field) = found.node.element else { return Err("That node isn't a host-owned setting field.".into()) };
+        let m = self.ext.manifest();
+        let def = m.settings.iter().find(|d| d.key == field.key).ok_or("No such schema key.")?;
+        let net = m.net_setting_hosts.iter().any(|k| k == &field.key);
+        let value = pitwall_core::extensions::setting_fields::check_text(def, text, net)?;
+        if value.is_none() && def.kind == pitwall_core::extensions::SettingKind::Url {
+            if let Some(default) = &def.default { pitwall_core::extensions::setting_fields::check_url(default, net)?; }
+        }
+        Ok(self.set_setting(&field.key, value.as_deref()))
+    }
+
+    /// A setting as saved by the host (without its schema default).
+    pub fn saved_setting(&self, key: &str) -> Option<String> { self.store.settings().get(key).cloned() }
 
     /// Show the tile (after [`Harness::hidden`] or [`Session::hide`]).
     pub fn show(&mut self) -> &mut Self {

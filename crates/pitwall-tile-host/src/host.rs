@@ -58,6 +58,10 @@ pub(crate) struct HostState {
     /// The views the manifest declares (`open-view` may name only these).
     pub known_views: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
+    pub grant_settings: Vec<String>,
+    pub settings_data: crate::ExtensionData,
+    /// Ordinary setting writes whose keyed events wait until guest code returns.
+    pub setting_changes: Vec<String>,
     /// The stored settings, re-read on `settings_changed`.
     pub settings: BTreeMap<String, String>,
     pub secret_data: crate::ExtensionData,
@@ -135,6 +139,8 @@ pub(crate) struct StateParts {
     pub extension: String,
     pub known_views: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
+    pub grant_settings: Vec<String>,
+    pub settings_data: crate::ExtensionData,
     pub settings: BTreeMap<String, String>,
     pub secret_data: crate::ExtensionData,
     pub secrets: Arc<dyn Secrets>,
@@ -165,6 +171,9 @@ impl HostState {
             extension: p.extension,
             known_views: p.known_views,
             setting_defs: p.setting_defs,
+            grant_settings: p.grant_settings,
+            settings_data: p.settings_data,
+            setting_changes: Vec::new(),
             settings: p.settings,
             secret_data: p.secret_data,
             secrets: p.secrets,
@@ -535,6 +544,10 @@ impl settings::Host for HostState {
     fn secret_set(&mut self, key: String) -> bool {
         self.setting_defs.iter().any(|d| d.key == key && d.kind == SettingKind::Secret)
             && self.read_secret(&key).is_some()
+    }
+
+    fn set(&mut self, key: String, value: settings::SettingValue) -> Result<(), HostError> {
+        self.set_setting_value(key, value)
     }
 
     fn get(&mut self, key: String) -> Option<settings::SettingValue> {

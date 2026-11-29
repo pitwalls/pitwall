@@ -228,3 +228,28 @@ error instead of accepting input.
 
 Tests use `session.enter_secret("api-key", Some("test-key"))` (or `None`
 to remove it); snapshots include only the key and set/unset state.
+
+## Host-owned setting field
+
+![Host-owned setting fields, dark](images/settings/setting-field-dark.png) ![Host-owned setting fields, light](images/settings/setting-field-light.png)
+
+Use `setting_field("server")` in the Setup view for a manifest setting,
+especially a URL used by a network grant. Pitwall supplies the saved
+value, owns the input, validates and saves it on Enter or blur. The
+component supplies only the schema key and an optional placeholder:
+
+```rust,ignore
+setting_field("server").id("server-field").placeholder("https://example.com")
+```
+
+It has no component change listener and accepts no component-supplied
+value. Unknown or secret schema keys show an error instead of an input.
+A URL that supplies a network host follows the network permission's
+transport rules (HTTPS, or HTTP to loopback). A valid edit updates an
+already-granted dynamic host; an explicit network refusal remains refused.
+
+The component hears `Event::SettingsChanged(Some(key))` after a save.
+For ordinary settings drawn with your own controls, use
+`settings::set(key, settings::Value::Text(value))` instead; secrets and
+grant-bearing keys are denied. Test the host-owned path with
+`t.enter_setting("server-field", "https://example.com")`.
