@@ -151,39 +151,31 @@ fn the_setting_turns_it_off_and_on(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_pill_answers_a_plain_yes_or_no_in_one_click(cx: &mut TestAppContext) {
+fn compact_indicator_expands_before_answering_and_keeps_question_actions(cx: &mut TestAppContext) {
     let (store, calls) = setup(vec![agent("api", "blocked", Some((BASH, true, true)))], None, cx);
     let mut v = window(cx);
-    // Who and what, and the buttons, with no click before.
-    for what in ["float-pill-what", "float-pill-accept", "float-pill-reject"] {
-        assert!(v.debug_bounds(what).is_some(), "{what}");
-    }
-    assert!(v.debug_bounds("float-pill-count").is_none(), "one waits: no count");
-    assert!(v.debug_bounds("float-accept-api").is_none(), "not opened");
-    click(&mut v, "float-pill-accept");
+    let indicator = v.debug_bounds("float-puck").expect("indicator drawn");
+    assert!(indicator.size.width <= px(184.) && indicator.size.height <= px(40.), "compact visible bounds: {indicator:?}");
+    assert!(v.debug_bounds("float-pill-what").is_some());
+    for action in ["float-pill-accept", "float-pill-reject", "float-pill-open"] {assert!(v.debug_bounds(action).is_none());}
+    assert!(calls.answers.lock().unwrap().is_empty());
+    cx.update(|cx| assert!(!cx.global::<Float>().keys, "appearing does not take the keyboard"));
+    click(&mut v, "float-puck");
+    let mut v = window(cx);
+    assert!(v.debug_bounds("float-summary-api").is_some());
+    assert!(calls.answers.lock().unwrap().is_empty(), "expanding sends no answer");
+    click(&mut v, "float-accept-api");
     assert_eq!(*calls.answers.lock().unwrap(), [("api".to_string(), true, BASH.to_string())]);
-    assert_eq!(dims(cx), PILL, "the pill stays the pill");
-    cx.update(|cx| assert!(!cx.global::<Float>().expanded));
-    // Sent: the pill says so, and offers nothing more.
-    let mut v = window(cx);
-    assert!(v.debug_bounds("float-pill-accept").is_none() && v.debug_bounds("float-pill-reject").is_none());
-
-    // A command on several lines: the pill shows it first, it doesn't answer it.
-    let multi = "Bash command\n  cat <<EOF > a.txt\n  hi\n  EOF\nDo you want to proceed?\n❯ 1. Yes\n  2. No";
-    set_agents(&store, vec![agent("api", "blocked", Some((multi, true, true)))], cx);
-    let mut v = window(cx);
-    assert!(v.debug_bounds("float-pill-accept").is_none());
-    click(&mut v, "float-pill-review");
-    cx.update(|cx| assert!(cx.global::<Float>().expanded));
-    assert!(window(cx).debug_bounds("float-accept-api").is_some(), "opened on it: its own Accept");
-    assert_eq!(calls.answers.lock().unwrap().len(), 1);
-
-    // A question: Open only.
-    set_agents(&store, vec![agent("docs", "blocked", Some(("Which color?\n❯ 1. Red\n  2. Blue", false, false)))], cx);
     click(&mut window(cx), "float-collapse");
+    assert_eq!(dims(cx), PILL);
+    cx.update(|cx| assert!(!cx.global::<Float>().keys));
+
+    set_agents(&store, vec![agent("docs", "blocked", Some(("Which color?\n❯ 1. Red\n  2. Blue", false, false)))], cx);
+    click(&mut window(cx), "float-puck");
     let mut v = window(cx);
-    assert!(v.debug_bounds("float-pill-accept").is_none() && v.debug_bounds("float-pill-review").is_none());
-    click(&mut v, "float-pill-open");
+    assert!(v.debug_bounds("float-card-docs").is_some());
+    assert!(v.debug_bounds("float-accept-docs").is_none());
+    click(&mut v, "float-open-docs");
     assert_eq!(*calls.opened.lock().unwrap(), ["docs"]);
 }
 
@@ -291,17 +283,17 @@ fn a_prompt_that_is_not_a_yes_or_no_only_opens(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_answer_that_was_not_typed_says_why(cx: &mut TestAppContext) {
     let (store, _) = setup(vec![agent("api", "blocked", Some((BASH, true, true)))], Some("its prompt changed"), cx);
-    // From the pill: it says so in place, and shows the prompt before
-    // anything else (no Accept on it any more).
-    click(&mut window(cx), "float-pill-accept");
+    click(&mut window(cx), "float-puck");
+    click(&mut window(cx), "float-accept-api");
     cx.update(|cx| {
         let f = cx.global::<Float>();
         assert_eq!(f.errors.get("api").map(|e| e.to_string()), Some("The prompt changed: nothing was sent.".to_string()));
         assert!(f.answered.is_empty(), "it can be tried again");
     });
+    click(&mut window(cx), "float-collapse");
     let mut v = window(cx);
     assert!(v.debug_bounds("float-pill-accept").is_none());
-    click(&mut v, "float-pill-review");
+    click(&mut v, "float-puck");
     let mut v = window(cx);
     assert!(v.debug_bounds("float-note-api").is_some());
     let with = dims(cx).1;
@@ -345,7 +337,7 @@ fn everything_drawn_fits_the_window(cx: &mut TestAppContext) {
     let pill = v.debug_bounds("float-puck").unwrap();
     assert_eq!((pill.size.width, pill.size.height), (px(model::PILL_W), px(model::PILL_H)));
     assert_eq!((pill.origin.x, pill.origin.y), (px(model::PAD), px(model::PAD)));
-    for what in ["float-pill-what", "float-pill-count", "float-pill-review"] {
+    for what in ["float-pill-what", "float-pill-count"] {
         let b = v.debug_bounds(what).unwrap_or_else(|| panic!("{what} is drawn"));
         assert!(b.origin.x >= pill.origin.x && b.origin.x + b.size.width <= pill.origin.x + pill.size.width, "{what} inside the pill: {b:?}");
     }
@@ -434,7 +426,7 @@ fn a_card_shows_a_summary_over_the_rows_of_the_terminal_that_ask(cx: &mut TestAp
     // A row of the terminal is as tall as the window was sized for.
     let row = v.update(|window, _| crate::wall::paint::row_height(model::TERM_FONT, window));
     assert!(row <= LINE_H && row > LINE_H - 1., "a terminal row is {row} px, the card allows {LINE_H}");
-    // "Show all": the whole prompt, 9 rows.
+    // "More context": the whole prompt, 9 rows.
     click(&mut v, "float-show-all");
     let mut v = window(cx);
     assert_eq!(v.debug_bounds("float-term-api").unwrap().size.height, px(9. * LINE_H + BOX_PAD));
