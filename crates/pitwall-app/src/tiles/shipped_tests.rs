@@ -242,9 +242,12 @@ fn run(dir: &Path) {
         }
         let want: Vec<String> = step["see"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
         let what = format!("{id}, step {}: {want:?} (requests: {:?})", n + 1, fake.seen.lock().unwrap());
+        let deadline = Instant::now() + WAIT;
         settle(&mut cx, &what, &mut |cx| {
             let texts = tile.read(cx).texts();
-            want.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())))
+            let found = want.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())));
+            assert!(found || Instant::now() < deadline, "{what}: current texts {texts:?}; live requests {:?}", fake.seen.lock().unwrap());
+            found
         });
         if let Some(name) = step["shot"].as_str() {
             shot(&mut cx, win.into(), name);
