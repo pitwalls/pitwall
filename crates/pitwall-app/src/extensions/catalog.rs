@@ -856,7 +856,7 @@ pub fn remove_one(m: &Manifest, delete_data: bool, cx: &mut App, done: impl FnOn
     let service_data = if delete_data && (m.service.is_some() || !m.contributes.tiles.is_empty()) { super::service::data_dir(&id, cx) } else { None };
     let store = super::secret_store(cx);
     let job = cx.background_executor().spawn(async move {
-        super::programs::wait_stopped(&programs_stopping);
+        if !super::programs::wait_stopped(&programs_stopping) { return (vec![], Err("Its programs or downloads are still stopping. Its files and data were kept; try Remove again when they have stopped.".into())); }
         let secrets: Vec<String> = accounts.iter().filter_map(|a| store.delete(a).err()).collect();
         let folder = install::remove(&data, &id);
         if let Some(dir) = service_data {

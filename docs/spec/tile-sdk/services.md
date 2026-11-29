@@ -159,7 +159,10 @@ resumes. This grants no unrelated background capability.
 which starts its programs again. A failure puts the old files and the
 backup back. There is no per-extension backup command; the programs are
 stopped, so a copy of the folder is consistent (SQLite files with their
-WAL).
+WAL). Pending downloads are cancelled and included in the stop barrier, so
+temporary unpacked files cannot race backup or removal. If cleanup has not
+finished within the bounded wait, the files and data are kept and the
+operation asks to be retried after stopping finishes.
 
 **Trust.** The permission screen says **"Runs programs on your
 computer"** with the patterns as written; Browse marks such extensions

@@ -453,7 +453,13 @@ async fn drive(cx: &mut AsyncApp, m: &Entity<SafeUpdates>, f: Facts, p: Prepared
     let mut held = false;
     if has(&Step::Backup) {
         set(cx, Step::Backup, StepState::Running);
-        hold(cx, &id, true).await;
+        if !hold(cx, &id, true).await {
+            let why = "Its programs or downloads are still stopping. Nothing changed; try again when they have stopped.".to_string();
+            hold(cx, &id, false).await;
+            set(cx, Step::Backup, StepState::Failed(why.clone()));
+            m.update(cx, |u, _| u.skip_rest(&id, "Not run: nothing changed."));
+            return Some((id, Ending::NothingChanged(why)));
+        }
         held = true;
         if f.has_data {
             let job = backup_job(&f, without_backup);
@@ -687,10 +693,10 @@ fn run_backup(cmd: &[String], data: &Path, path: Option<&str>) -> Result<(), Str
 
 /// Keep extension `id`'s service stopped (`true`, waiting until its
 /// process is gone) or let it start again.
-async fn hold(cx: &mut AsyncApp, id: &str, held: bool) {
+async fn hold(cx: &mut AsyncApp, id: &str, held: bool) -> bool {
     let program_id = id.to_string();
     let programs = cx.update(|cx| super::programs::hold(&program_id, held, cx));
-    if held { off(cx, move || super::programs::wait_stopped(&programs)).await; }
+    let programs_stopped = !held || off(cx, move || super::programs::wait_stopped(&programs)).await;
 
     let id2 = id.to_string();
     let stopping = cx.update(|cx| {
@@ -708,6 +714,7 @@ async fn hold(cx: &mut AsyncApp, id: &str, held: bool) {
             .await;
         }
     }
+    programs_stopped
 }
 
 /// Wait until `id`'s service settles (up, or stopped for a reason), at
@@ -778,8 +785,8 @@ async fn rollback(cx: &mut AsyncApp, f: &Facts, backup: Option<&Path>, confirm: 
     let v = |m: &Manifest| m.version.clone().unwrap_or_else(|| "the earlier copy".into());
     let service = f.service_here && f.old.service.is_some();
     let programs = f.old.programs.is_some() || f.new.programs.is_some();
-    if service || programs {
-        hold(cx, &id, true).await;
+    if (service || programs) && !hold(cx, &id, true).await {
+        return vec!["Its programs or downloads are still stopping. Its previous files and backup were kept; use Go back after they have stopped.".into()];
     }
     let i2 = id.clone();
     match answer(cx, move |done, cx| catalog::rollback_one(&i2, true, cx, done)).await {
@@ -996,8 +1003,10 @@ pub fn go_back(id: &str, restore_data: bool, replace_changed: bool, cx: &mut App
     let stop_programs = super::manifest_of(id, cx).is_some_and(|m| m.programs.is_some());
     let id = id.to_string();
     cx.spawn(async move |cx| {
-        if backup.is_some() || stop_programs {
-            hold(cx, &id, true).await;
+        if (backup.is_some() || stop_programs) && !hold(cx, &id, true).await {
+            hold(cx, &id, false).await;
+            cx.update(|cx| done(Outcome::Failed("Its programs or downloads are still stopping. Nothing changed; try again when they have stopped.".into()), cx));
+            return;
         }
         let i2 = id.clone();
         let o = answer(cx, move |d, cx| catalog::rollback_one(&i2, replace_changed, cx, d)).await.unwrap_or(Outcome::Failed("It was stopped.".into()));

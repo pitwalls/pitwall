@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -82,13 +82,18 @@ impl Default for Schedule {
 pub struct Supervisor {
     jobs: Arc<Mutex<BTreeMap<String, Arc<Job>>>>,
     schedule: Schedule,
+    activities: Arc<AtomicUsize>,
 }
+
+/// A host download belongs to the same stop-before-data-change barrier.
+pub struct Activity(Arc<AtomicUsize>);
+impl Drop for Activity { fn drop(&mut self) { self.0.fetch_sub(1, Ordering::AcqRel); } }
 
 impl Supervisor {
     pub fn new() -> Self { Self::default() }
 
     /// Same state machine with shorter waits for headless process tests.
-    pub fn with_schedule(schedule: Schedule) -> Self { Self { schedule, jobs: Arc::new(Mutex::new(BTreeMap::new())) } }
+    pub fn with_schedule(schedule: Schedule) -> Self { Self { schedule, jobs: Arc::new(Mutex::new(BTreeMap::new())), activities: Arc::new(AtomicUsize::new(0)) } }
 
     pub fn status(&self, name: &str) -> Status {
         self.jobs.lock().unwrap().get(name).map(|j| j.status.lock().unwrap().clone()).unwrap_or_default()
@@ -113,7 +118,12 @@ impl Supervisor {
     }
 
     pub fn settled(&self) -> bool {
-        self.jobs.lock().unwrap().values().all(|j| j.done.load(Ordering::Acquire))
+        self.activities.load(Ordering::Acquire) == 0 && self.jobs.lock().unwrap().values().all(|j| j.done.load(Ordering::Acquire))
+    }
+
+    pub fn track_activity(&self) -> Activity {
+        self.activities.fetch_add(1, Ordering::AcqRel);
+        Activity(self.activities.clone())
     }
 
     /// Start once or supervised. The caller has checked the current
@@ -344,6 +354,16 @@ mod tests {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn pending_download_activity_keeps_the_update_barrier_closed() {
+        let s = Supervisor::new();
+        let download = s.track_activity();
+        s.stop_all();
+        assert!(!s.settled(), "cancelled downloads must finish cleaning their staged files before backup/removal");
+        drop(download);
+        assert!(s.settled());
     }
 
     #[test]

@@ -117,13 +117,14 @@ pub fn quit(cx: &mut App) -> Vec<Arc<supervisor::Supervisor>> {
     try_model(cx).map(|p| p.update(cx, |p, cx| {
         let ids: Vec<String> = p.managed.keys().cloned().collect();
         for id in ids { p.stop_all(&id, cx); }
-        p.managed.values().map(|m| m.supervisor.clone()).collect()
+        p.managed.values().flat_map(|m| m.previous.iter().cloned().chain(std::iter::once(m.supervisor.clone()))).collect()
     })).unwrap_or_default()
 }
 
-fn wait(all: &[Arc<supervisor::Supervisor>]) {
-    let end = Instant::now() + Duration::from_secs(5);
+fn wait(all: &[Arc<supervisor::Supervisor>]) -> bool {
+    let end = Instant::now() + Duration::from_secs(8);
     while !all.iter().all(|s| s.settled()) && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
+    all.iter().all(|s| s.settled())
 }
 
 /// Called by the ordered update before copying data, and released after
@@ -134,7 +135,7 @@ pub fn hold(id: &str, held: bool, cx: &mut App) -> Vec<Arc<supervisor::Superviso
         if held {
             p.held.insert(id.into());
             p.stop_all(id, cx);
-            p.managed.get(id).map(|m| vec![m.supervisor.clone()]).unwrap_or_default()
+            p.managed.get(id).map(|m| m.previous.iter().cloned().chain(std::iter::once(m.supervisor.clone())).collect()).unwrap_or_default()
         } else {
             p.held.remove(id);
             p.managed.remove(id);
@@ -145,7 +146,7 @@ pub fn hold(id: &str, held: bool, cx: &mut App) -> Vec<Arc<supervisor::Superviso
     stopped
 }
 
-pub fn wait_stopped(all: &[Arc<supervisor::Supervisor>]) { wait(all); }
+pub fn wait_stopped(all: &[Arc<supervisor::Supervisor>]) -> bool { wait(all) }
 
 pub fn remove_always(id: &str, key: &str, cx: &mut App) {
     crate::ui_state::update(cx, |u| *u = std::mem::take(u).with_extension(id, |p| p.program_grants.retain(|g| g.key != key)));
@@ -187,6 +188,7 @@ impl Programs {
         if let Some(m) = self.managed.get_mut(id) {
             m.cancelled.store(true, Ordering::Release);
             m.supervisor.stop_all();
+            for previous in &m.previous { previous.stop_all(); }
             m.pending.clear();
             for status in m.states.values_mut() { *status = supervisor::Status::default(); }
             send(id, m.generation, Reply::Listening(vec![]), cx);
@@ -276,7 +278,9 @@ impl Programs {
         if !granted(id, cx) || self.held.contains(id) || generation(id, cx) != Some(gen) || self.managed.get(id).is_none_or(|m| m.cancelled.load(Ordering::Acquire)) {
             self.refuse(id, gen, &request, "Its programs permission or component changed while approval was pending.".into(), cx); return;
         }
-        let previous = std::mem::take(&mut self.managed.get_mut(id).unwrap().previous);
+        let previous = &mut self.managed.get_mut(id).unwrap().previous;
+        previous.retain(|s| !s.settled());
+        let previous = previous.clone();
         if !previous.is_empty() {
             let stopped = cx.background_executor().spawn(async move { wait(&previous); previous.iter().all(|s| s.settled()) });
             let id = id.to_string();
@@ -409,12 +413,14 @@ impl Programs {
         let current = self.managed.get_mut(id).unwrap();
         current.pending.insert(format!("task/{task}"));
         let (cancelled, lock) = (current.cancelled.clone(), current.downloads.clone());
+        let activity_guard = current.supervisor.track_activity();
         let (sender, ext, task) = (self.sender.clone(), id.to_string(), *task);
         activity(id, "programs: download", format!("{} → {} (SHA-256 {})", req.url, req.to, req.sha256), None, cx);
         cx.background_executor().spawn(async move {
             let _serialize = lock.lock().unwrap();
             let fetch = super::program_download::Https { cancelled };
             let outcome = pitwall_core::extensions::downloads::download(&data, &allowed, &req, &fetch).map(|i| i.path);
+            drop(activity_guard);
             let _ = sender.unbounded_send((ext, gen, Reply::Downloaded { task, outcome }));
         }).detach();
     }
