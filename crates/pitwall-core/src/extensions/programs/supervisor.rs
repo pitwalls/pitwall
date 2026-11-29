@@ -1,0 +1,345 @@
+//! Process groups for approved program requests. The caller owns the
+//! approval; this module only accepts a resolved `Prepared` command.
+//! Dropping or stopping a supervisor stops its groups, including children.
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use super::{EnvValue, Prepared, MAX_PROGRAMS, OUTPUT_BYTES};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum State {
+    Asking,
+    Starting,
+    Running,
+    Exited,
+    Failed,
+    #[default]
+    Stopped,
+    Denied,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Status {
+    pub state: State,
+    pub pid: Option<u32>,
+    pub exit: Option<i32>,
+    pub why: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    Changed { name: String, status: Status },
+    Finished { task: u32, exit: Option<i32>, stdout: String, stderr: String },
+    Log { name: String, text: String, stderr: bool },
+}
+
+pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// The secure store, scoped by the app to this extension. Values only
+/// exist in the launching worker and are scrubbed from all output.
+pub trait Secrets: Send + Sync {
+    fn get(&self, key: &str) -> Option<String>;
+}
+
+struct Job {
+    stop: AtomicBool,
+    done: AtomicBool,
+    status: Mutex<Status>,
+    command: Prepared,
+    listen: Option<SocketAddr>,
+    supervised: bool,
+    schedule: Schedule,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Schedule {
+    pub backoff: [Duration; 3],
+    pub grace: Duration,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Self { backoff: [Duration::from_secs(1), Duration::from_secs(5), Duration::from_secs(30)], grace: Duration::from_secs(3) }
+    }
+}
+
+#[derive(Default)]
+pub struct Supervisor {
+    jobs: Arc<Mutex<BTreeMap<String, Arc<Job>>>>,
+    schedule: Schedule,
+}
+
+impl Supervisor {
+    pub fn new() -> Self { Self::default() }
+
+    /// Same state machine with shorter waits for headless process tests.
+    pub fn with_schedule(schedule: Schedule) -> Self { Self { schedule, jobs: Arc::new(Mutex::new(BTreeMap::new())) } }
+
+    pub fn status(&self, name: &str) -> Status {
+        self.jobs.lock().unwrap().get(name).map(|j| j.status.lock().unwrap().clone()).unwrap_or_default()
+    }
+
+    /// The addresses of programs still running; grants disappear as soon
+    /// as stop is requested, before waiting for the process group.
+    pub fn listening(&self) -> Vec<SocketAddr> {
+        self.jobs.lock().unwrap().values().filter(|j| !j.stop.load(Ordering::Acquire) && j.status.lock().unwrap().state == State::Running).filter_map(|j| j.listen).collect()
+    }
+
+    pub fn stop(&self, name: &str) {
+        if let Some(j) = self.jobs.lock().unwrap().get(name) { j.stop.store(true, Ordering::Release); }
+    }
+
+    pub fn stop_all(&self) {
+        for j in self.jobs.lock().unwrap().values() { j.stop.store(true, Ordering::Release); }
+    }
+
+    pub fn settled(&self) -> bool {
+        self.jobs.lock().unwrap().values().all(|j| j.done.load(Ordering::Acquire))
+    }
+
+    /// Start once or supervised. The caller has checked the current
+    /// grant, resolved the command and received the user's approval.
+    /// Return false for an identical supervised command already running.
+    #[allow(clippy::too_many_arguments)]
+    pub fn launch(&self, name: String, task: Option<u32>, command: Prepared, listen: Option<SocketAddr>, timeout: Duration, login_path: String, secrets: Arc<dyn Secrets>, sink: Sink) -> Result<bool, String> {
+        let supervised = task.is_none();
+        if supervised && !super::valid_name(&name) { return Err("A program name needs 1 to 64 letters, digits, dots, dashes or underscores.".into()); }
+        if listen.is_some_and(|a| !a.ip().is_loopback()) { return Err("A program may listen only on a loopback address.".into()); }
+        let mut jobs = self.jobs.lock().unwrap();
+        if let Some(old) = jobs.get(&name).filter(|j| !j.done.load(Ordering::Acquire)) {
+            if old.supervised && old.command == command && old.listen == listen && !old.stop.load(Ordering::Acquire) { return Ok(false); }
+            return Err("A program with that name is still running or stopping. Stop it first.".into());
+        }
+        if jobs.values().filter(|j| j.supervised == supervised && !j.done.load(Ordering::Acquire)).count() >= MAX_PROGRAMS { return Err("At most four programs of this kind may run at once.".into()); }
+        let job = Arc::new(Job { stop: AtomicBool::new(false), done: AtomicBool::new(false), status: Mutex::new(Status { state: State::Starting, ..Default::default() }), command, listen, supervised, schedule: self.schedule });
+        jobs.insert(name.clone(), job.clone());
+        drop(jobs);
+        let timeout = timeout.clamp(Duration::from_millis(1), Duration::from_secs(600));
+        std::thread::Builder::new().name("extension-program".into()).spawn(move || {
+            run(&name, task, &job, timeout, &login_path, secrets.as_ref(), &sink);
+            job.done.store(true, Ordering::Release);
+        }).map_err(|e| format!("Can't start the program worker: {e}"))?;
+        Ok(true)
+    }
+}
+
+impl Drop for Supervisor {
+    fn drop(&mut self) { self.stop_all(); }
+}
+
+fn changed(name: &str, job: &Job, status: Status, sink: &Sink) {
+    *job.status.lock().unwrap() = status.clone();
+    sink(Event::Changed { name: name.to_string(), status });
+}
+
+fn redact(text: &str, secrets: &[String]) -> String {
+    let mut out = text.to_string();
+    for secret in secrets {
+        if !secret.is_empty() { out = out.replace(secret, "[secret]"); }
+        for part in secret.lines().filter(|p| !p.is_empty()) { out = out.replace(part, "[secret]"); }
+    }
+    out
+}
+
+/// Drain continuously, including past the returned-output cap, so a noisy
+/// child cannot block waiting for its pipe. A huge line is omitted from
+/// Log rather than leaking part of a secret across a truncation boundary.
+fn output(mut source: super::super::process::Output, name: String, stderr: bool, secrets: Vec<String>, sink: Sink) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut kept = Vec::new();
+        let mut line = Vec::new();
+        let mut long = false;
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = source.read(&mut buf) {
+            if n == 0 { break; }
+            let room = OUTPUT_BYTES.saturating_sub(kept.len());
+            kept.extend_from_slice(&buf[..n.min(room)]);
+            for b in &buf[..n] {
+                if *b == b'\n' {
+                    let text = if long { "[output line too long]".into() } else { redact(&String::from_utf8_lossy(&line), &secrets) };
+                    sink(Event::Log { name: name.clone(), text, stderr });
+                    line.clear(); long = false;
+                } else if line.len() < OUTPUT_BYTES { line.push(*b); } else { long = true; }
+            }
+        }
+        if !line.is_empty() || long {
+            let text = if long { "[output line too long]".into() } else { redact(&String::from_utf8_lossy(&line), &secrets) };
+            sink(Event::Log { name, text, stderr });
+        }
+        // If the cap split a secret, omit the partial last line.
+        if kept.len() == OUTPUT_BYTES {
+            kept.truncate(kept.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1));
+        }
+        redact(&String::from_utf8_lossy(&kept), &secrets)
+    })
+}
+
+fn pause(stop: &AtomicBool, duration: Duration) -> bool {
+    let end = Instant::now() + duration;
+    while !stop.load(Ordering::Acquire) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20).min(end.saturating_duration_since(Instant::now())));
+    }
+    !stop.load(Ordering::Acquire)
+}
+
+fn run(name: &str, task: Option<u32>, job: &Job, timeout: Duration, login_path: &str, secrets: &dyn Secrets, sink: &Sink) {
+    let fail = |why: String| changed(name, job, Status { state: State::Failed, why: Some(why), ..Default::default() }, sink);
+    let mut attempts = 0;
+    loop {
+        if job.stop.load(Ordering::Acquire) { changed(name, job, Status::default(), sink); return; }
+        let mut env = super::super::service::minimal_env(std::env::vars(), Some(login_path));
+        let mut hidden = Vec::new();
+        for (key, value) in &job.command.env {
+            let value = match value {
+                EnvValue::Text(value) => value.clone(),
+                EnvValue::Secret(key) => match secrets.get(key) {
+                    Some(value) if !value.is_empty() => { hidden.push(value.clone()); value },
+                    _ => { fail(format!("Secret “{key}” is not saved. Nothing was run.")); return; }
+                },
+            };
+            env.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
+            env.push((key.clone(), value));
+        }
+        if job.listen.is_some_and(super::super::service::taken) {
+            changed(name, job, Status { state: State::Running, why: Some("Running elsewhere; Pitwall did not start it and will not stop it.".into()), ..Default::default() }, sink);
+            while pause(&job.stop, Duration::from_millis(100)) {}
+            changed(name, job, Status::default(), sink); return;
+        }
+        changed(name, job, Status { state: State::Starting, ..Default::default() }, sink);
+        let (mut process, stdout, stderr) = match super::super::process::start_service(&job.command.program, &job.command.args, &job.command.cwd, &env) {
+            Ok(p) => p,
+            Err(e) => { fail(format!("Couldn't start its program: {e}")); return; }
+        };
+        let out = output(stdout, name.into(), false, hidden.clone(), sink.clone());
+        let err = output(stderr, name.into(), true, hidden, sink.clone());
+        changed(name, job, Status { state: State::Running, pid: Some(process.id()), ..Default::default() }, sink);
+        let started = Instant::now();
+        let mut timed_out = false;
+        let exit = loop {
+            if let Some(exit) = process.exited() { break exit; }
+            if job.stop.load(Ordering::Acquire) || (task.is_some() && started.elapsed() >= timeout) {
+                timed_out = !job.stop.load(Ordering::Acquire);
+                process.terminate();
+                let end = Instant::now() + job.schedule.grace;
+                while process.exited().is_none() && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
+                process.stop();
+                break process.exited().flatten();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        // Reap or stop descendants retaining a pipe after the leader exits.
+        process.stop();
+        let stdout = out.join().unwrap_or_default();
+        let stderr = err.join().unwrap_or_default();
+        if let Some(task) = task {
+            let stopped = job.stop.load(Ordering::Acquire);
+            changed(name, job, Status { state: if stopped { State::Stopped } else if timed_out { State::Failed } else { State::Exited }, pid: None, exit, why: timed_out.then(|| "It took longer than its time limit and was stopped.".into()) }, sink);
+            sink(Event::Finished { task, exit, stdout, stderr }); return;
+        }
+        if job.stop.load(Ordering::Acquire) { changed(name, job, Status::default(), sink); return; }
+        if started.elapsed() >= Duration::from_secs(600) { attempts = 0; }
+        let Some(delay) = job.schedule.backoff.get(attempts).copied() else {
+            changed(name, job, Status { state: State::Failed, exit, why: Some("It stopped four times; restart it from Programs.".into()), ..Default::default() }, sink); return;
+        };
+        attempts += 1;
+        changed(name, job, Status { state: State::Starting, exit, why: Some(format!("It stopped; trying again in {} s.", delay.as_secs())), ..Default::default() }, sink);
+        if !pause(&job.stop, delay) { changed(name, job, Status::default(), sink); return; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Saved;
+    impl Secrets for Saved {
+        fn get(&self, key: &str) -> Option<String> { (key == "token").then(|| "fixture-token-123".into()) }
+    }
+
+    // An ordinary, portable child program. Test subprocesses run this
+    // one test with a clean environment, never a user's shell or helper.
+    #[test]
+    fn program_fixture() {
+        let Ok(mode) = std::env::var("PROGRAM_TEST_MODE") else { return };
+        println!("Inherited cargo: {}", std::env::var("CARGO_PKG_NAME").unwrap_or("none".into()));
+        println!("Token: {}", std::env::var("PROGRAM_TOKEN").unwrap_or_default());
+        eprintln!("Error token: {}", std::env::var("PROGRAM_TOKEN").unwrap_or_default());
+        if mode == "wait" { std::thread::sleep(Duration::from_secs(10)); }
+    }
+
+    fn command(mode: &str, root: &std::path::Path) -> Prepared {
+        Prepared { program: std::env::current_exe().unwrap(), args: vec!["--exact".into(), "extensions::programs::supervisor::tests::program_fixture".into(), "--nocapture".into()], env: vec![("PROGRAM_TEST_MODE".into(), EnvValue::Text(mode.into())), ("PROGRAM_TOKEN".into(), EnvValue::Secret("token".into()))], cwd: root.into() }
+    }
+
+    fn sink() -> (Sink, std::sync::mpsc::Receiver<Event>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (Arc::new(move |e| { let _ = tx.send(e); }), rx)
+    }
+
+    #[test]
+    fn run_has_a_clean_environment_and_secrets_never_reach_output() {
+        let t = crate::testing::TempDir::new("program-once");
+        let supervisor = Supervisor::new();
+        let (sink, rx) = sink();
+        supervisor.launch("task/1".into(), Some(1), command("exit", t.path()), None, Duration::from_secs(5), String::new(), Arc::new(Saved), sink).unwrap();
+        loop {
+            let event = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(!format!("{event:?}").contains("fixture-token-123"));
+            if let Event::Finished { exit, stdout, stderr, .. } = event {
+                assert_eq!(exit, Some(0));
+                assert!(stdout.contains("Inherited cargo: none"), "{stdout}");
+                assert!(stdout.contains("Token: [secret]"), "{stdout}");
+                assert!(stderr.contains("Error token: [secret]"));
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn timed_out_and_stopped_programs_end_and_restarts_are_bounded() {
+        let t = crate::testing::TempDir::new("program-stop");
+        let supervisor = Supervisor::with_schedule(Schedule { backoff: [Duration::from_millis(1); 3], grace: Duration::from_millis(50) });
+        let (sink, rx) = sink();
+        supervisor.launch("task/1".into(), Some(1), command("wait", t.path()), None, Duration::from_millis(50), String::new(), Arc::new(Saved), sink.clone()).unwrap();
+        while !matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Finished { .. }) {}
+        assert_eq!(supervisor.status("task/1").state, State::Failed);
+        supervisor.launch("server".into(), None, command("exit", t.path()), None, Duration::ZERO, String::new(), Arc::new(Saved), sink.clone()).unwrap();
+        let mut starts = 0;
+        loop {
+            if let Event::Changed { name, status } = rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                if name != "server" { continue; }
+                if status.state == State::Running { starts += 1; }
+                if status.state == State::Failed { break; }
+            }
+        }
+        assert_eq!(starts, 4);
+        supervisor.launch("server".into(), None, command("wait", t.path()), None, Duration::ZERO, String::new(), Arc::new(Saved), sink).unwrap();
+        while !matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Changed { status: Status { state: State::Running, .. }, .. }) {}
+        supervisor.stop_all();
+        while !matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Changed { status: Status { state: State::Stopped, .. }, .. }) {}
+        assert!(supervisor.listening().is_empty());
+    }
+
+    #[test]
+    fn a_program_running_elsewhere_is_not_started_or_stopped() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let t = crate::testing::TempDir::new("program-elsewhere");
+        let supervisor = Supervisor::new();
+        let (sink, rx) = sink();
+        supervisor.launch("server".into(), None, command("wait", t.path()), Some(addr), Duration::ZERO, String::new(), Arc::new(Saved), sink).unwrap();
+        let Event::Changed { status, .. } = rx.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("no status") };
+        assert_eq!(status.state, State::Running);
+        assert_eq!(status.pid, None);
+        assert_eq!(supervisor.listening(), [addr]);
+        supervisor.stop_all();
+        assert!(supervisor.listening().is_empty(), "reach ends immediately");
+        while !matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Changed { status: Status { state: State::Stopped, .. }, .. }) {}
+        assert!(std::net::TcpStream::connect(addr).is_ok(), "an external server is left alone");
+    }
+}

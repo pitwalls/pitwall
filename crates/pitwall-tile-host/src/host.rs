@@ -62,6 +62,7 @@ pub(crate) struct HostState {
     pub settings_data: crate::ExtensionData,
     /// Ordinary setting writes whose keyed events wait until guest code returns.
     pub setting_changes: Vec<String>,
+    pub programs: crate::programs::Programs,
     /// The stored settings, re-read on `settings_changed`.
     pub settings: BTreeMap<String, String>,
     pub secret_data: crate::ExtensionData,
@@ -141,6 +142,7 @@ pub(crate) struct StateParts {
     pub setting_defs: Vec<SettingDef>,
     pub grant_settings: Vec<String>,
     pub settings_data: crate::ExtensionData,
+    pub programs: crate::programs::Programs,
     pub settings: BTreeMap<String, String>,
     pub secret_data: crate::ExtensionData,
     pub secrets: Arc<dyn Secrets>,
@@ -174,6 +176,7 @@ impl HostState {
             grant_settings: p.grant_settings,
             settings_data: p.settings_data,
             setting_changes: Vec::new(),
+            programs: p.programs,
             settings: p.settings,
             secret_data: p.secret_data,
             secrets: p.secrets,

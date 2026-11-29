@@ -35,13 +35,15 @@ pub struct Reach {
     pub hosts: Vec<HostPattern>,
     /// The extension's own server: `127.0.0.1:8790`, over http.
     pub own_server: Option<std::net::SocketAddr>,
+    /// Supervised programs, over HTTP and only while running.
+    pub programs: Vec<std::net::SocketAddr>,
 }
 
 impl Reach {
     /// Whether this reach lost anything `old` allowed: a host pattern,
     /// or its own server's address.
     pub fn narrows(&self, old: &Reach) -> bool {
-        !old.hosts.iter().all(|h| self.hosts.contains(h)) || (old.own_server.is_some() && old.own_server != self.own_server)
+        !old.hosts.iter().all(|h| self.hosts.contains(h)) || (old.own_server.is_some() && old.own_server != self.own_server) || !old.programs.iter().all(|a| self.programs.contains(a))
     }
 
     /// Whether `url` may be requested; else the host it names, for the
@@ -57,7 +59,7 @@ impl Reach {
         if allows(&self.hosts, url.scheme(), &host, port) {
             return Ok(());
         }
-        if let Some(own) = self.own_server {
+        for own in self.own_server.into_iter().chain(self.programs.iter().copied()) {
             // Its own address, or `localhost` for it; http only (a
             // service's `ready.listen` is on this computer only).
             let ip = own.ip();
@@ -368,7 +370,7 @@ mod tests {
     use pitwall_core::extensions::net::parse_hosts;
 
     fn reach(hosts: &[&str]) -> Reach {
-        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None }
+        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None, programs: vec![] }
     }
 
     fn req(url: &str) -> Request {
@@ -422,7 +424,7 @@ mod tests {
 
     #[test]
     fn its_own_server_only() {
-        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()) };
+        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()), programs: vec![] };
         assert!(check(req("http://127.0.0.1:8790/api/items"), &r).is_ok());
         assert!(check(req("http://localhost:8790/api/items"), &r).is_ok());
         assert!(check(req("http://127.0.0.1:8791/"), &r).is_err());

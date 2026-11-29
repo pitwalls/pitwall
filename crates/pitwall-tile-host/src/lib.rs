@@ -38,6 +38,7 @@ pub mod measure;
 pub mod net;
 mod platform;
 mod services;
+pub mod programs;
 pub mod sql;
 mod stdio;
 pub mod widgets;
@@ -160,6 +161,7 @@ pub struct Grants {
     hosts: Vec<pitwall_core::extensions::net::HostPattern>,
     sql_mib: Option<u32>,
     own_server: Option<std::net::SocketAddr>,
+    program_servers: Vec<std::net::SocketAddr>,
 }
 
 impl Grants {
@@ -189,10 +191,15 @@ impl Grants {
         Grants { own_server: addr.filter(|a| a.ip().is_loopback()), ..self }
     }
 
+    /// Only currently running, supervised loopback programs.
+    pub fn with_program_servers(self, addresses: Vec<std::net::SocketAddr>) -> Grants {
+        Grants { program_servers: addresses.into_iter().filter(|a| a.ip().is_loopback()).collect(), ..self }
+    }
+
     /// Where its tiles' requests may go.
     pub fn reach(&self) -> net::Reach {
         let hosts = if self.has(NET_PERMISSION) { self.hosts.clone() } else { vec![] };
-        net::Reach { hosts, own_server: self.own_server }
+        net::Reach { hosts, own_server: self.own_server, programs: self.program_servers.clone() }
     }
 
     /// The most its database may take, in bytes.
@@ -209,8 +216,8 @@ impl Grants {
     /// runs with (agent-tools.md §11.2).
     pub fn without_acting(&self) -> Grants {
         use pitwall_core::extensions::permissions as p;
-        let acting = [p::NET, p::SHOW, p::SHOW_BROWSER, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::AGENTS_ENV, p::FILES_WRITE];
-        Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, ..self.clone() }
+        let acting = [p::NET, p::SHOW, p::SHOW_BROWSER, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::AGENTS_ENV, p::PROGRAMS, p::FILES_WRITE];
+        Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, program_servers: Vec::new(), ..self.clone() }
     }
 
     /// Whether `permission` is granted.
@@ -522,6 +529,8 @@ pub enum UiRequest {
     /// `agents.env`): the whole set, checked against the names its
     /// permission lists and its settings (never a secret).
     AgentEnv(Vec<pitwall_core::extensions::env::Var>),
+    /// A native program or pinned download, checked at the worker boundary.
+    Program(programs::Request),
 }
 
 /// Rows of a virtual list, table or tree, as the tile returned them for

@@ -31,6 +31,7 @@ pub(crate) type Sink = Box<dyn FnMut(TileOutput) + Send>;
 /// threads: their answers).
 pub(crate) enum Msg {
     Event(Event),
+    Program(crate::programs::Reply),
     OpenView(ViewSpec),
     SetContent(String, Content),
     CloseView(String),
@@ -102,6 +103,11 @@ impl TileHandle {
 
     /// Shown or hidden (runtime.md §2.3: hidden pauses timers and renders;
     /// the guest gets `visibility`).
+    /// Deliver a program event or its current loopback addresses.
+    pub fn program_reply(&self, reply: crate::programs::Reply) -> bool {
+        self.post(Msg::Program(reply))
+    }
+
     pub fn set_visible(&self, visible: bool) -> bool {
         self.post(Msg::Visible(visible))
     }
@@ -327,6 +333,7 @@ impl<'a> Worker<'a> {
             setting_defs: manifest.settings.clone(),
             grant_settings: manifest.grant_settings.iter().chain(&manifest.net_setting_hosts).cloned().collect(),
             settings_data: data.clone(),
+            programs: crate::programs::Programs { permission: manifest.programs.clone(), data: extension_data_dir(data_dir, ext.id()), ..Default::default() },
             settings: data.settings(),
             secret_data: data.clone(),
             secrets: inner.config.secrets.clone(),
@@ -484,7 +491,18 @@ impl<'a> Worker<'a> {
                 r
             }
             Msg::Theme(t) => self.handle(Event::Theme(t)),
+            Msg::Program(reply) => {
+                if let Some(event) = self.store.data_mut().program_reply(reply) { self.handle(event)?; }
+                Ok(())
+            }
             Msg::Grants(g) => {
+                let g = if g.has(pitwall_core::extensions::permissions::PROGRAMS) {
+                    g.with_program_servers(self.store.data().grants.program_servers.clone())
+                } else {
+                    self.store.data_mut().programs.tasks.clear();
+                    self.store.data_mut().programs.statuses.clear();
+                    g
+                };
                 let names = g.names();
                 let dropped = self.store.data_mut().set_grants(g);
                 self.handle(Event::GrantsChanged(names))?;

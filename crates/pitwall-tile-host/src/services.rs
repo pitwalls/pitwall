@@ -43,7 +43,7 @@ impl net::Host for HostState {
             return Err(FetchError::TooLarge);
         }
         let reach = self.grants.reach();
-        if reach.hosts.is_empty() && reach.own_server.is_none() {
+        if reach.hosts.is_empty() && reach.own_server.is_none() && reach.programs.is_empty() {
             self.denied("a request", NET_PERMISSION);
             return Err(FetchError::Denied("not granted “net”".into()));
         }

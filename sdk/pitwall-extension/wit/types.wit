@@ -1202,6 +1202,25 @@ interface types {
   /// Something that happened, sent to `guest.handle`.
   /// A secret was saved or removed, without its value.
   record secret-change { key: string, set: bool }
+  /// References passed to a native program. Secret text never enters Wasm.
+  variant program-env-value { text(string), secret(string) }
+  record program-env-var { name: string, value: program-env-value }
+  record program-command {
+    program: string,
+    args: list<string>,
+    env: list<program-env-var>,
+    cwd: option<string>,
+  }
+  enum program-state { asking, starting, running, exited, failed, stopped, denied }
+  record program-status {
+    state: program-state,
+    pid: option<u32>,
+    exit: option<s32>,
+    why: option<string>,
+  }
+  record program-changed { name: string, status: program-status }
+  record program-finished { task: u32, exit: option<s32>, stdout: string, stderr: string }
+  record program-downloaded { task: u32, outcome: result<string, string> }
 
   variant event {
     /// A node with a `click` listener was clicked.
@@ -1315,6 +1334,12 @@ interface types {
     project-changed(view-id),
     /// A secret was saved or removed by the user.
     secret-changed(secret-change),
+    /// A supervised program changed state.
+    program-changed(program-changed),
+    /// A one-shot run ended, with redacted bounded output.
+    program-finished(program-finished),
+    /// A pinned download finished or was refused.
+    download-finished(program-downloaded),
   }
 
   /// What the tile gets when it starts.
