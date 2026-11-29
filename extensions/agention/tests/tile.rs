@@ -126,7 +126,7 @@ fn absent_key_never_starts_an_authenticated_request() {
         .serve(move |req,reply|f.handle(req,reply)).open("main");
     assert!(tile.text_snapshot().contains("Add an operator API key"),"{}",tile.text_snapshot());
     tile.advance(Duration::from_secs(30));
-    assert!(fake.state.lock().unwrap().requests.is_empty());
+    assert!(fake.state.lock().unwrap().requests.iter().all(|(_,url,_)| url.ends_with("/api/operator")));
 }
 #[test]
 fn rate_limits_wait_for_retry_after_before_requesting_again() {

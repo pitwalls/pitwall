@@ -29,6 +29,9 @@
         "kind": "tile",
         "tile": "main"
       }
+    },
+    "setup": {
+      "view": "setup"
     }
   },
   "settings": [

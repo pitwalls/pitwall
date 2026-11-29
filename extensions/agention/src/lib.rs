@@ -1,5 +1,7 @@
 //! Fresh operator-v1 inbox, generated from the public list template.
 mod model;
+mod setup;
+use setup::ServerState;
 use model::*;
 use model::Answer;
 use pitwall_extension::prelude::*;
@@ -8,6 +10,7 @@ use std::{collections::BTreeMap, time::Duration};
 #[derive(Default)]
 struct Inbox {
     server: String,
+    server_state: ServerState,
     generation: u64,
     threads: Vec<Thread>,
     details: BTreeMap<ThreadKey, Detail>,
@@ -49,7 +52,8 @@ impl Tile for Inbox {
             _ => {}
         }
     }
-    fn render(&mut self, _view: &str, cx: &mut Cx<Self>) -> impl IntoElement {
+    fn render(&mut self, view: &str, cx: &mut Cx<Self>) -> impl IntoElement {
+        if view == SETUP_VIEW { return self.render_setup(cx); }
         let mut left = v_flex().id("threads").h_full().gap_1().p_2().overflow_y_scroll().w(px(250.0));
         let mut group = None;
         for thread in &self.threads {
@@ -126,7 +130,7 @@ impl Tile for Inbox {
             body = body.child(banner(Tone::Warn, "Your message was not confirmed. Retry keeps its original request ID.").id("failed-sends")
                 .action("Retry", cx.listener(|t: &mut Inbox, _, cx| { let failed = std::mem::take(&mut t.failed); for p in failed { t.post(p, cx); } })));
         }
-        body.child(h_flex().items_start().flex_1().child(left).child(vertical_divider()).child(right))
+        body.child(h_flex().items_start().flex_1().child(left).child(vertical_divider()).child(right)).into_any()
     }
 }
 
@@ -145,10 +149,10 @@ impl Inbox {
         self.server = settings::text("server").unwrap_or_default().trim_end_matches('/').to_string();
         self.threads.clear(); self.details.clear(); self.sessions.clear(); self.since = None;
         self.refreshing = false; self.refresh_again = false; self.signed_out = false; self.error = None; self.backoff = 1;
-        if self.server.is_empty() { self.error = Some("Set your server address in Setup.".into()); status::set(status::State::Error, self.error.as_deref().unwrap_or_default()); self.publish(); return; }
-        if !settings::secret_set("apiKey") { self.problem("Add an operator API key in Setup with threads:read, threads:write and sessions:read.", true); return; }
-        status::set(status::State::Connecting, "Connecting to your inbox");
-        self.refresh(cx);
+        if self.server.is_empty() { self.server_state = ServerState::Unset; self.error = Some("Set your server address in Setup.".into()); status::set(status::State::Error, self.error.as_deref().unwrap_or_default()); self.publish(); return; }
+        self.server_state = ServerState::Checking;
+        status::set(status::State::Connecting, "Checking your server");
+        self.discover(cx);
     }
     fn load_sessions(&mut self, cursor: Option<String>, cx: &mut Cx<Self>) {
         let generation = self.generation;

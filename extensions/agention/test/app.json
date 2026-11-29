@@ -1,112 +1,196 @@
 {
-  "tile": "main",
+  "setup": true,
   "settings": {
     "server": "{url}"
   },
-  "secrets": {
-    "apiKey": "test-operator-key"
-  },
   "size": [
-    1024,
-    640
+    1040,
+    900
   ],
-  "server": [
+  "cases": [
     {
-      "method": "GET",
-      "path": "/api/operator/v1/sessions",
-      "body": {
-        "agents": [
-          {
-            "agent": "builder",
-            "sessions": [
+      "name": "unset",
+      "secrets": {},
+      "server": [
+        {
+          "method": "GET",
+          "path": "/api/operator",
+          "body": {
+            "versions": [
+              1
+            ]
+          }
+        }
+      ],
+      "steps": [
+        {
+          "see": [
+            "Connect your inbox",
+            "Add an operator API key",
+            "Settings \u2192 API keys"
+          ],
+          "shot": "setup-unset"
+        }
+      ]
+    },
+    {
+      "name": "saved",
+      "secrets": {
+        "apiKey": "test-operator-key"
+      },
+      "server": [
+        {
+          "method": "GET",
+          "path": "/api/operator",
+          "body": {
+            "versions": [
+              1
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/operator/v1/sessions",
+          "body": {
+            "agents": [
               {
+                "agent": "builder",
+                "sessions": [
+                  {
+                    "session": "agent-one",
+                    "status": {
+                      "state": "working",
+                      "title": "Prepare release"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/operator/v1/threads",
+          "body": {
+            "threads": [
+              {
+                "agent": "builder",
                 "session": "agent-one",
-                "status": {
-                  "state": "working",
-                  "title": "Prepare release"
+                "number": 7,
+                "title": "Release approval",
+                "last_seq": 3,
+                "unread": 1,
+                "open_asks": {
+                  "count": 1
                 }
               }
             ]
           }
-        ]
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/api/operator/v1/threads",
-      "body": {
-        "threads": [
-          {
-            "agent": "builder",
-            "session": "agent-one",
-            "number": 7,
-            "title": "Release approval",
-            "last_seq": 3,
-            "unread": 1,
-            "open_asks": {
-              "count": 1
-            }
-          }
-        ]
-      }
-    },
-    {
-      "method": "GET",
-      "path": "/api/operator/v1/s/builder/agent-one/threads/7",
-      "body": {
-        "thread": {
-          "agent": "builder",
-          "session": "agent-one",
-          "number": 7,
-          "title": "Release approval",
-          "last_seq": 3,
-          "unread": 1,
-          "open_asks": {
-            "count": 1
-          }
         },
-        "messages": [
-          {
-            "seq": 3,
-            "live": true,
-            "text": "The release is ready to review.",
-            "asks": [
+        {
+          "method": "GET",
+          "path": "/api/operator/v1/s/builder/agent-one/threads/7",
+          "body": {
+            "thread": {
+              "agent": "builder",
+              "session": "agent-one",
+              "number": 7,
+              "title": "Release approval",
+              "last_seq": 3,
+              "unread": 1,
+              "open_asks": {
+                "count": 1
+              }
+            },
+            "messages": [
               {
-                "number": 2,
-                "question": "Publish this release?",
-                "suggestions": [
+                "seq": 3,
+                "live": true,
+                "text": "The release is ready to review.",
+                "asks": [
                   {
-                    "label": "Publish",
-                    "description": "Make the release available"
-                  },
-                  {
-                    "label": "Wait",
-                    "description": "Keep it in review"
+                    "number": 2,
+                    "question": "Publish this release?",
+                    "suggestions": [
+                      {
+                        "label": "Publish",
+                        "description": "Make the release available"
+                      },
+                      {
+                        "label": "Wait",
+                        "description": "Keep it in review"
+                      }
+                    ],
+                    "multiple": false,
+                    "impact": "blocking",
+                    "open": true
                   }
-                ],
-                "multiple": false,
-                "impact": "blocking",
-                "open": true
+                ]
               }
             ]
           }
-        ]
-      }
+        },
+        {
+          "method": "GET",
+          "path": "/api/operator/v1/wait",
+          "hold": true
+        }
+      ],
+      "steps": [
+        {
+          "see": [
+            "Your inbox is connected to this server."
+          ],
+          "shot": "setup-saved"
+        }
+      ]
     },
     {
-      "method": "GET",
-      "path": "/api/operator/v1/wait",
-      "hold": true
-    }
-  ],
-  "steps": [
-    {
-      "see": [
-        "Agention",
-        "builder / agent-one",
-        "Publish this release?"
+      "name": "failing",
+      "secrets": {
+        "apiKey": "test-operator-key"
+      },
+      "server": [
+        {
+          "method": "GET",
+          "path": "/api/operator",
+          "body": {
+            "versions": [
+              1
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/operator/v1/sessions",
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "API key refused"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/operator/v1/threads",
+          "status": 401,
+          "body": {
+            "error": {
+              "code": "unauthenticated",
+              "message": "API key refused"
+            }
+          }
+        }
       ],
-      "shot": "inbox"
+      "steps": [
+        {
+          "see": [
+            "Your API key is missing, expired or revoked."
+          ],
+          "shot": "setup-failing"
+        }
+      ]
     }
   ]
 }

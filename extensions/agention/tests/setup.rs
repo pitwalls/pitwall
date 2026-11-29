@@ -1,0 +1,64 @@
+mod fake;
+use fake::Operator;
+use pitwall_extension_test::{ConnState, Element, Harness};
+use std::{sync::Arc, time::Duration};
+
+fn configured(fake: Arc<Operator>) -> Harness {
+    Harness::build(env!("CARGO_MANIFEST_DIR")).setting("server", "https://operator.example").grant("net")
+        .serve(move |req, reply| fake.handle(req, reply))
+}
+#[test]
+fn unset_key_uses_host_fields_and_explains_where_and_which_scopes() {
+    let fake = Arc::new(Operator::default());
+    let tile = configured(fake.clone()).setup();
+    assert!(matches!(tile.find_key("api-key-field").unwrap().node.element, Element::SecretField(_)));
+    assert!(tile.find_text("Settings → API keys").is_some());
+    assert!(tile.find_text("threads:read, threads:write and sessions:read").is_some());
+    assert!(tile.text_snapshot().contains("API key needed"));
+    assert!(matches!(tile.status(), Some((ConnState::SignedOut, _))));
+    assert!(fake.state.lock().unwrap().requests.iter().all(|(_, url, _)| url.ends_with("/api/operator")));
+}
+#[test]
+fn saved_key_connects_and_key_removal_clears_inbox_contributions() {
+    let fake = Arc::new(Operator::default());
+    let mut tile = configured(fake.clone()).secret("apiKey", "test-operator-key").setup();
+    tile.wait_for_text("Your inbox is connected to this server.", Duration::from_secs(3));
+    assert_eq!(tile.asks().len(), 1);
+    tile.enter_secret("api-key-field", None);
+    assert!(tile.text_snapshot().contains("API key needed"));
+    assert!(tile.asks().is_empty());
+    assert!(tile.badges().is_empty());
+    assert!(matches!(tile.status(), Some((ConnState::SignedOut, _))));
+}
+#[test]
+fn invalid_key_discovery_failure_and_unsupported_versions_explain_the_problem() {
+    for state in ["unauthenticated", "offline", "unsupported"] {
+        let fake = Arc::new(Operator::default());
+        {
+            let mut s = fake.state.lock().unwrap();
+            match state {
+                "unauthenticated" => s.reject = true,
+                "offline" => s.discovery_status = Some(503),
+                _ => s.unsupported = true,
+            }
+        }
+        let tile = configured(fake).secret("apiKey", "test-operator-key").setup();
+        let snapshot = tile.text_snapshot();
+        let expected = match state {
+            "unauthenticated" => "missing, expired or revoked",
+            "offline" => "Check the address",
+            _ => "Server needs an update",
+        };
+        assert!(snapshot.contains(expected), "{snapshot}");
+    }
+}
+#[test]
+fn server_field_does_not_override_an_explicit_network_refusal() {
+    let fake = Arc::new(Operator::default()); let f = fake.clone();
+    let mut tile = Harness::build(env!("CARGO_MANIFEST_DIR")).setting("server", "https://operator.example")
+        .serve(move |req, reply| f.handle(req, reply)).setup();
+    assert!(tile.find_text("Allow network access").is_some(), "{}", tile.text_snapshot());
+    tile.enter_setting("server-field", "https://second.example").unwrap();
+    assert!(tile.find_text("Allow network access").is_some(), "{}", tile.text_snapshot());
+    assert!(fake.state.lock().unwrap().requests.is_empty());
+}
