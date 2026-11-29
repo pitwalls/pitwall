@@ -419,7 +419,11 @@ and nothing else; no `cargo-component` is required (S16).
   clock for timers.
 - Queries on the semantic tree: by text, key, role; `click`,
   `type_into`, `press`, `scroll_to`, `drop`; `settle()` runs tasks and
-  timers until idle.
+  timers until idle. Cold compilation and initialization wait for the
+  worker’s `Started` signal with a separate 120-second startup budget;
+  only then do the usual 30-second response barriers begin. The runtime’s
+  per-call guest deadlines are unchanged. Startup failures retain their
+  load/init reason, and a startup timeout identifies the current phase.
 - Snapshots: `text_snapshot()` (an indented outline with roles, text
   and tones), stable across Pitwall versions within a world.
 - Pixel snapshots are Pitwall's job, not authors': Pitwall's own tests
