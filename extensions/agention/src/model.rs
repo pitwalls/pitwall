@@ -1,5 +1,6 @@
 //! The subset of operator v1 used by the inbox. Unknown additive fields are ignored.
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ThreadKey {
@@ -12,7 +13,10 @@ impl ThreadKey {
         format!("/api/operator/v1/s/{}/{}/threads/{}", encode(&self.agent), encode(&self.session), self.number)
     }
     pub fn id(&self) -> String { format!("{}:{}:{}", self.agent, self.session, self.number) }
-    pub fn ask_id(&self, ask: u64) -> String { format!("{}:{ask}", self.id()) }
+    pub fn ask_id(&self, ask: u64) -> String {
+        // Full legal operator names can exceed the SDK's 128-character ID limit.
+        format!("{:x}", Sha256::digest(format!("{}:{ask}", self.id()).as_bytes()))
+    }
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct Thread {
@@ -81,6 +85,12 @@ pub fn encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legal_operator_names_fit_the_host_question_id_limit() {
+        let k = ThreadKey { agent: "a".repeat(63), session: "s".repeat(63), number: 9007199254740991 };
+        assert!(k.ask_id(9007199254740991).len() <= 128);
+        assert_ne!(k.ask_id(1), k.ask_id(2));
+    }
     #[test]
     fn opaque_cursors_are_encoded_as_single_query_values() {
         assert_eq!(encode("a+b/c?d=e&f"), "a%2Bb%2Fc%3Fd%3De%26f");

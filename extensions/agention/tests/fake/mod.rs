@@ -14,6 +14,7 @@ pub struct State {
     pub read: bool,
     pub reject: bool,
     pub fail_write: bool,
+    pub limit_wait: bool,
     pub waits: Vec<NetReply>,
 }
 impl Operator {
@@ -31,6 +32,11 @@ impl Operator {
         } else if path == "/api/operator/v1/threads" {
             json!({"threads": if s.archived {vec![]}else{vec![thread(&s)]},"total":if s.archived {0}else{1},"as_of":"position-1"})
         } else if path == "/api/operator/v1/wait" {
+            if s.limit_wait {
+                s.limit_wait = false;
+                reply(Ok(NetResponse {status:429,headers:vec![pitwall_extension_test::NetHeader{name:"Retry-After".into(),value:"6".into()}],body:serde_json::to_vec(&json!({"error":{"code":"rate_limited","message":"Try later"}})).unwrap(),url:req.url.to_string()}));
+                return;
+            }
             assert!(s.waits.is_empty(), "only one outstanding long poll");
             s.waits.push(reply); return;
         } else if path == "/api/operator/v1/s/builder/agent-one/threads/7" {

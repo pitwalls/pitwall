@@ -122,8 +122,8 @@ impl Tile for Inbox {
         if let Some(error) = &self.error {
             body = body.child(banner(if self.signed_out { Tone::Warn } else { Tone::Bad }, error.clone()));
         }
-        if !self.failed.is_empty() {
-            body = body.child(banner(Tone::Warn, "Your message was not confirmed. Retry keeps its original request ID.")
+        if !self.failed.is_empty() && !self.signed_out {
+            body = body.child(banner(Tone::Warn, "Your message was not confirmed. Retry keeps its original request ID.").id("failed-sends")
                 .action("Retry", cx.listener(|t: &mut Inbox, _, cx| { let failed = std::mem::take(&mut t.failed); for p in failed { t.post(p, cx); } })));
         }
         body.child(h_flex().flex_1().child(left).child(vertical_divider()).child(right))
@@ -136,8 +136,7 @@ impl Inbox {
     }
     fn restart(&mut self, cx: &mut Cx<Self>) {
         self.generation += 1;
-        let held: Vec<u64> = self.sending.held().iter().map(|h| h.id).collect();
-        for id in held { if let Some(p) = self.sending.undo(id, cx) { self.restore_draft(&p); } }
+        self.cancel_queued(cx);
         let failed = std::mem::take(&mut self.failed);
         for p in failed { self.restore_draft(&p); }
         self.posting.clear();
@@ -149,7 +148,6 @@ impl Inbox {
         if self.server.is_empty() { self.error = Some("Set your server address in Setup.".into()); status::set(status::State::Error, self.error.as_deref().unwrap_or_default()); self.publish(); return; }
         if !settings::secret_set("apiKey") { self.problem("Add an operator API key in Setup with threads:read, threads:write and sessions:read.", true); return; }
         status::set(status::State::Connecting, "Connecting to your inbox");
-        self.load_sessions(None, cx);
         self.refresh(cx);
     }
     fn load_sessions(&mut self, cursor: Option<String>, cx: &mut Cx<Self>) {
@@ -157,7 +155,8 @@ impl Inbox {
         let path = format!("/api/operator/v1/sessions{}", cursor.map(|c| format!("?cursor={}", encode(&c))).unwrap_or_default());
         let _ = cx.fetch(self.request(&path), move |t, r, cx| {
             if generation != t.generation { return; }
-            if let Ok(page) = r.and_then(|r| r.json::<Sessions>()) {
+            let Some(response) = t.response(r, cx) else { cx.notify(); return; };
+            if let Ok(page) = response.json::<Sessions>() {
                 for a in page.agents { for s in a.sessions { if let Some(status) = s.status { t.sessions.insert((a.agent.clone(), s.session), status); } } }
                 if let Some(next) = page.next { t.load_sessions(Some(next), cx); }
                 cx.notify();
@@ -168,6 +167,7 @@ impl Inbox {
         if self.signed_out { return; }
         if self.refreshing { self.refresh_again = true; return; }
         self.refreshing = true;
+        self.load_sessions(None, cx);
         self.list_page(None, Vec::new(), cx);
     }
     fn list_page(&mut self, cursor: Option<String>, mut all: Vec<Thread>, cx: &mut Cx<Self>) {
@@ -204,7 +204,7 @@ impl Inbox {
     fn detail_page(&mut self, key: ThreadKey, after: u64, mut messages: Vec<Message>, rest: Option<Vec<ThreadKey>>, cx: &mut Cx<Self>) {
         let generation = self.generation;
         let path = format!("{}?after={after}&limit=100", key.path());
-        let _ = cx.fetch(self.request(&path), move |t, r, cx| {
+        let result = cx.fetch(self.request(&path), move |t, r, cx| {
             if generation != t.generation { return; }
             if let Some(r) = t.response(r, cx) {
                 if let Ok(mut d) = r.json::<Detail>() {
@@ -216,6 +216,11 @@ impl Inbox {
             }
             if let Some(rest) = rest { t.load_next(rest, cx); }
         });
+        if result.is_err() {
+            self.refreshing = false;
+            self.problem("Could not load the thread. Retrying shortly.", false);
+            self.schedule(cx, None);
+        }
     }
     fn start_poll(&mut self, cx: &mut Cx<Self>) {
         if self.poll.is_some() || self.retry.is_some() || self.signed_out { return; }
@@ -238,7 +243,7 @@ impl Inbox {
     }
     fn schedule(&mut self, cx: &mut Cx<Self>, delay: Option<u64>) {
         if self.retry.is_some() || self.signed_out { return; }
-        let seconds = delay.unwrap_or(self.backoff).clamp(1, 300);
+        let seconds = delay.unwrap_or(self.backoff).max(1);
         self.backoff = (self.backoff * 2).clamp(1, 60);
         self.retry = cx.after(Duration::from_secs(seconds), |t, cx| {
             t.retry = None;
@@ -246,10 +251,13 @@ impl Inbox {
         });
     }
     fn response(&mut self, r: Result<net::Response, net::Error>, cx: &mut Cx<Self>) -> Option<net::Response> {
+        if self.signed_out { return None; }
         match r {
-            Ok(_) if self.signed_out => None,
             Ok(r) if r.ok() => { self.error = None; status::set(status::State::Ready, "Connected"); Some(r) }
             Ok(r) if r.status == 401 || r.status == 404 => {
+                self.cancel_queued(cx);
+                if let Some(p) = self.poll.take() { cx.cancel_fetch(p); }
+                if let Some(timer) = self.retry.take() { cx.cancel(timer); }
                 self.problem(if r.status == 401 { "Your API key is missing, expired or revoked. Replace it in Setup." } else { "The API key needs threads:read, threads:write and sessions:read, or the server does not support operator v1." }, true); None
             }
             Ok(r) => { let delay = r.header("Retry-After").and_then(|s| s.parse().ok()); self.problem(if r.status == 429 { "The server is busy. Updates will resume after its rate limit." } else { "The server could not complete the request. Retrying shortly." }, false); self.schedule(cx, delay); None }
@@ -282,6 +290,12 @@ impl Inbox {
         self.drafts.remove(&id);
         let pending = Pending { write: Write { request_id: uuid::Uuid::new_v4().to_string(), seen_through: self.seen(&key), answers: vec![], text: Some(text) }, key, ask_id: None };
         self.sending.hold(pending, "Your reply", cx, sending, Inbox::post);
+    }
+    fn cancel_queued(&mut self, cx: &mut Cx<Self>) {
+        let held: Vec<u64> = self.sending.held().iter().map(|h| h.id).collect();
+        for id in held {
+            if let Some(p) = self.sending.undo(id, cx) { self.restore_draft(&p); }
+        }
     }
     fn restore_draft(&mut self, p: &Pending) {
         if let Some(text) = &p.write.text { self.drafts.insert(format!("{}:reply", p.key.id()), text.clone()); }
@@ -327,7 +341,8 @@ impl Inbox {
                 let mut a = asks::Ask::new(id, &q.question).title(&d.thread.title);
                 if let Some(agent) = &agent { a = a.from_agent(agent); *counts.entry(agent.clone()).or_default() += 1; }
                 for s in q.suggestions.iter().take(8) { a = a.suggest_with(&s.label, &s.description); }
-                if q.multiple { a = a.multiple(); } if q.impact == "blocking" { a = a.blocking(); }
+                if q.multiple { a = a.multiple(); }
+                if q.impact == "blocking" { a = a.blocking(); }
                 open.push(a);
             }
         }

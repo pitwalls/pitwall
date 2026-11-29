@@ -25,6 +25,7 @@ dependencies = [
  "pitwall-extension-test",
  "serde",
  "serde_json",
+ "sha2",
  "uuid",
 ]
 
