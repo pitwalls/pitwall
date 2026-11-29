@@ -53,7 +53,7 @@ fn samples(face: &rustybuzz::Face) -> Vec<String> {
 
 #[test]
 fn table_matches_the_font_within_one_percent() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("build/fonts");
     let fonts = [("Inter-Regular.ttf", Weight::Regular), ("Inter-SemiBold.ttf", Weight::SemiBold)];
     for (file, weight) in fonts {
         let data = std::fs::read(dir.join(file)).unwrap();
@@ -80,7 +80,7 @@ fn table_matches_the_font_within_one_percent() {
 #[test]
 fn table_is_what_pitwall_measures() {
     use pitwall_extension_test::{text_width as pitwall, Font, Weight as W};
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("build/fonts");
     let data = std::fs::read(dir.join("Inter-Regular.ttf")).unwrap();
     let face = rustybuzz::Face::from_slice(&data, 0).unwrap();
     let mut worst = (0.0f64, String::new());
