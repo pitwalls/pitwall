@@ -197,15 +197,18 @@ built only when its trigger happens.
   payments or push.** These need a server, and Pitwall runs none. A
   tile that needs them talks to its own backend through `net`, or brings
   a service ([13](services.md#13-tile-apps-with-a-server)).
-- **Terminal contents, at any grant.** Agents' screens and scrollback
-  carry what passes through them: secrets printed by tools, prompts,
-  approval text, other people's code. A tile that could read them would
-  be a keylogger with a reason field. The same limit holds for adapters
-  [today] and agents' tools ([11.9](agent-tools.md#119-built-in-tiles-same-model)).
+- **A terminal-reading host API.** Agents' screens and scrollback can
+  contain credentials, prompts, approval text and code. No structured
+  host call exposes them to a component or agent tool.
 - **Other tiles' or extensions' data, settings or secrets.**
 - **Credentials**: account logins, tool logins, Pitwall's own settings.
-- **Background work while hidden** for a tile ([2.3](runtime.md#23-lifecycle)): that is a
-  service's job ([13](services.md#13-tile-apps-with-a-server)).
+- **Unconditional background lifetime.** Toolbar badge lifetimes and
+  granted Programs components are kept; Programs' hidden timers are
+  limited to 1 Hz. Other views follow [2.3](runtime.md#23-lifecycle).
+
+These restrictions apply to the sandbox and host APIs. Programs is a
+separate native-authority grant: approved helpers run as the OS user,
+whose file, network and process access the host API does not constrain.
 
 ### 14.5 Files in projects, as built
 Built in #136 (`files.wit`, the SDK's `files` module), for the C4 tile's

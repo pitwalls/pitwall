@@ -85,6 +85,11 @@ opens a visible app window or reads the real user’s server/keychain.
 
 ### Agent plugins
 
+These controls manage the default Claude Code and Codex profiles. Named Pitwall
+accounts have separate configuration folders and need their own plugin setup.
+The environment permission supplies connection and identity variables to new
+agents; it does not install plugins into every account.
+
 Setup checks Claude Code and Codex through their documented `plugin list --json`
 commands. Install pins Agention's marketplace to **v0.8.0**, then installs
 `agention@agention`. If the plugin is already detected, Install replaces that

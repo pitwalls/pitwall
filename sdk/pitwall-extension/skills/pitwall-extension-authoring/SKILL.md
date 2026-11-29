@@ -99,8 +99,9 @@ done.
   view of the component on the extension's page in the Extensions tile,
   above Pitwall's permissions and Log. Draw it in `render` when
   `view == SETUP_VIEW`; test it with `Harness::setup()`. Needs a tile.
-- Setting types: `text`, `url`, `number`, `bool`, `choice`, `secret` (kept
-  in the system's secure store, read with `settings::secret`).
+- Setting types: `text`, `url`, `number`, `bool`, `choice`, `secret` (entered
+  through `secret_field`, kept in the system secure store; query
+  `settings::secret_set` and use references in network/program requests).
 
 ## The tile
 
@@ -360,7 +361,9 @@ impl MyTile {
   lose goes here.
 - Clocks: `std::time::Instant` and `SystemTime` work. Don't
   `thread::sleep`; use a timer.
-- `settings`: `text(key)`, `number`, `flag`, `secret(key)`, `open()`.
+- `settings`: `text(key)`, `number`, `flag`, `secret_set(key)`, `open()`.
+  Use host-owned `setting_field` and `secret_field` editors in Setup;
+  secret values stay in the host.
   `Tile::on_event` gets `Event::SettingsChanged(Some(key))` (`None` for a bulk refresh; by default it renders
   again).
 - `ui`: `toast(text, Tone::Good)`, `open_view(tile)`, `scroll_to(view,
@@ -443,9 +446,11 @@ impl MyTile {
   `Event::ProjectChanged(view)`: the view moved; read again.
 
 Without the grant a call fails with `HostError::Denied` (`net::Error::
-Denied`); carry on and say what is missing. There is no file access
-outside `files` and no program access, and never agents' terminals;
-don't try (no `std::fs`, no raw sockets): they fail.
+Denied`); carry on and say what is missing. Access from the component
+goes through host services: raw `std::fs`, sockets and process creation
+are unavailable. There is no terminal-reading host API. Approved native
+Programs run outside the sandbox with the OS user's authority; host API
+restrictions do not confine a helper's own file/network/process access.
 
 ## Tests
 

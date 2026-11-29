@@ -63,8 +63,8 @@ Tailscale Serve for the loopback listener. Each native command needs approval.
 First sign-in opens its one-time link privately in the browser.
 
 Setup can also check, install or remove the pinned Agention plugins for Claude
-Code and Codex, and publish server/project/session environment variables to
+Code and Codex's default profiles, and publish server/project/session environment variables to
 new agents when allowed. Restart existing agents to load changed plugins or
-environment. See [Agention's README](../../../extensions/agention/README.md)
+environment. Named Pitwall accounts need their own plugin setup. See [Agention's README](../../../extensions/agention/README.md)
 for setup, permissions and upgrading from 2.0.0 while retaining data and the
 saved API key.
