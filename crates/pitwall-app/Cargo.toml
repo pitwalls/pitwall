@@ -50,6 +50,8 @@ pitwall-tile-host = { path = "../pitwall-tile-host" }
 # OR ISC OR MIT) on ring (already in the tree via pitwall-peer) and
 # Mozilla's roots (webpki-roots, CDLA-Permissive-2.0).
 ureq = "2.12"
+# Redirect resolution for programs downloads; already used by the host/core.
+url = "2.5"
 # Review and the read-only code/diff view (src/code_view, src/review); every
 # crate and grammar below is MIT or Apache-2.0 (docs/spec/gpui/licensing.md).
 similar = "2"

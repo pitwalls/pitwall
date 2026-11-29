@@ -4615,6 +4615,7 @@ dependencies = [
  "tree-sitter-zig",
  "unicode-segmentation",
  "ureq",
+ "url",
  "wayland-client",
  "webview2-com",
  "windows 0.61.3",

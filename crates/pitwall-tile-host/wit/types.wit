@@ -1210,6 +1210,8 @@ interface types {
     args: list<string>,
     env: list<program-env-var>,
     cwd: option<string>,
+    /// Return output once, without retaining it in Log or Debug.
+    private-output: bool,
   }
   enum program-state { asking, starting, running, exited, failed, stopped, denied }
   record program-status {
@@ -1219,7 +1221,7 @@ interface types {
     why: option<string>,
   }
   record program-changed { name: string, status: program-status }
-  record program-finished { task: u32, exit: option<s32>, stdout: string, stderr: string }
+  record program-finished { task: u32, exit: option<s32>, stdout: string, stderr: string, private-output: bool }
   record program-downloaded { task: u32, outcome: result<string, string> }
 
   variant event {

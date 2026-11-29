@@ -253,6 +253,8 @@ struct Worker<'a> {
     views: BTreeMap<String, View>,
     dirty: BTreeSet<String>,
     visible: bool,
+    background: bool,
+    last_background_tick: Instant,
     /// When the current batch of messages was taken (a frame's `took`).
     batch: Instant,
     /// Reserved keys a frame bound, told in the Log once each.
@@ -373,7 +375,7 @@ impl<'a> Worker<'a> {
             StopReason::Crashed(why) => StopReason::LoadFailed(why),
             other => other,
         })?;
-        let mut w = Worker { store, tile, sink, rx, data, views: BTreeMap::new(), dirty: BTreeSet::new(), visible: options.visible, batch: Instant::now(), told_keys: HashSet::new(), row_asks: Vec::new(), appended: BTreeMap::new(), held: BTreeMap::new(), setup: manifest.contributes.setup.as_ref().map(|s| s.view.clone()) };
+        let mut w = Worker { store, tile, sink, rx, data, views: BTreeMap::new(), dirty: BTreeSet::new(), visible: options.visible, background: manifest.programs.is_some() && options.grants.has(pitwall_core::extensions::permissions::PROGRAMS), last_background_tick: options.clock.now(), batch: Instant::now(), told_keys: HashSet::new(), row_asks: Vec::new(), appended: BTreeMap::new(), held: BTreeMap::new(), setup: manifest.contributes.setup.as_ref().map(|s| s.view.clone()) };
         let cx = InitContext {
             extension: ext.id().to_string(),
             version: manifest.version.clone().unwrap_or_default(),
@@ -428,7 +430,9 @@ impl<'a> Worker<'a> {
             }
             // A virtual clock's timers fire only when it is moved.
             let manual = self.store.data().clock.is_manual();
-            let timer = if self.visible && !manual { self.store.data().next_due() } else { None };
+            let timer = if (self.visible || self.background) && !manual {
+                self.store.data().next_due().map(|at| if self.visible { at } else { at.max(self.last_background_tick + Duration::from_secs(1)) })
+            } else { None };
             let held = if manual { None } else { self.held.values().min().copied() };
             let due = match (timer, held) {
                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -451,8 +455,9 @@ impl<'a> Worker<'a> {
             for msg in batch {
                 self.apply(msg)?;
             }
-            if self.visible {
-                let now = self.store.data().clock.now();
+            let now = self.store.data().clock.now();
+            if self.visible || (self.background && now >= self.last_background_tick + Duration::from_secs(1)) {
+                if !self.visible { self.last_background_tick = now; }
                 for id in self.store.data_mut().due_timers(now) {
                     self.handle(Event::Timer(id))?;
                 }
@@ -496,6 +501,7 @@ impl<'a> Worker<'a> {
                 Ok(())
             }
             Msg::Grants(g) => {
+                self.background = self.store.data().programs.permission.is_some() && g.has(pitwall_core::extensions::permissions::PROGRAMS);
                 let g = if g.has(pitwall_core::extensions::permissions::PROGRAMS) {
                     g.with_program_servers(self.store.data().grants.program_servers.clone())
                 } else {
@@ -625,8 +631,9 @@ impl<'a> Worker<'a> {
             return Ok(());
         };
         let end = self.store.data().clock.now() + time;
-        while self.visible {
-            let Some(next) = self.store.data().next_due().filter(|n| *n <= end) else { break };
+        while self.visible || self.background {
+            let Some(next) = self.store.data().next_due().map(|at| if self.visible { at } else { at.max(self.last_background_tick + Duration::from_secs(1)) }).filter(|n| *n <= end) else { break };
+            if !self.visible { self.last_background_tick = next; }
             m.advance_to(next);
             for id in self.store.data_mut().due_timers(next) {
                 self.handle(Event::Timer(id))?;

@@ -1,0 +1,366 @@
+//! The UI side of native programs: exact-command approvals, persistent
+//! Always lines, process groups and live lifecycle checks. The component
+//! only receives redacted events; it never receives PATH or secret text.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures::channel::mpsc::{unbounded, UnboundedSender};
+use futures::StreamExt;
+use gpui::{App, AppContext, Context, Entity, Global};
+use pitwall_core::extensions::programs::{supervisor, Prepared, Request};
+use pitwall_core::extensions::permissions::PROGRAMS;
+use pitwall_proto::{Requester, RequesterKind, Risk};
+use pitwall_tile_host::programs::Reply;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Always {
+    pub key: String,
+    pub line: String,
+    pub folder: String,
+    pub variables: Vec<String>,
+}
+
+struct Managed {
+    generation: u64,
+    previous: Vec<Arc<supervisor::Supervisor>>,
+    supervisor: Arc<supervisor::Supervisor>,
+    cancelled: Arc<AtomicBool>,
+    downloads: Arc<std::sync::Mutex<()>>,
+    requests: BTreeMap<String, Request>,
+    states: BTreeMap<String, supervisor::Status>,
+    logs: BTreeMap<String, VecDeque<String>>,
+    pending: BTreeSet<String>,
+}
+
+type Message = (String, u64, Reply);
+
+pub struct Programs {
+    managed: HashMap<String, Managed>,
+    held: BTreeSet<String>,
+    sender: UnboundedSender<Message>,
+}
+
+struct Handle(Entity<Programs>);
+impl Global for Handle {}
+
+/// Headless tests can install the same in-process approval table the
+/// production dialog uses, without opening a real window.
+pub struct ApprovalSource(pub Arc<pitwall_daemon::Approvals>);
+impl Global for ApprovalSource {}
+
+pub fn model(cx: &mut App) -> Entity<Programs> {
+    if let Some(h) = cx.try_global::<Handle>() { return h.0.clone(); }
+    let (tx, mut rx) = unbounded();
+    let e = cx.new(|_| Programs { managed: HashMap::new(), held: BTreeSet::new(), sender: tx });
+    e.update(cx, |_, cx| {
+        cx.spawn(async move |this, cx| {
+            while let Some((id, generation, reply)) = rx.next().await {
+                let _ = this.update(cx, |p, cx| p.reply(&id, generation, reply, cx));
+            }
+        }).detach();
+    });
+    cx.set_global(Handle(e.clone()));
+    // Unix process groups are not automatically killed by app exit.
+    // Keep the quit hook alive until the workers have stopped them.
+    cx.on_app_quit(|cx| {
+        let all = quit(cx);
+        let done = cx.background_executor().spawn(async move { wait(&all); });
+        async move { done.await }
+    }).detach();
+    e
+}
+
+pub fn try_model(cx: &App) -> Option<Entity<Programs>> { cx.try_global::<Handle>().map(|h| h.0.clone()) }
+
+pub fn granted(id: &str, cx: &App) -> bool {
+    super::manifest_of(id, cx).is_some_and(|m| m.programs.is_some() && crate::ui_state::get(cx).extension_on(id) && crate::tiles::grants_of(&m, cx).has(PROGRAMS))
+}
+
+fn generation(id: &str, cx: &App) -> Option<u64> {
+    crate::tiles::try_tiles(cx)?.read(cx).generation(id)
+}
+
+pub fn request(id: &str, generation: u64, request: Request, cx: &mut App) {
+    model(cx).update(cx, |p, cx| p.request(id, generation, request, cx));
+}
+
+pub fn reconcile(cx: &mut App) {
+    if let Some(p) = try_model(cx) { p.update(cx, |p, cx| p.reconcile(cx)); }
+    // Program-bearing components are kept even before their first view
+    // opens: their init can start or poll a local program.
+    let ids: Vec<String> = super::enabled(&super::found(cx), &crate::ui_state::get(cx)).into_iter().filter(|m| m.programs.is_some() && granted(&m.id, cx) && crate::tiles::has_tiles(m)).map(|m| m.id).collect();
+    crate::tiles::tiles(cx).update(cx, |t, cx| t.keep_programs(ids.into_iter().collect(), cx));
+}
+
+pub fn quit(cx: &mut App) -> Vec<Arc<supervisor::Supervisor>> {
+    try_model(cx).map(|p| p.update(cx, |p, cx| {
+        let ids: Vec<String> = p.managed.keys().cloned().collect();
+        for id in ids { p.stop_all(&id, cx); }
+        p.managed.values().map(|m| m.supervisor.clone()).collect()
+    })).unwrap_or_default()
+}
+
+fn wait(all: &[Arc<supervisor::Supervisor>]) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !all.iter().all(|s| s.settled()) && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
+}
+
+/// Called by the ordered update before copying data, and released after
+/// rollback or installation. The caller waits off the UI thread.
+pub fn hold(id: &str, held: bool, cx: &mut App) -> Vec<Arc<supervisor::Supervisor>> {
+    let p = model(cx);
+    let stopped = p.update(cx, |p, cx| {
+        if held {
+            p.held.insert(id.into());
+            p.stop_all(id, cx);
+            p.managed.get(id).map(|m| vec![m.supervisor.clone()]).unwrap_or_default()
+        } else {
+            p.held.remove(id);
+            p.managed.remove(id);
+            Vec::new()
+        }
+    });
+    if !held && granted(id, cx) { crate::tiles::tiles(cx).update(cx, |t, cx| t.restart(id, cx)); }
+    stopped
+}
+
+pub fn wait_stopped(all: &[Arc<supervisor::Supervisor>]) { wait(all); }
+
+pub fn remove_always(id: &str, key: &str, cx: &mut App) {
+    crate::ui_state::update(cx, |u| *u = std::mem::take(u).with_extension(id, |p| p.program_grants.retain(|g| g.key != key)));
+}
+
+fn name(request: &Request) -> String {
+    match request { Request::Run { task, .. } | Request::Download { task, .. } => format!("task/{task}"), Request::Start { name, .. } | Request::Stop { name } => name.clone() }
+}
+
+fn send(id: &str, expected: u64, reply: Reply, cx: &mut App) {
+    if let Some(t) = crate::tiles::try_tiles(cx) { t.update(cx, |t, _| { t.program_reply(id, expected, reply); }); }
+}
+
+fn activity(id: &str, method: &str, detail: String, error: Option<String>, cx: &mut App) {
+    use pitwall_core::extensions::activity::{Entry, Outcome, Via};
+    let outcome = error.map_or(Outcome::Ok, |message| Outcome::Failed { code: "programs".into(), message });
+    super::calls::activity(id, cx).lock().unwrap().push(Entry::now(Via::Pitwall, method, outcome).with_detail(Some(detail)));
+}
+
+impl Programs {
+    pub fn statuses(&self, id: &str) -> Vec<(String, supervisor::Status)> {
+        self.managed.get(id).map(|m| m.states.iter().map(|(n, s)| (n.clone(), s.clone())).collect()).unwrap_or_default()
+    }
+
+    pub fn log(&self, id: &str, name: &str) -> Vec<String> {
+        self.managed.get(id).and_then(|m| m.logs.get(name)).map(|l| l.iter().cloned().collect()).unwrap_or_default()
+    }
+
+    fn ensure(&mut self, id: &str, gen: u64, cx: &mut Context<Self>) {
+        let mut previous = Vec::new();
+        if self.managed.get(id).is_some_and(|m| m.generation != gen || m.cancelled.load(Ordering::Acquire)) {
+            self.stop_all(id, cx);
+            if let Some(mut old) = self.managed.remove(id) { previous.append(&mut old.previous); previous.push(old.supervisor); }
+        }
+        self.managed.entry(id.into()).or_insert_with(|| Managed { generation: gen, previous, supervisor: Arc::new(supervisor::Supervisor::new()), cancelled: Arc::new(AtomicBool::new(false)), downloads: Arc::new(std::sync::Mutex::new(())), requests: BTreeMap::new(), states: BTreeMap::new(), logs: BTreeMap::new(), pending: BTreeSet::new() });
+    }
+
+    fn stop_all(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(m) = self.managed.get_mut(id) {
+            m.cancelled.store(true, Ordering::Release);
+            m.supervisor.stop_all();
+            m.pending.clear();
+            for status in m.states.values_mut() { *status = supervisor::Status::default(); }
+            send(id, m.generation, Reply::Listening(vec![]), cx);
+        }
+        if let Some(a) = cx.try_global::<ApprovalSource>().map(|a| a.0.clone()).or_else(|| crate::approvals::approvals(cx)) {
+            for ask in a.pending().into_iter().filter(|a| a.action.starts_with(&format!("programs:{id}:"))) {
+                let _ = a.answer(&pitwall_proto::ApprovalAnswer { id: ask.id, allow: false, remember: false });
+            }
+        }
+        cx.notify();
+    }
+
+    fn reconcile(&mut self, cx: &mut Context<Self>) {
+        let off: Vec<String> = self.managed.iter().filter(|(id, m)| !granted(id, cx) || self.held.contains(*id) || generation(id, cx) != Some(m.generation)).map(|(id, _)| id.clone()).collect();
+        for id in off { self.stop_all(&id, cx); }
+    }
+
+    fn request(&mut self, id: &str, gen: u64, request: Request, cx: &mut Context<Self>) {
+        if !granted(id, cx) || self.held.contains(id) || generation(id, cx) != Some(gen) {
+            self.refuse(id, gen, &request, "The extension is off, updating, restarted, or its programs permission was revoked.".into(), cx); return;
+        }
+        self.ensure(id, gen, cx);
+        let n = name(&request);
+        if let Request::Stop { name } = &request {
+            let m = self.managed.get(id).unwrap();
+            m.supervisor.stop(name);
+            send(id, gen, Reply::Listening(m.supervisor.listening()), cx);
+            return;
+        }
+        if let Request::Download { .. } = &request { self.download(id, gen, request, cx); return; }
+        let command = match &request { Request::Run { command, .. } | Request::Start { command, .. } => command, _ => unreachable!() };
+        let m = super::manifest_of(id, cx).unwrap();
+        let Some(data) = super::service::data_dir(id, cx) else { self.refuse(id, gen, &request, "No data folder is available.".into(), cx); return; };
+        if let Err(e) = std::fs::create_dir_all(&data) { self.refuse(id, gen, &request, e.to_string(), cx); return; }
+        let values = super::connections::settings_values(id, cx);
+        let path = super::actions::steps_path(cx).unwrap_or_default();
+        let prepared = match m.programs.as_ref().unwrap().prepare(command, &data, &m.settings, &values, &path) {
+            Ok(p) => p,
+            Err(e) => { self.refuse(id, gen, &request, e, cx); return; }
+        };
+        let key = request.approval_key(&prepared);
+        let current = self.managed.get_mut(id).unwrap();
+        if matches!(&request, Request::Start { .. }) && current.requests.get(&n) == Some(&request) && current.supervisor.status(&n).state == supervisor::State::Running {
+            send(id, gen, Reply::Event(supervisor::Event::Changed { name: n, status: current.supervisor.status(&name(&request)) }), cx); return;
+        }
+        if !current.pending.insert(n.clone()) { self.refuse(id, gen, &request, "A request for this program is already waiting.".into(), cx); return; }
+        current.states.insert(n.clone(), supervisor::Status { state: supervisor::State::Asking, ..Default::default() });
+        if crate::ui_state::get(cx).extension(id).program_grants.iter().any(|g| g.key == key) {
+            self.approved(id, gen, request, prepared, false, cx); return;
+        }
+        let Some(approvals) = cx.try_global::<ApprovalSource>().map(|a| a.0.clone()).or_else(|| crate::approvals::approvals(cx)) else { self.refuse(id, gen, &request, "Pitwall's approval dialog is not available. Nothing was run.".into(), cx); return; };
+        let summary = if matches!(request, Request::Start { .. }) { "run this program and keep it running" } else { "run this program" };
+        let mut details = vec![prepared.line(), format!("Folder: {}", prepared.cwd.display())];
+        details.extend(prepared.variables());
+        if let Request::Start { listen: Some(address), .. } = &request { details.push(format!("HTTP access while running: http://{address}")); }
+        if prepared.private_output { details.push("Output is private: returned once to this extension, never kept in Log.".into()); }
+        let ask = pitwall_daemon::approvals::Ask { action: format!("programs:{id}:{key}"), summary: summary.into(), details, requester: Requester { kind: RequesterKind::Extension, agent_id: None, name: m.name, pid: None, process: None }, caller_key: format!("extension:{id}"), risk: Risk::High };
+        let background = cx.background_executor().spawn(async move { approvals.ask_always(ask, "Always".into()) });
+        let id = id.to_string();
+        cx.spawn(async move |this, cx| {
+            let (decision, always) = background.await;
+            let _ = this.update(cx, |p, cx| {
+                if decision.allowed() { p.approved(&id, gen, request, prepared, always, cx); }
+                else { p.refuse(&id, gen, &request, "You denied the program or its approval expired. Nothing was run.".into(), cx); }
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn refuse(&mut self, id: &str, gen: u64, request: &Request, why: String, cx: &mut Context<Self>) {
+        let n = name(request);
+        if let Some(m) = self.managed.get_mut(id) { m.pending.remove(&n); m.states.insert(n.clone(), supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() }); }
+        send(id, gen, Reply::Event(supervisor::Event::Changed { name: n, status: supervisor::Status { state: supervisor::State::Denied, why: Some(why.clone()), ..Default::default() } }), cx);
+        match request {
+            Request::Run { task, .. } => send(id, gen, Reply::Event(supervisor::Event::Finished { task: *task, exit: None, stdout: String::new(), stderr: why.clone(), private_output: false }), cx),
+            Request::Download { task, .. } => send(id, gen, Reply::Downloaded { task: *task, outcome: Err(why.clone()) }, cx),
+            _ => {}
+        }
+        activity(id, "programs: refused", why.clone(), Some(why), cx);
+        cx.notify();
+    }
+
+    fn approved(&mut self, id: &str, gen: u64, request: Request, approved: Prepared, always: bool, cx: &mut Context<Self>) {
+        if !granted(id, cx) || self.held.contains(id) || generation(id, cx) != Some(gen) || self.managed.get(id).is_none_or(|m| m.cancelled.load(Ordering::Acquire)) {
+            self.refuse(id, gen, &request, "Its programs permission or component changed while approval was pending.".into(), cx); return;
+        }
+        let previous = std::mem::take(&mut self.managed.get_mut(id).unwrap().previous);
+        if !previous.is_empty() {
+            let stopped = cx.background_executor().spawn(async move { wait(&previous); previous.iter().all(|s| s.settled()) });
+            let id = id.to_string();
+            cx.spawn(async move |this, cx| {
+                let done = stopped.await;
+                let _ = this.update(cx, |p, cx| {
+                    if done { p.approved(&id, gen, request, approved, always, cx); }
+                    else { p.refuse(&id, gen, &request, "The previous component's programs did not stop. Nothing new was run.".into(), cx); }
+                });
+            }).detach();
+            return;
+        }
+        // Settings/PATH may have changed while the sheet was open. A
+        // changed exact line must ask again; approval cannot widen it.
+        let m = super::manifest_of(id, cx).unwrap();
+        let command = match &request { Request::Run { command, .. } | Request::Start { command, .. } => command, _ => unreachable!() };
+        let data = super::service::data_dir(id, cx).unwrap();
+        let path = super::actions::steps_path(cx).unwrap_or_default();
+        let now = m.programs.as_ref().unwrap().prepare(command, &data, &m.settings, &super::connections::settings_values(id, cx), &path);
+        match now {
+            Ok(now) if now != approved => {
+                self.managed.get_mut(id).unwrap().pending.remove(&name(&request));
+                self.request(id, gen, request, cx);
+                return;
+            }
+            Err(why) => { self.refuse(id, gen, &request, format!("The command changed while approval was open: {why}"), cx); return; }
+            Ok(_) => {}
+        }
+        if always {
+            let grant = Always { key: request.approval_key(&approved), line: approved.line(), folder: approved.cwd.to_string_lossy().into_owned(), variables: approved.variables() };
+            crate::ui_state::update(cx, |u| *u = std::mem::take(u).with_extension(id, |p| { p.program_grants.retain(|g| g.key != grant.key); p.program_grants.push(grant); }));
+        }
+        let n = name(&request);
+        let (task, timeout, listen) = match &request {
+            Request::Run { task, timeout_ms, .. } => (Some(*task), Duration::from_millis(u64::from(*timeout_ms)), None),
+            Request::Start { listen, .. } => (None, Duration::from_secs(600), listen.as_deref().map(pitwall_core::extensions::service::loopback).transpose().unwrap()),
+            _ => unreachable!(),
+        };
+        let current = self.managed.get_mut(id).unwrap();
+        current.pending.remove(&n);
+        current.requests.insert(n.clone(), request.clone());
+        let sender = self.sender.clone();
+        let ext = id.to_string();
+        let supervisor = current.supervisor.clone();
+        let reach = Arc::downgrade(&supervisor);
+        let sink: supervisor::Sink = Arc::new(move |event| {
+            let _ = sender.unbounded_send((ext.clone(), gen, Reply::Event(event)));
+            if let Some(s) = reach.upgrade() { let _ = sender.unbounded_send((ext.clone(), gen, Reply::Listening(s.listening()))); }
+        });
+        let secrets = crate::tiles::tiles(cx).read(cx).program_secrets(id);
+        if let Err(why) = supervisor.launch(n, task, approved.clone(), listen, timeout, path, secrets, sink) { self.refuse(id, gen, &request, why, cx); return; }
+        activity(id, "programs: run", approved.line(), None, cx);
+        cx.notify();
+    }
+
+    fn reply(&mut self, id: &str, gen: u64, reply: Reply, cx: &mut Context<Self>) {
+        if self.managed.get(id).is_none_or(|m| m.generation != gen || m.cancelled.load(Ordering::Acquire)) || generation(id, cx) != Some(gen) { return; }
+        let m = self.managed.get_mut(id).unwrap();
+        match &reply {
+            Reply::Event(supervisor::Event::Changed { name, status }) => { m.states.insert(name.clone(), status.clone()); }
+            Reply::Event(supervisor::Event::Log { name, text, .. }) => {
+                let log = m.logs.entry(name.clone()).or_default();
+                log.push_back(text.chars().take(4096).collect());
+                while log.len() > 500 { log.pop_front(); }
+            }
+            Reply::Event(supervisor::Event::Finished { task, .. }) | Reply::Downloaded { task, .. } => {
+                let key = format!("task/{task}");
+                m.pending.remove(&key);
+                m.requests.remove(&key);
+            }
+            _ => {}
+        }
+        send(id, gen, reply, cx);
+        cx.notify();
+    }
+
+    pub fn stop(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
+        if let Some(m) = self.managed.get(id) { m.supervisor.stop(name); send(id, m.generation, Reply::Listening(m.supervisor.listening()), cx); }
+        cx.notify();
+    }
+
+    pub fn restart(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
+        let Some((gen, request)) = self.managed.get(id).and_then(|m| m.requests.get(name).cloned().map(|r| (m.generation, r))) else { return };
+        if self.managed.get(id).is_some_and(|m| m.supervisor.status(name).state == supervisor::State::Running) { self.stop(id, name, cx); return; }
+        self.request(id, gen, request, cx);
+    }
+
+    fn download(&mut self, id: &str, gen: u64, request: Request, cx: &mut Context<Self>) {
+        let Request::Download { task, url, sha256, to, unpack } = &request else { return };
+        let Some(m) = super::manifest_of(id, cx) else { return };
+        let Some(data) = super::service::data_dir(id, cx) else { self.refuse(id, gen, &request, "No data folder is available.".into(), cx); return; };
+        let allowed = m.programs.unwrap().downloads;
+        if !pitwall_core::extensions::downloads::permits(&allowed, url) { self.refuse(id, gen, &request, "The download address is outside its programs.downloads patterns.".into(), cx); return; }
+        let unpack = match unpack.as_str() { "zip" => pitwall_core::extensions::downloads::Unpack::Zip, "tar.gz" => pitwall_core::extensions::downloads::Unpack::TarGz, "gzip" => pitwall_core::extensions::downloads::Unpack::Gzip, _ => pitwall_core::extensions::downloads::Unpack::None };
+        let req = pitwall_core::extensions::downloads::Request { url: url.clone(), sha256: sha256.clone(), to: to.clone(), unpack };
+        let current = self.managed.get_mut(id).unwrap();
+        current.pending.insert(format!("task/{task}"));
+        let (cancelled, lock) = (current.cancelled.clone(), current.downloads.clone());
+        let (sender, ext, task) = (self.sender.clone(), id.to_string(), *task);
+        activity(id, "programs: download", format!("{} → {} (SHA-256 {})", req.url, req.to, req.sha256), None, cx);
+        cx.background_executor().spawn(async move {
+            let _serialize = lock.lock().unwrap();
+            let fetch = super::program_download::Https { cancelled };
+            let outcome = pitwall_core::extensions::downloads::download(&data, &allowed, &req, &fetch).map(|i| i.path);
+            let _ = sender.unbounded_send((ext, gen, Reply::Downloaded { task, outcome }));
+        }).detach();
+    }
+}

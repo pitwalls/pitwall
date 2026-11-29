@@ -1,0 +1,166 @@
+//! Fake program table: the real pattern, resolution and approval rules,
+//! redacted outputs and virtual restarts. No native program is spawned.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::Duration;
+
+use pitwall_core::extensions::programs::{Prepared, Request, supervisor::{Event, State, Status}};
+use pitwall_tile_host::programs::Reply;
+
+use crate::{Approval, Session};
+
+#[derive(Debug, Clone)]
+pub struct Output { pub exit: i32, pub stdout: String, pub stderr: String }
+
+impl Default for Output {
+    fn default() -> Self { Self { exit: 0, stdout: String::new(), stderr: String::new() } }
+}
+
+pub(crate) struct Running {
+    pub command: Prepared,
+    pub status: Status,
+    pub listen: Option<std::net::SocketAddr>,
+    crashes: usize,
+    restart_at: Option<Duration>,
+}
+
+pub(crate) struct Fake {
+    pub outputs: BTreeMap<String, Output>,
+    pub secrets: HashMap<String, String>,
+    pub approval: Approval,
+    pub always: BTreeSet<String>,
+    pub asked: Vec<Prepared>,
+    pub ran: Vec<Prepared>,
+    pub running: BTreeMap<String, Running>,
+    pub now: Duration,
+    pub downloads: BTreeMap<String, Vec<u8>>,
+    pub elsewhere: BTreeSet<std::net::SocketAddr>,
+}
+
+impl Default for Fake {
+    fn default() -> Self { Self { outputs: BTreeMap::new(), secrets: HashMap::new(), approval: Approval::Once, always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
+}
+
+impl Session {
+    /// Answer future exact-program approvals (separate from agent tools).
+    pub fn approve_programs(&mut self, answer: Approval) -> &mut Self { self.programs.approval = answer; self }
+    pub fn program_approvals(&self) -> &[Prepared] { &self.programs.asked }
+    pub fn programs_run(&self) -> &[Prepared] { &self.programs.ran }
+    pub fn revoke_program_always(&mut self) -> &mut Self { self.programs.always.clear(); self }
+
+    pub fn program_status(&self, name: &str) -> Status { self.programs.running.get(name).map(|r| r.status.clone()).unwrap_or_default() }
+
+    /// A supervised fake exited. The same 1/5/30-second sequence as the
+    /// real supervisor is advanced by `Session::advance`, never real time.
+    pub fn crash_program(&mut self, name: &str) -> &mut Self {
+        let r = self.programs.running.get_mut(name).expect("a running fake program");
+        if let Some(seconds) = [1, 5, 30].get(r.crashes) {
+            r.crashes += 1;
+            r.restart_at = Some(self.programs.now + Duration::from_secs(*seconds));
+            r.status = Status { state: State::Starting, why: Some(format!("Trying again in {seconds} s.")), ..Default::default() };
+        } else {
+            r.status = Status { state: State::Failed, why: Some("It stopped four times.".into()), ..Default::default() };
+            r.restart_at = None;
+        }
+        let status = r.status.clone();
+        self.program_reply(Reply::Event(Event::Changed { name: name.into(), status }));
+        self.program_reach();
+        self.settle()
+    }
+
+    pub(crate) fn advance_programs(&mut self, time: Duration) {
+        self.programs.now += time;
+        let due: Vec<String> = self.programs.running.iter().filter(|(_, r)| r.restart_at.is_some_and(|at| at <= self.programs.now)).map(|(n, _)| n.clone()).collect();
+        for name in due {
+            let r = self.programs.running.get_mut(&name).unwrap();
+            r.restart_at = None;
+            r.status = Status { state: State::Running, pid: Some(42), ..Default::default() };
+            self.programs.ran.push(r.command.clone());
+            let status = r.status.clone();
+            self.program_reply(Reply::Event(Event::Changed { name, status }));
+        }
+        self.program_reach();
+    }
+
+    fn program_reply(&mut self, reply: Reply) {
+        assert!(self.handle.program_reply(reply));
+        self.sent = true;
+    }
+
+    fn program_reach(&mut self) {
+        let addresses = self.programs.running.values().filter(|r| r.status.state == State::Running).filter_map(|r| r.listen).collect();
+        self.program_reply(Reply::Listening(addresses));
+    }
+
+    pub(crate) fn stop_programs(&mut self) {
+        let names: Vec<String> = self.programs.running.keys().cloned().collect();
+        for name in names {
+            let r = self.programs.running.get_mut(&name).unwrap();
+            r.status = Status::default(); r.restart_at = None;
+        }
+        self.program_reach();
+    }
+
+    pub(crate) fn program_request(&mut self, request: Request) {
+        if !self.grants.iter().any(|g| g == "programs") { return; }
+        if let Request::Stop { name } = request {
+            if let Some(r) = self.programs.running.get_mut(&name) { r.status = Status::default(); r.restart_at = None; }
+            self.program_reply(Reply::Event(Event::Changed { name, status: Status::default() }));
+            self.program_reach(); return;
+        }
+        let data = self._data.path().join("extension-data").join(self.ext.id());
+        std::fs::create_dir_all(&data).unwrap();
+        if let Request::Download { task, url, sha256, to, unpack } = request {
+            let unpack = match unpack.as_str() { "zip" => pitwall_core::extensions::downloads::Unpack::Zip, "tar.gz" => pitwall_core::extensions::downloads::Unpack::TarGz, "gzip" => pitwall_core::extensions::downloads::Unpack::Gzip, _ => pitwall_core::extensions::downloads::Unpack::None };
+            struct Table<'a>(&'a BTreeMap<String, Vec<u8>>);
+            impl pitwall_core::extensions::downloads::Fetcher for Table<'_> {
+                fn get(&self, url: &str, _: &[String], _: u64) -> Result<Vec<u8>, String> { self.0.get(url).cloned().ok_or("No fake download at this address.".into()) }
+                fn still_allowed(&self) -> bool { true }
+            }
+            let allowed = self.ext.manifest().programs.as_ref().unwrap().downloads.clone();
+            let outcome = pitwall_core::extensions::downloads::download(&data, &allowed, &pitwall_core::extensions::downloads::Request { url, sha256, to, unpack }, &Table(&self.programs.downloads)).map(|i| i.path);
+            self.program_reply(Reply::Downloaded { task, outcome }); return;
+        }
+        let (name, command) = match &request { Request::Run { task, command, .. } => (format!("task/{task}"), command), Request::Start { name, command, .. } => (name.clone(), command), _ => unreachable!() };
+        let bin = data.join("fake-bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in self.programs.outputs.keys().filter(|n| !n.contains(['/', '\\', '{'])) {
+            for file in [name.clone(), format!("{name}.exe")] { std::fs::write(bin.join(file), b"fake program; never executed").unwrap(); }
+        }
+        let prepared = self.ext.manifest().programs.as_ref().unwrap().prepare(command, &data, &self.ext.manifest().settings, &self.store.settings(), &bin.to_string_lossy());
+        let prepared = match prepared {
+            Ok(p) => p,
+            Err(why) => { self.program_denied(&request, name, why); return; }
+        };
+        if !self.programs.always.contains(&request.approval_key(&prepared)) {
+            self.programs.asked.push(prepared.clone());
+            if self.programs.approval == Approval::Deny { self.program_denied(&request, name, "You denied the program.".into()); return; }
+            if self.programs.approval == Approval::Always { self.programs.always.insert(request.approval_key(&prepared)); }
+        }
+        let raw = command.program.clone();
+        let mut output = self.programs.outputs.get(&raw).cloned().unwrap_or_default();
+        for (_, v) in &prepared.env {
+            if let pitwall_core::extensions::programs::EnvValue::Secret(key) = v {
+                let Some(secret) = self.programs.secrets.get(key) else { self.program_denied(&request, name, format!("Secret {key} is not saved.")); return; };
+                output.stdout = output.stdout.replace(secret, "[secret]"); output.stderr = output.stderr.replace(secret, "[secret]");
+            }
+        }
+        self.programs.ran.push(prepared.clone());
+        match request {
+            Request::Run { task, .. } => self.program_reply(Reply::Event(Event::Finished { task, exit: Some(output.exit), stdout: output.stdout.chars().take(1024 * 1024).collect(), stderr: output.stderr.chars().take(1024 * 1024).collect(), private_output: prepared.private_output })),
+            Request::Start { listen, .. } => {
+                let listen = listen.map(|s| pitwall_core::extensions::service::loopback(&s).unwrap());
+                let elsewhere = listen.is_some_and(|a| self.programs.elsewhere.contains(&a));
+                let status = Status { state: State::Running, pid: (!elsewhere).then_some(42), why: elsewhere.then(|| "Running elsewhere".into()), ..Default::default() };
+                self.programs.running.insert(name.clone(), Running { command: prepared, status: status.clone(), listen, crashes: 0, restart_at: None });
+                self.program_reply(Reply::Event(Event::Changed { name, status })); self.program_reach();
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn program_denied(&mut self, request: &Request, name: String, why: String) {
+        self.program_reply(Reply::Event(Event::Changed { name, status: Status { state: State::Denied, why: Some(why.clone()), ..Default::default() } }));
+        if let Request::Run { task, .. } = request { self.program_reply(Reply::Event(Event::Finished { task: *task, exit: None, stdout: String::new(), stderr: why, private_output: false })); }
+    }
+}

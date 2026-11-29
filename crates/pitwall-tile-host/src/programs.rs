@@ -32,7 +32,7 @@ pub(crate) struct Programs {
 }
 
 fn command(cmd: wit::Command) -> core::Command {
-    core::Command { program: cmd.program, args: cmd.args, env: cmd.env.into_iter().map(|e| (e.name, match e.value { wit::EnvValue::Text(t) => core::EnvValue::Text(t), wit::EnvValue::Secret(k) => core::EnvValue::Secret(k) })).collect(), cwd: cmd.cwd }
+    core::Command { program: cmd.program, args: cmd.args, env: cmd.env.into_iter().map(|e| (e.name, match e.value { wit::EnvValue::Text(t) => core::EnvValue::Text(t), wit::EnvValue::Secret(k) => core::EnvValue::Secret(k) })).collect(), cwd: cmd.cwd, private_output: cmd.private_output }
 }
 
 pub fn status(s: supervisor::Status) -> wit::Info {
@@ -84,9 +84,9 @@ impl HostState {
                 self.programs.statuses.insert(name.clone(), s.clone());
                 Some(Event::ProgramChanged(wit::Changed { name, status: status(s) }))
             }
-            Reply::Event(supervisor::Event::Finished { task, exit, stdout, stderr }) => {
+            Reply::Event(supervisor::Event::Finished { task, exit, stdout, stderr, private_output }) => {
                 if !self.programs.tasks.remove(&task) { return None; }
-                Some(Event::ProgramFinished(wit::Finished { task, exit, stdout, stderr }))
+                Some(Event::ProgramFinished(wit::Finished { task, exit, stdout, stderr, private_output }))
             }
             Reply::Event(supervisor::Event::Log { name, text, stderr }) => {
                 self.host_log(if stderr { LogLevel::Warn } else { LogLevel::Info }, format!("{name}: {text}")); None
@@ -131,6 +131,7 @@ impl wit::Host for HostState {
     fn download(&mut self, url: String, sha256: String, to: String, unpack: wit::Unpack) -> Result<u32, HostError> {
         self.program_grant()?;
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(HostError::Invalid("A download needs a 64-digit SHA-256 hash.".into())); }
+        if !pitwall_core::extensions::downloads::permits(&self.programs.permission.as_ref().unwrap().downloads, &url) { return Err(HostError::Denied); }
         let task = self.program_task()?;
         let unpack = match unpack { wit::Unpack::None => "none", wit::Unpack::Zip => "zip", wit::Unpack::TarGz => "tar.gz", wit::Unpack::Gzip => "gzip" }.to_string();
         self.pending.push(Pending::Ui(UiRequest::Program(Request::Download { task, url, sha256, to, unpack })));

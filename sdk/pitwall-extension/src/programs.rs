@@ -16,6 +16,7 @@ pub struct Command {
     args: Vec<String>,
     env: Vec<(String, Value)>,
     cwd: Option<String>,
+    private_output: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -23,7 +24,7 @@ enum Value { Text(String), Secret(String) }
 
 impl Command {
     pub fn new(program: impl Into<String>) -> Self {
-        Self { program: program.into(), args: vec![], env: vec![], cwd: None }
+        Self { program: program.into(), args: vec![], env: vec![], cwd: None, private_output: false }
     }
     pub fn arg(mut self, value: impl Into<String>) -> Self { self.args.push(value.into()); self }
     pub fn args<I, S>(mut self, values: I) -> Self where I: IntoIterator<Item = S>, S: Into<String> { self.args.extend(values.into_iter().map(Into::into)); self }
@@ -33,8 +34,12 @@ impl Command {
     /// A folder relative to `{data}`; it must already exist and stay in it.
     pub fn cwd(mut self, path: impl Into<String>) -> Self { self.cwd = Some(path.into()); self }
 
+    /// Keep native output transient: returned once to the component, never
+    /// logged or included in Debug. Use for one-time links or credentials.
+    pub fn private_output(mut self) -> Self { self.private_output = true; self }
+
     fn wit(&self) -> wit::Command {
-        wit::Command { program: self.program.clone(), args: self.args.clone(), cwd: self.cwd.clone(), env: self.env.iter().map(|(name, value)| wit::EnvVar { name: name.clone(), value: match value { Value::Text(t) => wit::EnvValue::Text(t.clone()), Value::Secret(k) => wit::EnvValue::Secret(k.clone()) } }).collect() }
+        wit::Command { program: self.program.clone(), args: self.args.clone(), cwd: self.cwd.clone(), private_output: self.private_output, env: self.env.iter().map(|(name, value)| wit::EnvVar { name: name.clone(), value: match value { Value::Text(t) => wit::EnvValue::Text(t.clone()), Value::Secret(k) => wit::EnvValue::Secret(k.clone()) } }).collect() }
     }
 }
 
@@ -61,10 +66,15 @@ impl From<wit::Changed> for Changed {
     fn from(c: wit::Changed) -> Self { Self { name: c.name, status: c.status.into() } }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Finished { pub task: u32, pub exit: Option<i32>, pub stdout: String, pub stderr: String }
+#[derive(Clone, PartialEq, Eq)]
+pub struct Finished { pub task: u32, pub exit: Option<i32>, pub stdout: String, pub stderr: String, pub private_output: bool }
+impl std::fmt::Debug for Finished {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Finished").field("task", &self.task).field("exit", &self.exit).field("stdout", if self.private_output { &"[private]" } else { &self.stdout }).field("stderr", if self.private_output { &"[private]" } else { &self.stderr }).finish()
+    }
+}
 impl From<wit::Finished> for Finished {
-    fn from(f: wit::Finished) -> Self { Self { task: f.task, exit: f.exit, stdout: f.stdout, stderr: f.stderr } }
+    fn from(f: wit::Finished) -> Self { Self { task: f.task, exit: f.exit, stdout: f.stdout, stderr: f.stderr, private_output: f.private_output } }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

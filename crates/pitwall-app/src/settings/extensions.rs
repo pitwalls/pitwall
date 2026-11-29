@@ -47,6 +47,7 @@ mod package_ui;
 pub(crate) mod page;
 use page::Tab;
 mod service_ui;
+mod programs_ui;
 mod setup_ui;
 #[cfg(test)]
 mod setup_tests;
@@ -71,6 +72,7 @@ pub struct Section {
     /// Secrets being saved or removed.
     busy: HashSet<(String, String)>,
     watching: bool,
+    program_logs: std::collections::BTreeSet<(String, String)>,
     /// The action waiting for the user to confirm its commands.
     pub(super) confirm: Option<(String, String, Vec<Planned>)>,
     /// The extensions Pitwall ships, with whether each installed one is
@@ -524,6 +526,8 @@ impl SettingsView {
     fn ext_intro(&mut self, ui: &Ui, cx: &mut Context<Self>) -> Div {
         if !self.exts.watching {
             self.exts.watching = true;
+            let programs = crate::extensions::programs::model(cx);
+            self.exts._subs.push(cx.observe(&programs, |_, _, cx| cx.notify()));
             let h = hub::hub(cx);
             self.exts._subs.push(cx.observe(&h, |_, _, cx| cx.notify()));
             let runs = actions::runs(cx);
@@ -731,6 +735,7 @@ impl SettingsView {
             }
             if on {
                 card = card.children(self.permissions_view(ui, &m, cx));
+                card = card.children(self.programs_view(ui, &m, cx));
                 card = card.children(self.agent_tiles_view(ui, &m, cx));
                 card = card.children(Self::projects_view(ui, &m, cx));
                 card = card.children(Self::contributions(ui, &m).map(|d| d.pt(px(10.)).border_t_1().border_color(ui.t.line)));

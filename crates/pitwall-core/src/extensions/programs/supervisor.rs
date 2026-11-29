@@ -31,11 +31,21 @@ pub struct Status {
     pub why: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Event {
     Changed { name: String, status: Status },
-    Finished { task: u32, exit: Option<i32>, stdout: String, stderr: String },
+    Finished { task: u32, exit: Option<i32>, stdout: String, stderr: String, private_output: bool },
     Log { name: String, text: String, stderr: bool },
+}
+
+impl std::fmt::Debug for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Changed { name, status } => f.debug_struct("Changed").field("name", name).field("status", status).finish(),
+            Self::Log { name, text, stderr } => f.debug_struct("Log").field("name", name).field("text", text).field("stderr", stderr).finish(),
+            Self::Finished { task, exit, stdout, stderr, private_output } => f.debug_struct("Finished").field("task", task).field("exit", exit).field("stdout", if *private_output { &"[private]" } else { stdout }).field("stderr", if *private_output { &"[private]" } else { stderr }).finish(),
+        }
+    }
 }
 
 pub type Sink = Arc<dyn Fn(Event) + Send + Sync>;
@@ -115,6 +125,7 @@ impl Supervisor {
             if old.supervised && old.command == command && old.listen == listen && !old.stop.load(Ordering::Acquire) { return Ok(false); }
             return Err("A program with that name is still running or stopping. Stop it first.".into());
         }
+        jobs.retain(|n, j| n == &name || !j.done.load(Ordering::Acquire));
         if jobs.values().filter(|j| j.supervised == supervised && !j.done.load(Ordering::Acquire)).count() >= MAX_PROGRAMS { return Err("At most four programs of this kind may run at once.".into()); }
         let job = Arc::new(Job { stop: AtomicBool::new(false), done: AtomicBool::new(false), status: Mutex::new(Status { state: State::Starting, ..Default::default() }), command, listen, supervised, schedule: self.schedule });
         jobs.insert(name.clone(), job.clone());
@@ -149,7 +160,8 @@ fn redact(text: &str, secrets: &[String]) -> String {
 /// Drain continuously, including past the returned-output cap, so a noisy
 /// child cannot block waiting for its pipe. A huge line is omitted from
 /// Log rather than leaking part of a secret across a truncation boundary.
-fn output(mut source: super::super::process::Output, name: String, stderr: bool, secrets: Vec<String>, sink: Sink) -> std::thread::JoinHandle<String> {
+fn output(mut source: super::super::process::Output, name: String, stderr: bool, secrets: Vec<String>, private_output: bool, sink: Sink) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut kept = Vec::new();
         let mut line = Vec::new();
@@ -162,21 +174,22 @@ fn output(mut source: super::super::process::Output, name: String, stderr: bool,
             for b in &buf[..n] {
                 if *b == b'\n' {
                     let text = if long { "[output line too long]".into() } else { redact(&String::from_utf8_lossy(&line), &secrets) };
-                    sink(Event::Log { name: name.clone(), text, stderr });
+                    if !private_output { sink(Event::Log { name: name.clone(), text, stderr }); }
                     line.clear(); long = false;
                 } else if line.len() < OUTPUT_BYTES { line.push(*b); } else { long = true; }
             }
         }
         if !line.is_empty() || long {
             let text = if long { "[output line too long]".into() } else { redact(&String::from_utf8_lossy(&line), &secrets) };
-            sink(Event::Log { name, text, stderr });
+            if !private_output { sink(Event::Log { name, text, stderr }); }
         }
         // If the cap split a secret, omit the partial last line.
         if kept.len() == OUTPUT_BYTES {
             kept.truncate(kept.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1));
         }
-        redact(&String::from_utf8_lossy(&kept), &secrets)
-    })
+        let _ = tx.send(redact(&String::from_utf8_lossy(&kept), &secrets));
+    });
+    rx
 }
 
 fn pause(stop: &AtomicBool, duration: Duration) -> bool {
@@ -215,8 +228,8 @@ fn run(name: &str, task: Option<u32>, job: &Job, timeout: Duration, login_path: 
             Ok(p) => p,
             Err(e) => { fail(format!("Couldn't start its program: {e}")); return; }
         };
-        let out = output(stdout, name.into(), false, hidden.clone(), sink.clone());
-        let err = output(stderr, name.into(), true, hidden, sink.clone());
+        let out = output(stdout, name.into(), false, hidden.clone(), job.command.private_output, sink.clone());
+        let err = output(stderr, name.into(), true, hidden, job.command.private_output, sink.clone());
         changed(name, job, Status { state: State::Running, pid: Some(process.id()), ..Default::default() }, sink);
         let started = Instant::now();
         let mut timed_out = false;
@@ -234,12 +247,12 @@ fn run(name: &str, task: Option<u32>, job: &Job, timeout: Duration, login_path: 
         };
         // Reap or stop descendants retaining a pipe after the leader exits.
         process.stop();
-        let stdout = out.join().unwrap_or_default();
-        let stderr = err.join().unwrap_or_default();
+        let stdout = out.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+        let stderr = err.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
         if let Some(task) = task {
             let stopped = job.stop.load(Ordering::Acquire);
             changed(name, job, Status { state: if stopped { State::Stopped } else if timed_out { State::Failed } else { State::Exited }, pid: None, exit, why: timed_out.then(|| "It took longer than its time limit and was stopped.".into()) }, sink);
-            sink(Event::Finished { task, exit, stdout, stderr }); return;
+            sink(Event::Finished { task, exit, stdout, stderr, private_output: job.command.private_output }); return;
         }
         if job.stop.load(Ordering::Acquire) { changed(name, job, Status::default(), sink); return; }
         if started.elapsed() >= Duration::from_secs(600) { attempts = 0; }
@@ -269,11 +282,12 @@ mod tests {
         println!("Inherited cargo: {}", std::env::var("CARGO_PKG_NAME").unwrap_or("none".into()));
         println!("Token: {}", std::env::var("PROGRAM_TOKEN").unwrap_or_default());
         eprintln!("Error token: {}", std::env::var("PROGRAM_TOKEN").unwrap_or_default());
+        if mode == "private" { println!("https://login.example.com/once?code=fixture-link-credential"); }
         if mode == "wait" { std::thread::sleep(Duration::from_secs(10)); }
     }
 
     fn command(mode: &str, root: &std::path::Path) -> Prepared {
-        Prepared { program: std::env::current_exe().unwrap(), args: vec!["--exact".into(), "extensions::programs::supervisor::tests::program_fixture".into(), "--nocapture".into()], env: vec![("PROGRAM_TEST_MODE".into(), EnvValue::Text(mode.into())), ("PROGRAM_TOKEN".into(), EnvValue::Secret("token".into()))], cwd: root.into() }
+        Prepared { program: std::env::current_exe().unwrap(), args: vec!["--exact".into(), "extensions::programs::supervisor::tests::program_fixture".into(), "--nocapture".into()], env: vec![("PROGRAM_TEST_MODE".into(), EnvValue::Text(mode.into())), ("PROGRAM_TOKEN".into(), EnvValue::Secret("token".into()))], cwd: root.into(), private_output: false }
     }
 
     fn sink() -> (Sink, std::sync::mpsc::Receiver<Event>) {
@@ -341,5 +355,28 @@ mod tests {
         assert!(supervisor.listening().is_empty(), "reach ends immediately");
         while !matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Changed { status: Status { state: State::Stopped, .. }, .. }) {}
         assert!(std::net::TcpStream::connect(addr).is_ok(), "an external server is left alone");
+    }
+
+    #[test]
+    fn private_output_is_delivered_once_without_logs_or_debug_disclosure() {
+        let t = crate::testing::TempDir::new("program-private");
+        let supervisor = Supervisor::new();
+        let (sink, rx) = sink();
+        let mut cmd = command("private", t.path());
+        cmd.private_output = true;
+        supervisor.launch("task/1".into(), Some(1), cmd, None, Duration::from_secs(5), String::new(), Arc::new(Saved), sink).unwrap();
+        let mut count = 0;
+        loop {
+            let event = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(!format!("{event:?}").contains("fixture-link-credential"));
+            assert!(!matches!(event, Event::Log { .. }), "private output has no Log events");
+            if let Event::Finished { stdout, private_output, .. } = event {
+                assert!(private_output);
+                assert!(stdout.contains("fixture-link-credential"), "the component receives it transiently");
+                count += 1; break;
+            }
+        }
+        assert_eq!(count, 1);
+        assert!(!format!("{:?}", supervisor.status("task/1")).contains("fixture-link-credential"));
     }
 }

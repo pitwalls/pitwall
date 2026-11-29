@@ -331,7 +331,7 @@ impl Render for ApprovalDialog {
                         )
                     })
                     .child(
-                        button("approval-allow", if a.always.is_some() { "Allow once" } else { "Allow" }, &t, true)
+                        button("approval-allow", if a.action.starts_with("programs:") { "Run" } else if a.always.is_some() { "Allow once" } else { "Allow" }, &t, true)
                             .on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))),
                     ),
             );

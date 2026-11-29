@@ -46,6 +46,7 @@ pub struct Command {
     pub args: Vec<String>,
     pub env: Vec<(String, EnvValue)>,
     pub cwd: Option<String>,
+    pub private_output: bool,
 }
 
 /// A checked request handed from the tile worker to its host. The host
@@ -58,6 +59,20 @@ pub enum Request {
     Download { task: u32, url: String, sha256: String, to: String, unpack: String },
 }
 
+impl Request {
+    /// Always also binds the execution mode and temporary HTTP scope;
+    /// changing only listen must not grant access to another local server.
+    pub fn approval_key(&self, command: &Prepared) -> String {
+        use sha2::{Digest, Sha256};
+        let scope = match self {
+            Self::Run { timeout_ms, .. } => format!("run:{timeout_ms}"),
+            Self::Start { listen, .. } => format!("start:{}", listen.as_deref().unwrap_or("")),
+            _ => "not-a-command".into(),
+        };
+        format!("{:x}", Sha256::digest(format!("{}:{scope}", command.key()).as_bytes()))
+    }
+}
+
 /// The command named on the approval sheet. Paths are canonical, secrets
 /// are references, and `key` includes every fact that could change what
 /// runs. Never include the secret's value in this structure or its key.
@@ -67,6 +82,7 @@ pub struct Prepared {
     pub args: Vec<String>,
     pub env: Vec<(String, EnvValue)>,
     pub cwd: PathBuf,
+    pub private_output: bool,
 }
 
 impl Prepared {
@@ -172,9 +188,8 @@ pub fn parse(permissions: Option<&Value>, defs: &[SettingDef]) -> Result<Option<
         }
     }
     let downloads: Vec<String> = serde_json::from_value(obj.get("downloads").cloned().unwrap_or_else(|| serde_json::json!([]))).map_err(|_| "programs.downloads must be a list of URL patterns.")?;
-    if downloads.len() > MAX_PATTERNS || downloads.iter().any(|p| !p.starts_with("https://") || !text_ok(p) || p.contains(['{', '}', '#']) || p[8..].split('/').next().is_none_or(|h| h.is_empty() || h.contains(['*', '@']))) {
-        return Err("programs.downloads needs at most 16 https URL patterns with a fixed host and no credentials.".into());
-    }
+    if downloads.len() > MAX_PATTERNS { return Err("programs.downloads accepts at most 16 URL patterns.".into()); }
+    for pattern in &downloads { super::downloads::check_pattern(pattern)?; }
     Ok(Some(Permission { commands, downloads }))
 }
 
@@ -241,7 +256,7 @@ impl Permission {
             env.push((name.clone(), value));
         }
         env.sort_by(|a, b| a.0.cmp(&b.0));
-        Ok(Prepared { program, args, env, cwd })
+        Ok(Prepared { program, args, env, cwd, private_output: command.private_output })
     }
 }
 
@@ -258,7 +273,7 @@ mod tests {
     }
 
     fn cmd(program: &str, args: &[&str]) -> Command {
-        Command { program: program.into(), args: args.iter().map(|s| (*s).into()).collect(), env: vec![], cwd: None }
+        Command { program: program.into(), args: args.iter().map(|s| (*s).into()).collect(), env: vec![], cwd: None, private_output: false }
     }
 
     #[test]
@@ -296,6 +311,9 @@ mod tests {
         let a = prepared(cmd("{data}/bin/helper", &["first"])).unwrap();
         let b = prepared(cmd("{data}/bin/helper", &["second"])).unwrap();
         assert_ne!(a.key(), b.key(), "Always applies to the exact arguments");
+        let start = |listen: &str| Request::Start { name: "server".into(), command: cmd("{data}/bin/helper", &["first"]), listen: Some(listen.into()) };
+        assert_ne!(start("127.0.0.1:7001").approval_key(&a), start("127.0.0.1:7002").approval_key(&a), "Always cannot silently grant another local service");
+        assert_ne!(start("127.0.0.1:7001").approval_key(&a), Request::Run { task: 1, command: cmd("{data}/bin/helper", &["first"]), timeout_ms: 1000 }.approval_key(&a), "supervision is an approved effect too");
         let mut outside = cmd("{data}/bin/helper", &["first"]);
         outside.cwd = Some("../".into());
         assert!(prepared(outside).unwrap_err().contains("relative"));

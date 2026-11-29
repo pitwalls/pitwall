@@ -850,11 +850,13 @@ pub fn remove_one(m: &Manifest, delete_data: bool, cx: &mut App, done: impl FnOn
     let svc = super::service::services(cx);
     svc.update(cx, |s, cx| s.reconcile(cx));
     let stopping = svc.read(cx).stopping(&id);
+    let programs_stopping = super::programs::hold(&id, true, cx);
     // Its service's, and its tiles' storage, settings and database: the
     // same folder (packaging.md §6.5); its tiles stopped with it off.
     let service_data = if delete_data && (m.service.is_some() || !m.contributes.tiles.is_empty()) { super::service::data_dir(&id, cx) } else { None };
     let store = super::secret_store(cx);
     let job = cx.background_executor().spawn(async move {
+        super::programs::wait_stopped(&programs_stopping);
         let secrets: Vec<String> = accounts.iter().filter_map(|a| store.delete(a).err()).collect();
         let folder = install::remove(&data, &id);
         if let Some(dir) = service_data {

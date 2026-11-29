@@ -1,0 +1,63 @@
+{
+  "v": 2,
+  "id": "programs",
+  "name": "Local helper",
+  "version": "0.1.0",
+  "icon": "server",
+  "settings": [
+    {
+      "key": "token",
+      "type": "secret",
+      "label": "API key"
+    },
+    {
+      "key": "version",
+      "type": "text",
+      "label": "Version",
+      "default": "one"
+    }
+  ],
+  "permissions": {
+    "programs": {
+      "reason": "Run its local helper and install a pinned executable",
+      "commands": [
+        {
+          "command": "helper",
+          "args": [
+            "say",
+            "*"
+          ]
+        },
+        {
+          "command": "helper",
+          "args": [
+            "serve"
+          ]
+        }
+      ],
+      "downloads": [
+        "https://files.example.com/helper/*"
+      ]
+    }
+  },
+  "contributes": {
+    "tiles": [
+      {
+        "id": "main",
+        "title": "Local helper",
+        "wasm": "tile.wasm",
+        "tools": [
+          {
+            "name": "try_read_run",
+            "kind": "read",
+            "description": "Prove a read cannot start a native process",
+            "input": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

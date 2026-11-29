@@ -309,7 +309,7 @@ pub fn review(id: &str, new: &Manifest, cx: &mut App) -> Option<Review> {
     if f.has_data && core::backs_up(&f.old, &plan_input_stub(&f)) && core::backup_of(&f.old, &f.new).is_none() {
         measure(id, f.data.clone(), cx);
     }
-    let too_big = size.filter(|n| *n > core::COPY_CAP && f.has_data && f.service_here && core::backup_of(&f.old, &f.new).is_none());
+    let too_big = size.filter(|n| *n > core::COPY_CAP && f.has_data && (f.service_here || f.old.programs.is_some()) && core::backup_of(&f.old, &f.new).is_none());
     Some(Review { steps: f.plan(size), agents: core::agents_lines(&f.new, f.agents, f.restart), too_big })
 }
 
@@ -688,6 +688,10 @@ fn run_backup(cmd: &[String], data: &Path, path: Option<&str>) -> Result<(), Str
 /// Keep extension `id`'s service stopped (`true`, waiting until its
 /// process is gone) or let it start again.
 async fn hold(cx: &mut AsyncApp, id: &str, held: bool) {
+    let program_id = id.to_string();
+    let programs = cx.update(|cx| super::programs::hold(&program_id, held, cx));
+    if held { off(cx, move || super::programs::wait_stopped(&programs)).await; }
+
     let id2 = id.to_string();
     let stopping = cx.update(|cx| {
         let s = service::services(cx);
