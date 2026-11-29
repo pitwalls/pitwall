@@ -70,9 +70,10 @@ impl net::Host for HostState {
         }
         if references {
             out.secret_headers = Some(crate::net::SecretHeaders { extension: self.extension.clone(), store: self.secrets.clone(), reach: self.secret_reach.clone(), used: Default::default() });
-            // Refuse immediately too, so the component gets the refusal
-            // without any request handed to a fetcher.
-            out.headers_for_send()?;
+            // Check the explicit grant now, without a potentially slow
+            // keychain read on the component's worker. Resolution occurs
+            // on the fetcher's thread immediately before sending.
+            out.secret_headers.as_ref().unwrap().check_reach(&out.url)?;
         }
         let id = self.next_fetch;
         self.next_fetch = self.next_fetch.wrapping_add(1).max(1);

@@ -107,16 +107,23 @@ pub fn secret_reference(value: &str) -> Option<(&str, bool)> {
         .or_else(|| value.strip_prefix("bearer(").and_then(|s| s.strip_suffix(')')).map(|k| (k, true)))
 }
 
+impl SecretHeaders {
+    pub(crate) fn check_reach(&self, url: &url::Url) -> Result<(), FetchError> {
+        let hosts = self.reach.read().unwrap_or_else(|e| e.into_inner()).hosts.clone();
+        Reach { hosts, own_server: None }.check(url).map_err(FetchError::Denied)
+    }
+}
+
 impl Outgoing {
     /// Headers ready for this exact destination. Called immediately
     /// before sending, including every redirect. Secrets require an
     /// explicit current `net` host grant, never the legacy service bypass.
     pub fn headers_for_send(&self) -> Result<Vec<Header>, FetchError> {
         let Some(secrets) = &self.secret_headers else { return Ok(self.headers.clone()) };
-        let reach = secrets.reach.read().unwrap_or_else(|e| e.into_inner());
-        let explicit = Reach { hosts: reach.hosts.clone(), own_server: None };
-        explicit.check(&self.url).map_err(FetchError::Denied)?;
-        self.headers.iter().map(|h| {
+        secrets.check_reach(&self.url)?;
+        // Never hold the grant lock during a keychain call: the UI must
+        // be able to revoke while the secure store is taking its time.
+        let headers = self.headers.iter().map(|h| {
             let value = if let Some((key, bearer)) = secret_reference(&h.value) {
                 let value = secrets.store.secret(&secrets.extension, key).ok_or_else(|| FetchError::Invalid(format!("secret “{key}” is not set")))?;
                 secrets.used.lock().unwrap_or_else(|e| e.into_inner()).push(value.clone());
@@ -126,7 +133,10 @@ impl Outgoing {
                 if bearer { format!("Bearer {value}") } else { value }
             } else { h.value.clone() };
             Ok(Header { name: h.name.clone(), value })
-        }).collect()
+        }).collect::<Result<Vec<_>, _>>()?;
+        // A grant could have changed while the secure store answered.
+        secrets.check_reach(&self.url)?;
+        Ok(headers)
     }
 }
 
@@ -491,4 +501,30 @@ mod secret_tests {
         server.join().unwrap();
         assert!(second.accept().is_err(), "no connection to the redirected host");
     }
+    #[test]
+    fn revocation_during_a_keychain_read_never_blocks_the_ui_or_sends() {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        struct SlowStore {
+            entered: std::sync::mpsc::Sender<()>,
+            release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        }
+        impl crate::Secrets for SlowStore {
+            fn secret(&self, _: &str, _: &str) -> Option<String> {
+                self.entered.send(()).unwrap();
+                self.release.lock().unwrap().recv_timeout(Duration::from_secs(2)).unwrap();
+                Some("opaque-fixture-key".into())
+            }
+        }
+        let (mut req, live, _) = outgoing("https://api.example.com/", &["api.example.com".into()]);
+        req.secret_headers.as_mut().unwrap().store = Arc::new(SlowStore { entered: entered_tx, release: std::sync::Mutex::new(release_rx) });
+        let sending = std::thread::spawn(move || req.headers_for_send());
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let changed = live.try_write().map(|mut g| *g = Reach::default()).is_ok();
+        release_tx.send(()).unwrap();
+        let result = sending.join().unwrap();
+        assert!(changed, "the UI must not wait for the secure store");
+        assert!(matches!(result, Err(FetchError::Denied(_))), "recheck after the secret read");
+    }
+
 }

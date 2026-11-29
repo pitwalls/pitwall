@@ -139,6 +139,7 @@ pub(crate) struct StateParts {
     pub secret_data: crate::ExtensionData,
     pub secrets: Arc<dyn Secrets>,
     pub grants: Grants,
+    pub secret_reach: Arc<std::sync::RwLock<crate::net::Reach>>,
     pub kv: KvStore,
     pub stdout: LogPipe,
     pub stderr: LogPipe,
@@ -168,7 +169,7 @@ impl HostState {
             secret_data: p.secret_data,
             secrets: p.secrets,
             known_secrets: Default::default(),
-            secret_reach: Arc::new(std::sync::RwLock::new(p.grants.reach())),
+            secret_reach: p.secret_reach,
             grants: p.grants,
             kv: p.kv,
             timers: BTreeMap::new(),
@@ -241,7 +242,6 @@ impl HostState {
     /// badges on rows it may no longer see. The memory limit and the
     /// database's size were set at start: those apply after a restart.
     pub fn set_grants(&mut self, g: Grants) -> Vec<(u32, String)> {
-        *self.secret_reach.write().unwrap_or_else(|e| e.into_inner()) = g.reach();
         // A redirect may lead anywhere the old reach allowed: any loss
         // ends every request on its way.
         let narrowed = g.reach().narrows(&self.ungated.as_ref().unwrap_or(&self.grants).reach());

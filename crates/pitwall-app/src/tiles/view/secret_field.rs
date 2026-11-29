@@ -212,6 +212,9 @@ mod tests {
         field.update(cx, |f, cx| f.save(Some("must-not-be-stored".into()), cx));
         assert!(field.read_with(cx, |f, _| f.error.is_some()));
         assert_eq!(store.writes.load(std::sync::atomic::Ordering::SeqCst), 1);
+        cx.update(|_, cx| crate::tiles::tiles(cx).update(cx, |t, cx| t.restart("hello", cx)));
+        until(cx, |cx| tile.read_with(cx, |t, _| t.texts().iter().any(|s| s.contains("Secret set: false; changes: 0"))));
+        assert!(tile.read_with(cx, |t, _| t.texts().iter().any(|s| s.contains("Raw secret getter: denied"))), "an unreadable marker fails closed on fresh backend startup");
 
     }
 }
