@@ -29,7 +29,8 @@
             "Add an operator API key",
             "Settings \u2192 API keys"
           ],
-          "shot": "setup-unset"
+          "shot": "setup-unset",
+          "status": "signed out"
         }
       ]
     },
@@ -141,7 +142,8 @@
           "see": [
             "Your inbox is connected to this server."
           ],
-          "shot": "setup-saved"
+          "shot": "setup-saved",
+          "status": "connected"
         }
       ]
     },
@@ -188,7 +190,8 @@
           "see": [
             "Your API key is missing, expired or revoked."
           ],
-          "shot": "setup-failing"
+          "shot": "setup-failing",
+          "status": "signed out"
         }
       ]
     }

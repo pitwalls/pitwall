@@ -21,7 +21,8 @@
 //!   the method and the path without its query; `hold` keeps the request
 //!   open (a long poll with no news). Anything else is a 404.
 //! - `size`: the view's width and height.
-//! - `steps`: `{click?, see, shot?}`.
+//! - `steps`: `{click?, see, shot?, status?}`; `status` also waits for the
+//!   host connection pill, such as `connected` or `signed out`.
 //!
 //! With `PITWALL_TILE_SHOTS=<folder>`, each step's `shot` is saved there,
 //! dark and light, as `<extension>-<shot>-<theme>.png`.
@@ -177,6 +178,7 @@ fn cases(fixture: &Value, path: &Path) -> Vec<Value> {
         for step in steps {
             assert!(step["see"].as_array().is_some_and(|v| !v.is_empty() && v.iter().all(Value::is_string)), "{at}: each step needs nonempty see strings");
             if let Some(click) = step.get("click") { assert!(click.is_string(), "{at}: click must be a node path"); }
+            if let Some(status) = step.get("status") { assert!(status.as_str().is_some_and(|s| ["off", "on", "needs setup", "connecting", "connected", "signed out", "stopped", "error"].iter().any(|v| s.eq_ignore_ascii_case(v))), "{at}: status must name a host connection state"); }
             if let Some(shot) = step.get("shot") { assert!(shot.as_str().is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))), "{at}: shot must use letters, digits, underscore or hyphen"); }
         }
     }
@@ -279,7 +281,14 @@ fn run_case(dir: &Path, fixture: &Value) {
     let i2 = id.clone();
     cx.update(|cx| settings.update(cx, |v, cx| v.debug_permissions(&i2, cx)));
     cx.run_until_parked();
-    cx.update(|cx| settings.update(cx, |v, cx| v.debug_permissions_on(cx)));
+    cx.update(|cx| {
+        settings.update(cx, |v, cx| v.debug_permissions_on(cx));
+        // Register status targets before a frame can start a component,
+        // as the real app's follower does, without starting an adapter.
+        if manifest.get("adapter").is_none() {
+            crate::extensions::hub::hub(cx).update(cx, |hub, cx| hub.reconcile(cx));
+        }
+    });
     cx.run_until_parked();
     settle(&mut cx, "turned on", &mut |cx| crate::ui_state::get(cx).extension_on(&id));
 
@@ -313,11 +322,17 @@ fn run_case(dir: &Path, fixture: &Value) {
             assert!(ok, "{id}, step {}: no node {path} to click; it shows {:?}", n + 1, cx.update(|cx| tile.read(cx).texts()));
         }
         let want: Vec<String> = step["see"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
-        let what = format!("{id}, step {}: {want:?} (requests: {:?})", n + 1, fake.seen.lock().unwrap());
+        let status = step["status"].as_str();
+        let what = format!("{id}, step {}: {want:?}, host status {status:?} (requests: {:?})", n + 1, fake.seen.lock().unwrap());
         let deadline = Instant::now() + WAIT;
         settle(&mut cx, &what, &mut |cx| {
             let texts = tile.read(cx).texts();
-            let found = want.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())));
+            let status_matches = status.is_none_or(|expected| {
+                let m = crate::extensions::manifest_of(&id, cx).expect("its manifest");
+                let connection = crate::extensions::connections::settings_target(&id, cx);
+                crate::settings::extensions::card_status(&m, connection.as_ref(), cx).0.eq_ignore_ascii_case(expected)
+            });
+            let found = status_matches && want.iter().all(|w| texts.iter().any(|t| t.contains(w.as_str())));
             assert!(found || Instant::now() < deadline, "{what}: current texts {texts:?}; live requests {:?}", fake.seen.lock().unwrap());
             found
         });

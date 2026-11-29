@@ -14,7 +14,8 @@ an installed extension or a real credential.
   case's fake server address. `server` is a table of `method`, `path`, JSON
   `body`, optional HTTP `status`, and optional `hold: true` for long polls.
 - `size` is the window width and height. `steps` requires nonempty `see`
-  strings, optional node-path `click`, and optional `shot` name.
+  strings, optional node-path `click`, optional `shot` name, and optional
+  host connection `status` (such as `connected` or `signed out`).
 - With `PITWALL_TILE_SHOTS=<folder>`, every shot is rendered headlessly in
   dark and light. Names use letters, digits, hyphen or underscore.
 
