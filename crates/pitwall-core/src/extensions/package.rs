@@ -40,7 +40,7 @@ use super::{Manifest, MANIFEST};
 
 /// A package's file extension.
 pub const EXTENSION: &str = "pwtile";
-/// Its signature's, after the package's own (`notes-0.1.0.pwtile.minisig`).
+/// Its signature's, after the package's own (`notes-0.1.0.pwtile.pwsig`).
 pub const SIGNATURE: &str = "pwsig";
 /// The most a package may be, packed and unpacked.
 pub const MAX_BYTES: u64 = 50 << 20;
@@ -219,7 +219,7 @@ pub fn file_name(m: &Manifest) -> String {
 }
 
 /// Where the signature of package file `package` is: beside it, named
-/// after it plus `.minisig`.
+/// after it plus `.pwsig`.
 pub fn signature_path(package: &Path) -> PathBuf {
     let mut name = package.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{SIGNATURE}"));
@@ -344,7 +344,8 @@ pub fn open(path: &Path, trusted: Option<&Signer>) -> Result<Opened, String> {
             Some(verify(&bytes, &text, trusted)?)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let legacy = PathBuf::from(format!("{}.minisig", path.display()));
+            let mut legacy = path.as_os_str().to_os_string(); legacy.push(".minisig");
+            let legacy = PathBuf::from(legacy);
             if std::fs::symlink_metadata(&legacy).is_ok() { return Err("This package has a legacy signature. Re-sign it with `pitwall extension sign` to create a .pwsig file.".into()); }
             None
         }

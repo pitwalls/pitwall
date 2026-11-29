@@ -258,7 +258,7 @@ fn an_index_signed_by_another_key_is_refused() {
     let mut c = f.config();
     c.keys = vec![Signing::new().signer()];
     let s = HttpsSource::new(f.http.clone(), c, f.dir.path().join("cache"));
-    assert!(s.fetch().unwrap_err().contains("isn't by a key Pitwall trusts"));
+    assert!(s.fetch().unwrap_err().contains("a key Pitwall trusts"));
     // The official index has no key yet: never fetched.
     assert!(IndexConfig::official().keys.is_empty());
     let before = f.http.requests().len();

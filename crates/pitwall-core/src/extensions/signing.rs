@@ -1,4 +1,8 @@
-//! Pitwall signing format v1. Standard Ed25519 signatures cover
+//! Pitwall signing format v1.
+//! API references: https://docs.rs/ring/0.17.14/ring/signature/struct.Ed25519KeyPair.html
+//! https://docs.rs/ring/0.17.14/ring/pbkdf2/index.html
+//! https://docs.rs/ring/0.17.14/ring/aead/struct.LessSafeKey.html
+//! Standard Ed25519 signatures cover
 //! `b"Pitwall signature v1\0" || purpose || b"\0" || message`.
 //!
 //! Public keys are `pwp1:` followed by canonical standard base64 of 32 bytes.
@@ -107,7 +111,7 @@ pub fn decrypt_key(text: &str, password: &str) -> Result<SecretKey, String> {
     let public = public_bytes(&envelope.public_key)?;
     if envelope.ciphertext.len() > (MAX_PKCS8_BYTES + aead::MAX_TAG_LEN).div_ceil(3) * 4 { return Err("Encrypted key payload is too large.".into()); }
     let mut bytes = Zeroizing::new(STANDARD.decode(&envelope.ciphertext).map_err(|_| "Invalid encrypted key payload.".to_string())?);
-    if bytes.len() <= aead::AES_256_GCM.tag_len() || STANDARD.encode(&*bytes) != envelope.ciphertext { return Err("Invalid encrypted key payload.".into()); }
+    if bytes.len() <= aead::AES_256_GCM.tag_len() || bytes.len() > MAX_PKCS8_BYTES + aead::AES_256_GCM.tag_len() || STANDARD.encode(&*bytes) != envelope.ciphertext { return Err("Invalid encrypted key payload.".into()); }
     let plaintext = encryption_key(password, &salt)?.open_in_place(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::from(aad(&public)), &mut bytes).map_err(|_| "Wrong signing password or damaged encrypted key.".to_string())?;
     let key = secret(plaintext.to_vec())?;
     if public_bytes(&public_key(&key))? != public { return Err("Encrypted key's public key does not match.".into()); }
@@ -136,6 +140,121 @@ pub fn verify(purpose: Purpose, bytes: &[u8], text: &str, pinned: Option<&str>) 
         _ => {}
     }
     let signature = decode::<64>(&envelope.signature)?;
-    signature::UnparsedPublicKey::new(&signature::ED25519, public).verify(&message(purpose, bytes)?, &signature).map_err(|_| "Signature does not match the signed bytes.".to_string())?;
+    verify_bytes(&public, &message(purpose, bytes)?, &signature)?;
     Ok(format!("pwp1:{}", STANDARD.encode(public)))
+}
+
+fn verify_bytes(public: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> Result<(), String> {
+    signature::UnparsedPublicKey::new(&signature::ED25519, public).verify(message, signature).map_err(|_| "Signature does not match the signed bytes.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    fn changed(text: &str, field: &str, value: Value) -> String {
+        let mut document: Value = serde_json::from_str(text).unwrap(); document[field] = value; document.to_string()
+    }
+    fn hex<const N: usize>(text: &str) -> [u8; N] {
+        let bytes: Vec<u8> = text.as_bytes().chunks_exact(2).map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(), 16).unwrap()).collect();
+        bytes.try_into().unwrap()
+    }
+    #[test]
+    fn standard_rfc8032_vector_and_exact_domain_framing() {
+        // https://www.rfc-editor.org/rfc/rfc8032#section-7.1 test 1: independently specified public key,
+        // empty message and signature, rather than our own sign/verify pair.
+        let public = hex::<32>("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+        let signature = hex::<64>("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
+        verify_bytes(&public, b"", &signature).unwrap();
+        assert!(verify_bytes(&public, b"changed", &signature).is_err());
+        assert_eq!(message(Purpose::Package, b"payload").unwrap(), b"Pitwall signature v1\0package\0payload");
+        // A standard raw signature cannot be smuggled into Pitwall's domain.
+        let envelope = json!({"format":"pitwall-signature","version":1,"purpose":"package","publicKey":format!("pwp1:{}",STANDARD.encode(public)),"signature":STANDARD.encode(signature)}).to_string();
+        assert!(verify(Purpose::Package,b"",&envelope,None).is_err());
+    }
+    #[test]
+    fn fixed_framed_signature_matches_independent_openssl_reference() {
+        // Published RFC 8032 test seed, encoded as PKCS8 v2 with its public
+        // key (RFC 8410). Never a production secret. Independent reference:
+        // Python cryptography45 Ed25519PrivateKey.from_private_bytes(seed)
+        // .sign(b"Pitwall signature v1\0package\0fixture-package").
+        // https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/
+        let mut pkcs8 = hex::<16>("3051020101300506032b657004220420").to_vec();
+        pkcs8.extend_from_slice(&hex::<32>("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
+        pkcs8.extend_from_slice(&[0x81,0x21,0]);
+        pkcs8.extend_from_slice(&hex::<32>("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"));
+        let key = secret(pkcs8).unwrap();
+        let expected = r#"{"format":"pitwall-signature","version":1,"purpose":"package","publicKey":"pwp1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=","signature":"n8o2tRsuNNejOH6HJjnsWK9Lm1TDHZC+AartMrjMPUtVYH2b+PEIAwEq4aPrMfmP33We2E8Xlp9P44lQcPiJAw=="}"#;
+        assert_eq!(sign(&key,Purpose::Package,b"fixture-package").unwrap(),expected);
+        assert_eq!(verify(Purpose::Package,b"fixture-package",expected,None).unwrap(),public_key(&key));
+        assert_eq!(key_id(&public_key(&key)).unwrap(),"21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9");
+    }
+    #[test]
+    fn purposes_require_pins_and_cannot_be_relabelled() {
+        let key = generate().unwrap(); let public = public_key(&key); let other = public_key(&generate().unwrap());
+        let purposes = [Purpose::Package,Purpose::Index,Purpose::Blocked,Purpose::Review];
+        for purpose in purposes {
+            let signature = sign(&key,purpose,b"same bytes").unwrap();
+            assert_eq!(verify(purpose,b"same bytes",&signature,Some(&public)).unwrap(),public);
+            assert!(verify(purpose,b"changed bytes",&signature,Some(&public)).is_err());
+            assert!(verify(purpose,b"same bytes",&signature,Some(&other)).is_err());
+            assert_eq!(verify(purpose,b"same bytes",&signature,None).is_ok(),purpose == Purpose::Package);
+            for target in purposes.into_iter().filter(|p| *p != purpose) {
+                assert!(verify(target,b"same bytes",&signature,Some(&public)).is_err());
+                let relabelled = changed(&signature,"purpose",json!(target));
+                assert!(verify(target,b"same bytes",&relabelled,Some(&public)).is_err());
+            }
+        }
+        let id = key_id(&public).unwrap(); assert_eq!(id.len(),64); assert!(id.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+        assert_ne!(id,key_id(&other).unwrap());
+    }
+    #[test]
+    fn signatures_reject_unknown_duplicate_noncanonical_and_oversized_fields() {
+        let key = generate().unwrap(); let signature = sign(&key,Purpose::Package,b"bytes").unwrap();
+        for (field,value) in [("extra",json!(true)),("format",json!("other")),("version",json!(2)),("version",json!(1.0)),("publicKey",json!(format!(" {}",public_key(&key)))),("signature",json!(STANDARD.encode([0u8;63])))] {
+            assert!(verify(Purpose::Package,b"bytes",&changed(&signature,field,value),None).is_err(),"{field}");
+        }
+        let duplicated = signature.replacen('{',"{\"version\":1,",1);
+        assert!(verify(Purpose::Package,b"bytes",&duplicated,None).is_err());
+        assert!(verify(Purpose::Package,b"bytes",&" ".repeat(MAX_SIGNATURE_BYTES+1),None).is_err());
+        assert!(verify(Purpose::Package,b"bytes",&format!("{signature}{{}}"),None).is_err());
+        assert!(key_id(&format!("{} ",public_key(&key))).is_err());
+        let too_large = vec![0; MAX_MESSAGE_BYTES+1];
+        assert!(sign(&key,Purpose::Package,&too_large).is_err());
+        assert!(verify(Purpose::Package,&too_large,&signature,None).is_err());
+    }
+    #[test]
+    fn encrypted_keys_use_fresh_salt_nonce_and_correct_password() {
+        let key = generate().unwrap();
+        assert!(encrypt_key(&key,"").is_err()); assert!(encrypt_key(&key,&"x".repeat(4097)).is_err());
+        let first = encrypt_key(&key,"fixture password").unwrap(); let second = encrypt_key(&key,"fixture password").unwrap();
+        let a: Value = serde_json::from_str(&first).unwrap(); let b: Value = serde_json::from_str(&second).unwrap();
+        assert_ne!(a["salt"],b["salt"]); assert_ne!(a["nonce"],b["nonce"]); assert_ne!(a["ciphertext"],b["ciphertext"]);
+        assert_eq!(a["iterations"],600000);
+        let opened = decrypt_key(&first,"fixture password").unwrap(); assert_eq!(public_key(&opened),public_key(&key));
+        let signature = sign(&opened,Purpose::Package,b"after decrypt").unwrap(); verify(Purpose::Package,b"after decrypt",&signature,Some(&public_key(&key))).unwrap();
+        assert!(decrypt_key(&first,"wrong fixture password").is_err());
+        assert!(!first.contains(&STANDARD.encode(&*key.0)),"no raw private PKCS8 in key file");
+    }
+    #[test]
+    fn encrypted_keys_authenticate_ciphertext_nonce_salt_and_public_key() {
+        let key = generate().unwrap(); let envelope = encrypt_key(&key,"fixture password").unwrap();
+        let document: Value = serde_json::from_str(&envelope).unwrap();
+        for field in ["ciphertext","nonce","salt"] {
+            let mut bytes = STANDARD.decode(document[field].as_str().unwrap()).unwrap(); bytes[0] ^= 1;
+            assert!(decrypt_key(&changed(&envelope,field,json!(STANDARD.encode(bytes))),"fixture password").is_err(),"{field}");
+        }
+        let other = public_key(&generate().unwrap());
+        assert!(decrypt_key(&changed(&envelope,"publicKey",json!(other)),"fixture password").is_err());
+    }
+    #[test]
+    fn encrypted_key_headers_are_strict_bounded_and_do_not_select_kdf_work() {
+        let key = generate().unwrap(); let envelope = encrypt_key(&key,"fixture password").unwrap();
+        for (field,value) in [("version",json!(2)),("format",json!("unknown")),("kdf",json!("scrypt")),("iterations",json!(1)),("iterations",json!(u32::MAX)),("cipher",json!("other")),("salt",json!("a".repeat(128))),("nonce",json!(STANDARD.encode([0u8;13]))),("ciphertext",json!("a".repeat(1024))),("publicKey",json!(format!("{} ",public_key(&key)))),("extra",json!(null))] {
+            assert!(decrypt_key(&changed(&envelope,field,value),"fixture password").is_err(),"{field}");
+        }
+        assert!(decrypt_key(&" ".repeat(MAX_KEY_BYTES+1),"fixture password").is_err());
+        assert!(decrypt_key(&envelope.replacen('{',"{\"version\":1,",1),"fixture password").is_err());
+        assert!(decrypt_key(&format!("{envelope}{{}}"),"fixture password").is_err());
+    }
 }
