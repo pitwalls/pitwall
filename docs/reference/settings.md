@@ -31,25 +31,7 @@ How the sidebar groups agents: by project, or by account (the Claude Code or Cod
 
 ### `general.floatingPrompts`
 
-While Pitwall isn’t in front, a compact **Needs you** button floats above other
-apps and shows how many agents or questions are waiting. Hover for the oldest
-request, or click to review it. The button can be dragged and keeps its place
-across displays and restarts; appearing does not take the keyboard.
-
-The expanded card names the agent, project and requested action. **Accept** and
-**Reject** answer a plain yes/no prompt after Pitwall rechecks it. Questions can
-be answered with the keyboard, and extension questions keep their suggestions,
-reply field and Send/Decline controls. Arrows move between waiting requests.
-**Open in Pitwall** opens the complete terminal or inbox. The collapse button
-returns to the compact indicator.
-
-Terminal context uses readable native text. **More context** shows more rows;
-resize any edge or corner, or use a size preset. Its size and position are
-remembered. The control disappears when nothing is waiting, when Pitwall comes
-forward or when this setting is off.
-
-![Compact attention indicator](images/attention/attention-collapsed-dark.png)
-![Expanded approval with readable terminal context](images/attention/attention-approval-light.png)
+While Pitwall isn't in front and an agent needs you, show a small floating control above other apps, on every desktop: who waits and what it wants, one prompt at a time and oldest first, with Accept and Reject for a plain yes/no prompt and Open for everything else, and the open questions in the inboxes of extensions that are on, answered right there. Resize it by any edge or corner.
 
 - **Values:** true or false
 - **Default:** `true`
