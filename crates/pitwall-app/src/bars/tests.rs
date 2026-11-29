@@ -1,5 +1,7 @@
 use super::*;
-use gpui::{AppContext, Context, Render, Window, TestAppContext, Modifiers};
+use gpui::{Context, Render, Window, TestAppContext, Modifiers};
+#[cfg(target_os = "macos")]
+use gpui::AppContext;
 fn usage() -> Item { Item::Usage { provider: "claude".into(), account: None } }
 struct Editor;
 impl Render for Editor {

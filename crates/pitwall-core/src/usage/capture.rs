@@ -62,13 +62,13 @@ pub fn allowed(config_dir: &Path, cwd: &Path, managed_files: &[PathBuf]) -> bool
 }
 
 pub fn for_launch(kind: &crate::kind::AgentKind, cwd: &Path, env: &[(String, String)]) -> bool {
-    if cfg!(windows) || kind.id != "claude" || !env.iter().any(|(k,v)| k == CAPTURE_ENV && !v.is_empty()) {return false;}
+    if kind.id != "claude" || !env.iter().any(|(k,v)| k == CAPTURE_ENV && !v.is_empty()) {return false;}
+    let Some(base) = crate::platform::claude_managed_settings_dir() else {return false};
     if kind.command.trim() != "claude" || kind.new_args.iter().chain(&kind.resume_args).any(|a| a.starts_with("--settings") || a.starts_with("--setting-sources")) {return false;}
     let dir = env.iter().rev().find(|(k,_)| k == "CLAUDE_CONFIG_DIR").map(|(_,v)| PathBuf::from(v))
         .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
         .unwrap_or_else(|| crate::paths::home().join(".claude"));
     let dir = if dir.is_absolute() {dir} else {cwd.join(dir)};
-    let base = if cfg!(target_os = "macos") {PathBuf::from("/Library/Application Support/ClaudeCode")} else {PathBuf::from("/etc/claude-code")};
     let mut managed = vec![base.join("managed-settings.json")];
     match std::fs::read_dir(base.join("managed-settings.d")) {
         Ok(files) => for f in files {let Ok(f)=f else {return false}; if f.path().extension().is_some_and(|e| e == "json") {managed.push(f.path());}},
