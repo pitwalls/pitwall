@@ -112,6 +112,10 @@ pub use files::ActivityLine;
 /// The Rust target tiles are built for.
 pub const WASM_TARGET: &str = "wasm32-wasip2";
 
+// A cold component is compiled on its worker before `Started`. Parallel
+// harness sessions have isolated caches, so compilation can queue behind
+// other tests on a small CI runner. This is not a guest response deadline.
+const START_WAIT: Duration = Duration::from_secs(120);
 /// How long one round trip may take before the test fails (a tile's own
 /// deadlines are shorter: 1 s to handle, 250 ms to render).
 const WAIT: Duration = Duration::from_secs(30);
@@ -431,6 +435,9 @@ impl Harness {
             log: Vec::new(),
             ui: Vec::new(),
             stopped: None,
+            started: false,
+            preparing: false,
+            output_closed: false,
             saved: None,
             grants: self.grants,
             visible: self.visible,
@@ -615,6 +622,9 @@ pub struct Session {
     log: Vec<LogLine>,
     ui: Vec<UiRequest>,
     stopped: Option<StopReason>,
+    started: bool,
+    preparing: bool,
+    output_closed: bool,
     saved: Option<Vec<u8>>,
     grants: Vec<String>,
     visible: bool,
@@ -772,7 +782,8 @@ impl Session {
             },
             TileOutput::StateSaved(b) => self.saved = Some(b),
             TileOutput::Stopped(r) => self.stopped = Some(r),
-            TileOutput::Preparing | TileOutput::Started { .. } => {}
+            TileOutput::Preparing => self.preparing = true,
+            TileOutput::Started { .. } => self.started = true,
             TileOutput::Rows(u) => self.got_rows.push(u),
             TileOutput::Answered { call, answer } => {
                 self.answers.insert(call, answer);
@@ -818,7 +829,10 @@ impl Session {
             match self.rx.recv_timeout(left) {
                 Ok(o) => self.take(o),
                 Err(mpsc::RecvTimeoutError::Timeout) => return false,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return done(self),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.output_closed = true;
+                    return done(self);
+                }
             }
         }
     }
@@ -841,6 +855,11 @@ impl Session {
 
     /// [`Session::settle`], with a stop as an error instead of a panic.
     pub fn try_settle(&mut self) -> Result<(), StopReason> {
+        self.settle_with(START_WAIT, WAIT)
+    }
+
+    fn settle_with(&mut self, startup_wait: Duration, response_wait: Duration) -> Result<(), StopReason> {
+        self.wait_started(startup_wait)?;
         // Two round trips: the worker answers `save-state` in the batch
         // it takes, before rendering that batch; the second answer comes
         // after the first batch's frames and Log lines. Events sent while
@@ -851,15 +870,15 @@ impl Session {
             rounds += 1;
             self.saved = None;
             if !self.handle.save_state() {
-                self.pump(Instant::now() + WAIT, |s| s.stopped.is_some());
+                self.pump(Instant::now() + response_wait, |s| s.stopped.is_some());
             } else {
-                self.pump(Instant::now() + WAIT, |s| s.saved.is_some());
+                self.pump(Instant::now() + response_wait, |s| s.saved.is_some());
             }
             if let Some(r) = &self.stopped {
                 return Err(r.clone());
             }
             if self.saved.is_none() {
-                panic!("the tile didn't answer within {WAIT:?}");
+                panic!("the running tile didn't answer save-state within {response_wait:?} (startup completed)");
             }
             if std::mem::take(&mut self.sent) {
                 rounds = 0;
@@ -872,6 +891,21 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Compilation/initialization precedes the event loop. Do not send a
+    /// save-state barrier or charge that work to its response budget.
+    fn wait_started(&mut self, wait: Duration) -> Result<(), StopReason> {
+        if self.started { return Ok(()); }
+        self.pump(Instant::now() + wait, |s| s.started);
+        if let Some(reason) = &self.stopped { return Err(reason.clone()); }
+        if self.started { return Ok(()); }
+        let phase = if self.preparing { "preparing the component (compile/instantiate/init)" } else { "waiting for the worker to start" };
+        Err(StopReason::LoadFailed(if self.output_closed {
+            format!("startup output disconnected while {phase}; no save-state barrier was sent")
+        } else {
+            format!("startup timed out after {wait:?} while {phase}; no save-state barrier was sent")
+        }))
     }
 
     /// Let `time` pass, then settle: on the virtual clock at once (timers
@@ -1644,6 +1678,9 @@ impl Session {
             handle.set_service(info);
         }
         (self.handle, self.rx, self.ext, self.stopped) = (handle, rx, ext, None);
+        self.started = false;
+        self.preparing = false;
+        self.output_closed = false;
         self.frames.clear();
         self.texts.clear();
         self.revisions.clear();
@@ -1850,5 +1887,63 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.handle.stop();
+    }
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    #[test]
+    fn preparing_does_not_spend_the_save_state_response_budget() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pitwall-tile-host/tests/fixtures/hello");
+        let mut session = Harness::load(dir).open("main");
+        let (outputs, input) = mpsc::channel();
+        let worker_outputs = std::mem::replace(&mut session.rx, input);
+        session.started = false;
+        session.preparing = false;
+        // Replay a slow compiler on the real worker's output channel. Until
+        // Started, even an already queued save-state answer cannot arrive.
+        // The shorter response budget makes the original failure deterministic
+        // without sleeping for the public 30-second deadline.
+        let forward = std::thread::spawn(move || {
+            outputs.send(TileOutput::Preparing).unwrap();
+            outputs.send(TileOutput::Log(LogLine {level:LogLevel::Info, message:"startup diagnostic".into(), at:std::time::UNIX_EPOCH, from_host:true})).unwrap();
+            std::thread::sleep(Duration::from_millis(1250));
+            outputs.send(TileOutput::Started {cached:false, took:Duration::from_millis(1250)}).unwrap();
+            let mut saves = 0;
+            while saves < 2 {
+                let output = worker_outputs.recv_timeout(Duration::from_secs(5)).expect("worker answered after startup");
+                if matches!(output, TileOutput::StateSaved(_)) { saves += 1; }
+                outputs.send(output).unwrap();
+            }
+            worker_outputs
+        });
+        session.settle_with(Duration::from_secs(10), Duration::from_secs(1)).unwrap();
+        session.rx = forward.join().unwrap();
+        assert!(session.started && session.preparing);
+        assert!(session.saved.is_some());
+        assert!(session.logged(LogLevel::Info, "startup diagnostic"));
+        // Subsequent barriers retain the usual running-worker behavior.
+        session.click_key("button");
+        assert!(session.find_text("Clicked 1 times").is_some());
+        // A startup failure stays its actual StopReason, not a barrier timeout.
+        let (outputs, input) = mpsc::channel();
+        session.rx = input;
+        session.started = false;
+        outputs.send(TileOutput::Stopped(StopReason::InitFailed("neutral init failure".into()))).unwrap();
+        assert!(matches!(session.wait_started(Duration::from_secs(1)), Err(StopReason::InitFailed(why)) if why == "neutral init failure"));
+        // A worker disappearing without a terminal event is diagnosed at
+        // once, separately from a worker still preparing at the deadline.
+        let (outputs, input) = mpsc::channel();
+        session.rx = input;
+        (session.started, session.preparing, session.output_closed, session.stopped) = (false, false, false, None);
+        outputs.send(TileOutput::Preparing).unwrap();
+        drop(outputs);
+        assert!(matches!(session.wait_started(Duration::from_secs(1)), Err(StopReason::LoadFailed(why)) if why.contains("startup output disconnected") && why.contains("preparing")));
+        let (_outputs, input) = mpsc::channel();
+        session.rx = input;
+        (session.preparing, session.output_closed) = (false, false);
+        assert!(matches!(session.wait_started(Duration::from_millis(1)), Err(StopReason::LoadFailed(why)) if why.contains("startup timed out") && why.contains("waiting for the worker")));
     }
 }
