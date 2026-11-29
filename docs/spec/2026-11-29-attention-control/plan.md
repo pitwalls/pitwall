@@ -1,7 +1,7 @@
 # Attention control: queue and progress
 
-Status: queued after an active UI agent becomes available. The ongoing extension
-work and per-user bars remain active; this is an additional owner request.
+Status: implementation and headless validation are in this feature branch.
+Checkboxes remain open until merged to main, with the PR linked when completed.
 
 - [ ] Inspect collapsed/expanded behavior and capture neutral current screenshots.
 - [ ] Define compact indicator + expanded action/terminal layout with explicit

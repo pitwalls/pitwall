@@ -12,3 +12,7 @@ selection behavior. User-specific preferences stay in the established UI state.
 
 Validate through native headless interactions and before/after dark/light
 screenshots; no visible test windows or real user terminal input.
+
+Concrete dimensions and focus/visibility rules are in [design.md](design.md).
+Neutral original captures are retained in [images/before](images/before/);
+updated captures are in `docs/reference/images/attention/`.
