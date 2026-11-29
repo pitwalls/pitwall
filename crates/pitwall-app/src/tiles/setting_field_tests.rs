@@ -2,7 +2,7 @@
 //! events, schema errors remain local, and a new URL updates live grants.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Focusable, TestAppContext, VisualTestContext};
 use pitwall_core::testing::TempDir;
 use super::{TileView, setting_field};
 
@@ -46,6 +46,14 @@ fn only_the_host_field_changes_a_grant_bearing_value(cx: &mut TestAppContext) {
     })));
     let edit=editor(&tile,"server-field",cx);
     let input=edit.read_with(cx,|e,_|e.input()).unwrap();
+    let tile_focus=tile.read_with(cx,|t,cx|t.focus_handle(cx));
+    cx.update(|window,cx|window.focus(&tile_focus,cx));
+    cx.simulate_keystrokes("ctrl-j");
+    until(cx,"component shortcut before field focus",|cx|tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Shortcuts: 1"));
+    cx.update(|window,cx|window.focus(&input.read(cx).focus_handle(cx),cx));
+    cx.simulate_keystrokes("ctrl-j");
+    cx.run_until_parked();
+    assert!(!tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Shortcuts: 2"),"the host editor owns its keys");
     input.update(cx,|i,cx|{i.replace_text("https://new.example.com",cx);cx.emit(crate::kit::InputEvent::Blur);});
     until(cx,"server saved",|cx|tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Server: https://new.example.com/"));
     assert_eq!(cx.update(|_,cx|crate::extensions::connections::settings_values("settings-test",cx).get("server").cloned()).as_deref(),Some("https://new.example.com/"));
@@ -59,5 +67,6 @@ fn only_the_host_field_changes_a_grant_bearing_value(cx: &mut TestAppContext) {
     tile.read_with(cx,|t,cx|t.click("set-greeting",pitwall_tile_host::ui::MouseButton::Left,pitwall_tile_host::ui::Modifiers::empty(),1,pitwall_tile_host::ui::Point{x:0.,y:0.},cx));
     until(cx,"ordinary greeting mirrored",|cx|tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Greeting: Hi"));
     assert_eq!(input.read_with(cx,|i,_|i.text().to_string()),"https://pending.example.com");
+    assert!(tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Shortcuts: 1"),"the host edit never reached a component shortcut");
     assert_eq!(cx.update(|_,cx|crate::extensions::connections::settings_values("settings-test",cx).get("greeting").cloned()).as_deref(),Some("Hi"));
 }

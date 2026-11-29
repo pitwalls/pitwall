@@ -8,6 +8,15 @@ use gpui::{AppContext,HeadlessAppContext};
 use pitwall_core::testing::TempDir;
 use crate::settings::view::SettingsView;
 
+struct Shell(gpui::AnyView);
+impl gpui::Render for Shell {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::prelude::*;
+        let t=crate::theme::theme(cx);
+        gpui::div().size_full().flex().flex_col().bg(t.bg).text_color(t.text).child(self.0.clone())
+    }
+}
+
 #[test]
 #[ignore]
 fn setting_field_shots() {
@@ -25,19 +34,23 @@ fn setting_field_shots() {
         crate::accounts::model(cx).update(cx,|m,_|m.set_paths(pitwall_core::paths::Paths::new(root.clone())));
         crate::ui_state::update(cx,|u|*u=std::mem::take(u).set_extension("settings-test",true));
     });
-    let w=cx.open_window(gpui::size(gpui::px(1000.),gpui::px(920.)),|_,cx|cx.new(SettingsView::extensions_surface)).unwrap();
-    cx.update(|cx|w.update(cx,|v,_,cx|v.show_extension_detail(Some("settings-test"),cx)).unwrap());
+    let view=std::rc::Rc::new(std::cell::RefCell::new(None));let hold=view.clone();
+    let w=cx.open_window(gpui::size(gpui::px(1000.),gpui::px(920.)),move |_,cx| {
+        let v=cx.new(SettingsView::extensions_surface);*hold.borrow_mut()=Some(v.clone());cx.new(|_|Shell(v.into()))
+    }).unwrap();
+    let settings=view.borrow().clone().unwrap();
+    cx.update(|cx|settings.update(cx,|v,cx|v.show_extension_detail(Some("settings-test"),cx)));
     for (name,light) in [("dark",false),("light",true)] {
         cx.update(|cx|cx.set_global(if light{crate::theme::Theme::light()}else{crate::theme::Theme::dark()}));
         let end=Instant::now()+Duration::from_secs(60);
         loop {
             cx.run_until_parked();
-            cx.update(|cx|w.update(cx,|_,w,_|w.refresh()).unwrap());
-            let drawn=cx.update(|cx|w.read(cx).unwrap().setup_view_shown().is_some_and(|(_,t)|t.read(cx).setting_editor("server-field").is_some()));
+            cx.update_window(w.into(),|_,window,cx|{window.refresh();window.draw(cx).clear(cx);}).unwrap();
+            let drawn=cx.update(|cx|settings.read(cx).setup_view_shown().is_some_and(|(_,t)|t.read(cx).setting_editor("server-field").is_some()));
             if drawn {break;}
             assert!(Instant::now()<end,"Setup field did not render");std::thread::sleep(Duration::from_millis(10));
         }
-        for _ in 0..3 {cx.run_until_parked();cx.update(|cx|w.update(cx,|_,w,_|w.refresh()).unwrap());}
+        for _ in 0..3 {cx.run_until_parked();cx.update_window(w.into(),|_,window,cx|{window.refresh();window.draw(cx).clear(cx);}).unwrap();}
         cx.capture_screenshot(w.into()).expect("rendered").save(out.join(format!("setting-field-{name}.png"))).unwrap();
     }
 }

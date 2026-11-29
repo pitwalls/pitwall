@@ -707,11 +707,13 @@ impl TileView {
             }
             return;
         }
-        // Secure fields own every editing key, modified ones included.
-        // No component shortcut may observe typing in a native field.
-        if self.nodes.values().filter_map(|s| s.secret.as_ref()).any(|s| s.read(cx).editing_focused(window, cx)) {
-            return;
-        }
+        // Host-owned fields keep their editing keys, including modified
+        // shortcuts. App shortcuts may still reach the containing screen.
+        let host_field = self.nodes.values().any(|s| {
+            s.secret.as_ref().is_some_and(|e| e.read(cx).editing_focused(window, cx))
+                || s.setting.as_ref().and_then(|(_, e)| e.read(cx).input()).is_some_and(|i| i.read(cx).is_focused(window))
+        });
+        if host_field { return; }
         // The components' keys (a confirm sheet's Enter, a slider's
         // arrows, a checkbox's Space…), before typing: a number field
         // steps on Up and Down.

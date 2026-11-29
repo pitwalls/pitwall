@@ -2,7 +2,7 @@ use pitwall_extension::prelude::*;
 use pitwall_extension::{tools, tools::{Call, Reply, ToolError}};
 
 #[derive(Default)]
-struct Settings { result: String, changed: Vec<String> }
+struct Settings { result: String, changed: Vec<String>, shortcuts: u32 }
 
 #[derive(serde::Deserialize)]
 struct Empty {}
@@ -31,6 +31,8 @@ impl Tile for Settings {
                 .child(text(format!("Greeting: {}",settings::text("greeting").unwrap_or_default())))
                 .into_any();
         }
+        let intercepted=cx.listener(|t: &mut Settings,_: &KeyPress,cx|{t.shortcuts+=1;cx.notify();});
+        cx.bind_key("ctrl-j",intercepted);
         let action = |cx: &mut Cx<Self>, id: &str, key: &str, value: settings::Value| {
             let key = key.to_string();
             button(id.to_string()).id(id.to_string()).on_click(cx.listener(move |t: &mut Settings, _, cx| {
@@ -43,6 +45,7 @@ impl Tile for Settings {
             .child(text(format!("Server: {}", settings::text("server").unwrap_or_default())))
             .child(text(format!("Result: {}", self.result)))
             .child(text(format!("Changed: {}", self.changed.join(","))))
+            .child(text(format!("Shortcuts: {}",self.shortcuts)))
             .child(setting_field("server").id("server-field"))
             .child(setting_field("greeting").id("greeting-field"))
             .child(setting_field("token").id("secret-as-setting"))

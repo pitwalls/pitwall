@@ -231,6 +231,8 @@ to remove it); snapshots include only the key and set/unset state.
 
 ## Host-owned setting field
 
+![Host-owned setting fields, dark](images/settings/setting-field-dark.png) ![Host-owned setting fields, light](images/settings/setting-field-light.png)
+
 Use `setting_field("server")` in the Setup view for a manifest setting,
 especially a URL used by a network grant. Pitwall supplies the saved
 value, owns the input, validates and saves it on Enter or blur. The
