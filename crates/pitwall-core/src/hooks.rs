@@ -433,16 +433,31 @@ mod tests {
 
     #[test]
     fn serves_a_hook_over_a_socket() {
-        let (mut client, server) = LocalStream::pair().unwrap();
-        let body = r#"{"hook_event_name":"Stop"}"#;
-        let req = format!("POST /hook/a1 HTTP/1.1\r\nHost: pitwall\r\nContent-Length: {}\r\n\r\n{body}", body.len());
-        client.write_all(req.as_bytes()).unwrap();
-        let (id, payload) = handle(server).unwrap();
-        assert_eq!(id, "a1");
-        assert_eq!(map_hook(&payload).state, Some(HookState::Done));
-        let mut reply = String::new();
-        client.read_to_string(&mut reply).unwrap();
-        assert!(reply.starts_with("HTTP/1.1 204"));
+        let (done, completed) = std::sync::mpsc::channel();
+        let exchange = std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(|| {
+                let (mut client, server) = LocalStream::pair().unwrap();
+                let body = r#"{"hook_event_name":"Stop"}"#;
+                let req = format!("POST /hook/a1 HTTP/1.1\r\nHost: pitwall\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                client.write_all(req.as_bytes()).unwrap();
+                let (id, payload) = handle(server).unwrap();
+                assert_eq!(id, "a1");
+                assert_eq!(map_hook(&payload).state, Some(HookState::Done));
+                // A 204 response ends at its headers. Windows named-pipe
+                // closure may be deferred; receiving EOF is not its framing.
+                let expected = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+                let mut reply = vec![0; expected.len()];
+                client.read_exact(&mut reply).unwrap();
+                assert_eq!(reply.as_slice(), expected);
+            });
+            let _ = done.send(result);
+        });
+        // Bound connection, writes, handler and reply together, independently
+        // of whether a platform's socket timeout also covers those operations.
+        let result = completed.recv_timeout(Duration::from_secs(10))
+            .expect("hook socket exchange did not finish within 10 seconds");
+        exchange.join().unwrap();
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
     }
 
     #[test]
