@@ -139,6 +139,12 @@ fn the_palette_asks_for_a_commands_input_in_a_form_and_runs_it_as_the_user(cx: &
     cx.run_until_parked();
     assert!(cx.update(|cx| screen.read(cx).tool_form()).is_none(), "run: the form closes");
     until(cx, "what was sent", |cx| shown(cx).iter().any(|s| s.contains("Sent: hi from the palette;")));
+    // A rendered response can arrive before the command's completion
+    // callback records its activity. Wait for that separate observable too.
+    until(cx, "the command's activity", |cx| cx.update(|cx| {
+        crate::extensions::calls::activity("hello", cx).lock().unwrap().entries()
+            .iter().any(|e| e.detail.as_deref().is_some_and(|d| d.starts_with("You (act)") && d.contains("\"wait_ms\":0")))
+    }));
     let log = cx.update(|cx| crate::extensions::calls::activity("hello", cx).lock().unwrap().entries());
     assert!(log.iter().any(|e| e.detail.as_deref().is_some_and(|d| d.starts_with("You (act)") && d.contains("\"wait_ms\":0"))), "{log:?}");
 }
