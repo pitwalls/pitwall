@@ -17,9 +17,9 @@ The toolbar count shows open asks. One long poll follows the server cursor;
 connection failures retry with backoff and rate limits respect `Retry-After`.
 Failed message sends keep their original request IDs when retried.
 
-This is the inbox implementation (plan item 8b1). The Setup view, server and
-plugin management, bundled update, and screenshots follow in items 8b2–8b5.
-The server address and `apiKey` setting names are kept for those integrations.
+The inbox and Setup view implement plan items 8b1–8b2. Server and plugin
+management and the bundled update follow in items 8b3–8b5. The server address
+and `apiKey` setting names remain stable for those integrations.
 
 ## Develop
 

@@ -17,6 +17,8 @@ pub struct State {
     pub limit_wait: bool,
     pub discovery_status: Option<u16>,
     pub unsupported: bool,
+    pub hold_threads: bool,
+    pub thread_replies: Vec<NetReply>,
     pub waits: Vec<NetReply>,
 }
 impl Operator {
@@ -38,6 +40,7 @@ impl Operator {
         let result = if path == "/api/operator/v1/sessions" {
             json!({"agents":[{"agent":"builder","tags":[],"sessions":[{"session":"agent-one","status":{"state":"working","title":"Prepare release"}}],"truncated":false}]})
         } else if path == "/api/operator/v1/threads" {
+            if s.hold_threads { s.thread_replies.push(reply); return; }
             json!({"threads": if s.archived {vec![]}else{vec![thread(&s)]},"total":if s.archived {0}else{1},"as_of":"position-1"})
         } else if path == "/api/operator/v1/wait" {
             if s.limit_wait {
@@ -68,6 +71,16 @@ impl Operator {
             assert_eq!(body,json!({"through":3})); s.read = true; json!({"cursors":{}})
         } else { panic!("unexpected operator route: {} {}",req.method,path); };
         respond(req,reply,200,result);
+    }
+    #[allow(dead_code)]
+    pub fn release_threads(&self) {
+        let (replies, body) = {
+            let mut s = self.state.lock().unwrap();
+            (std::mem::take(&mut s.thread_replies), json!({"threads":[thread(&s)]}))
+        };
+        for reply in replies {
+            reply(Ok(NetResponse {status:200,headers:vec![],body:serde_json::to_vec(&body).unwrap(),url:"https://operator.example/api/operator/v1/threads".into()}));
+        }
     }
     #[allow(dead_code)]
     pub fn wake(&self) {

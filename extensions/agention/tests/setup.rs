@@ -62,3 +62,14 @@ fn server_field_does_not_override_an_explicit_network_refusal() {
     assert!(tile.find_text("Allow network access").is_some(), "{}", tile.text_snapshot());
     assert!(fake.state.lock().unwrap().requests.is_empty());
 }
+#[test]
+fn old_authenticated_responses_are_discarded_after_key_removal() {
+    let fake = Arc::new(Operator::default()); fake.state.lock().unwrap().hold_threads = true;
+    let mut tile = configured(fake.clone()).secret("apiKey", "test-operator-key").setup();
+    assert_eq!(fake.state.lock().unwrap().thread_replies.len(), 1);
+    tile.enter_secret("api-key-field", None);
+    fake.release_threads(); tile.settle();
+    assert!(tile.asks().is_empty());
+    assert!(matches!(tile.status(), Some((ConnState::SignedOut, _))));
+    assert!(!fake.state.lock().unwrap().requests.iter().any(|(_,url,_)|url.contains("/threads/7")));
+}
