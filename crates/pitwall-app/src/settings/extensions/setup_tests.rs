@@ -148,6 +148,37 @@ fn a_stopped_setup_view_offers_restart(cx: &mut TestAppContext) {
     drop(main);
 }
 
+/// A crash-guard pause has an explicit Resume action, rather than an
+/// indefinite loading skeleton. Nothing starts before the user resumes.
+#[gpui::test]
+fn a_paused_setup_view_offers_resume(cx: &mut TestAppContext) {
+    let t = TempDir::new("setup-paused");
+    let root = t.path().join("data");
+    put(&root.join("extensions"), "hello", true);
+    let (v, cx) = open(&root, "hello", cx);
+    cx.update(|_, cx| {
+        let record = crate::tiles::guard::Record {
+            starting: std::collections::BTreeMap::from([("hello".into(), Some("0.1.0".into()))]),
+            ..Default::default()
+        };
+        crate::tiles::guard::init_for_test(&root, &record, Duration::from_secs(30), cx);
+    });
+    v.update(cx, |v, cx| v.show_extension_detail(Some("hello"), cx));
+    until(cx, "Setup paused", |cx| cx.debug_bounds("extension-setup-paused").is_some());
+    assert!(cx.debug_bounds("extension-setup-skeleton").is_none());
+    assert!(cx.debug_bounds("extension-setup-view").is_none());
+    cx.update(|_, cx| {
+        let tile = crate::tiles::tiles(cx);
+        let running = tile.read(cx).get("hello").unwrap();
+        assert_eq!(running.state, crate::tiles::State::Paused);
+    });
+    assert!(crate::tiles::guard::read(&root).starting.is_empty(), "no component starts before Resume");
+    let resume = cx.debug_bounds("extension-setup-resume").unwrap();
+    cx.simulate_click(resume.center(), gpui::Modifiers::none());
+    until(cx, "its Setup view after Resume", |cx| drawn(&v, "Hello greets you", cx));
+    assert!(cx.debug_bounds("extension-setup-paused").is_none());
+}
+
 /// An extension without a Setup view: its page has no Setup frame, and
 /// keeps the form drawn from its manifest (until 8c4 removes it).
 #[gpui::test]

@@ -66,6 +66,7 @@ impl SettingsView {
             let running = crate::tiles::try_tiles(cx).and_then(|t| t.read(cx).get(&m.id).map(|r| (r.state.clone(), r.frames.contains_key(&view))));
             match running {
                 Some((State::Stopped(why), _)) => self.setup_stopped(ui, m, &crate::tiles::stop_words(&why), cx),
+                Some((State::Paused, _)) => self.setup_paused(ui, m, cx),
                 Some((State::Running, true)) => div()
                     .id(SharedString::from(format!("extension-setup-scroll-{}", m.id)))
                     .debug_selector(|| "extension-setup-view".into())
@@ -92,6 +93,25 @@ impl SettingsView {
             .child(div().text_size(px(12.)).text_color(ui.t.text_3).child("Setup"));
         let sel = format!("extension-setup-{}", m.id);
         Some(div().debug_selector(move || sel).flex().flex_col().rounded(px(8.)).border_1().border_color(ui.t.line).overflow_hidden().bg(ui.t.bg).child(head).child(body))
+    }
+
+    /// A crash guard pause is deliberate, not a frame still loading.
+    fn setup_paused(&mut self, ui: &Ui, m: &Manifest, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let id = m.id.clone();
+        let resume = super::page::btn(format!("extension-setup-resume-{}", m.id), "Resume", BtnKind::Small, false, ui)
+            .debug_selector(|| "extension-setup-resume".into())
+            .on_click(cx.listener(move |_, _, _, cx| crate::tiles::guard::resume(&id, cx)));
+        div()
+            .id(SharedString::from(format!("extension-setup-paused-{}", m.id)))
+            .debug_selector(|| "extension-setup-paused".into())
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .p(px(14.))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
+                .child(div().text_size(px(13.)).font_weight(crate::kit::WEIGHT_550).text_color(ui.t.text).child("Setup paused"))
+                .child(crate::kit::hint("Pitwall closed unexpectedly while this extension was running. Resume it to continue setup, or keep it paused.", &ui.t)))
+            .child(resume)
     }
 
     /// Its component stopped: why, and Restart.
