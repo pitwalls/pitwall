@@ -256,7 +256,7 @@ fn run_case(dir: &Path, fixture: &Value) {
     } else { (900., 730.) };
     let shell = cx
         .open_window(size(px(shell_w), px(shell_h)), move |_, cx| {
-            let v = cx.new(|cx| SettingsView::new(true, cx));
+            let v = if setup { cx.new(SettingsView::extensions_surface) } else { cx.new(|cx| SettingsView::new(true, cx)) };
             *sv2.borrow_mut() = Some(v.clone());
             cx.new(|_| super::tests::Shell(v.into(), false))
         })
