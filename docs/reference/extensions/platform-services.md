@@ -351,6 +351,20 @@ agents::queue_add(&waiting[0].id, "Rebase on main and run the tests")?;
 
 The agents' terminals are never readable, at any grant.
 
+### Variables on agents
+
+With the `agents.env` permission, `agents::set_env(&[(name, value), …])` sets variables on the agents Pitwall starts from now on, in the projects the extension is on for (every project but those unticked on its card). The whole set each time, at most 16; `&[]` sets none. Each name must be one the permission lists ([Permissions](permissions.md#for-authors)). A value is:
+
+- plain text,
+- one of its plain settings, `{setting:KEY}` (its value as the user set it, else its default), never a secret,
+- the agent's own identity, filled in for each agent: `{agent_name}`, `{agent_id}` (its session, kept across restarts) and `{project}` (its project's folder name).
+
+A name it doesn't list, a secret, another placeholder or a brace is `Invalid`, with the reason in its Log, and the set stays as it was. Pitwall keeps the set across restarts and shows it on the extension's card. Agents already running keep what they started with: a new set or a changed setting makes them running agents that use an old setup, restarted as its card's "After its updates" setting says. Agents Pitwall didn't start never get them.
+
+```rust
+agents::set_env(&[("MY_SERVER_URL", "{setting:server}"), ("MY_SESSION", "{agent_id}")])?;
+```
+
 ### Badges
 
 With `"badges": true` in `contributes`, `badges::set(&[…])` puts a count or a few words on sidebar rows, beside Pitwall's own waiting badges: on an agent's row by its id (needs `agents.read`) or on a project's row by its folder (needs `projects.read`). The whole set each time; `&[]` clears them.
@@ -412,7 +426,7 @@ self.sending.hold(text, "Your reply", cx, sending, |d, text, cx| d.post(text, cx
 
 ### In tests
 
-The harness has a fake Pitwall side: `Harness::agent(agent("a1", "web"))` (or `waiting_agent`) adds an agent, `set_agents(…)` changes them and sends `AgentsChanged`, `queued()` lists what the tile queued, `badges()` and `asks()` give its newest sets, `answer(id, &[0])`, `answer_text(id, "…")` and `decline(id)` answer, `reply(id)` says what the tile replied, and `status()` gives the status it reports now (`None` before its first).
+The harness has a fake Pitwall side: `Harness::agent(agent("a1", "web"))` (or `waiting_agent`) adds an agent, `set_agents(…)` changes them and sends `AgentsChanged`, `queued()` lists what the tile queued, `badges()` and `asks()` give its newest sets, `answer(id, &[0])`, `answer_text(id, "…")` and `decline(id)` answer, `reply(id)` says what the tile replied, `agent_env()` gives the variables it sets on agents now, and `status()` gives the status it reports now (`None` before its first).
 
 ```rust
 let mut t = Harness::build(env!("CARGO_MANIFEST_DIR")).grant("agents.read").agent(waiting_agent("a2", "api")).open("main");

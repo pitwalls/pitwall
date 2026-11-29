@@ -144,16 +144,17 @@ fn the_palette_asks_for_a_commands_input_in_a_form_and_runs_it_as_the_user(cx: &
 }
 
 #[gpui::test]
-fn an_extensions_skill_reaches_the_projects_it_was_given_while_agents_may_use_it(cx: &mut TestAppContext) {
+fn an_extensions_skill_reaches_the_projects_it_is_on_for_while_agents_may_use_it(cx: &mut TestAppContext) {
     let t = TempDir::new("tile-skill");
     let _main = setup(&t, Some("---\nname: hello\ndescription: Show messages in Pitwall's Hello tile.\n---\nCall `hello__show_message` with a short message.\n"), cx);
     let file = t.path().join("engine/run/ext-skills/hello/SKILL.md");
-    assert!(cx.update(|cx| super::agents::skills(cx)).is_empty(), "given to no project yet");
-    cx.update(|cx| super::agents::set_skill_in("hello", "/work/alpha", true, cx));
+    // On for every project until one is unticked.
+    cx.update(|cx| super::agents::set_skill_in("hello", "/work/beta", false, cx));
     cx.run_until_parked();
     let skills = cx.update(|cx| super::agents::skills(cx));
     assert_eq!(skills.len(), 1);
-    assert_eq!((skills[0].id.as_str(), skills[0].projects.clone()), ("hello", vec!["/work/alpha".to_string()]));
+    assert_eq!((skills[0].id.as_str(), skills[0].all_but.clone()), ("hello", Some(vec!["/work/beta".to_string()])));
+    assert!(cx.update(|cx| super::agents::skill_in("hello", "/work/alpha", cx)) && !cx.update(|cx| super::agents::skill_in("hello", "/work/beta", cx)));
     let text = std::fs::read_to_string(&file).expect("waiting for agents");
     assert!(text.starts_with("---\nname: hello\n") && text.contains("This skill comes from the Hello tile installed in Pitwall") && text.contains("hello__show_message"), "{text}");
     let dirs = pitwall_core::rules::Dirs { base: t.path().join("engine") };
@@ -177,5 +178,5 @@ fn an_extensions_skill_reaches_the_projects_it_was_given_while_agents_may_use_it
     // Taken off the project.
     cx.update(|cx| super::agents::set_skill_in("hello", "/work/alpha", false, cx));
     cx.run_until_parked();
-    assert!(!file.exists());
+    assert!(pitwall_core::rules::ext_skills::for_project(&dirs, "/work/alpha").is_empty());
 }

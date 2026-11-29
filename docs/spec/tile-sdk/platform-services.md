@@ -308,3 +308,14 @@ Applied to agents started after the call; agents already running with
 an older set are "running agents that use an old setup"
 ([updates.md](../../extensions/updates.md)), handled as today. The page shows the names and values.
 
+**As built** ([plan](plan.md) 8a a6). "The projects the extension is on
+for" are the ticks on its card (Projects), which also decide where its
+skill for agents goes: every project is ticked, projects added later
+too; an unticked one is kept in `ui.json` (`projectsOff`, which replaced
+the opt-in `skillProjects`, carried over at start). The set is kept in
+`ui.json` (`agentVars`) so agents started before the tile runs again get
+it; `{setting:KEY}` takes the user's value, else the schema's default. A
+set is checked against the names the manifest lists now, so an update
+that drops a name drops that variable. The adapter-era `agentEnv` keeps
+working beside it until [plan](plan.md) 8c3 (its variables win a clash).
+

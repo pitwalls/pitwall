@@ -37,6 +37,20 @@ pub struct ExtSkill {
     pub text: String,
     /// The projects (folders) whose agents get it.
     pub projects: Vec<String>,
+    /// Every project's agents get it but these (folders): the projects the
+    /// extension is on for (its card's ticks). Over `projects` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_but: Option<Vec<String>>,
+}
+
+impl ExtSkill {
+    /// Agents of `project` get it.
+    pub fn for_project(&self, project: &str) -> bool {
+        match &self.all_but {
+            Some(off) => !off.iter().any(|p| same_folder(p, project)),
+            None => self.projects.iter().any(|p| same_folder(p, project)),
+        }
+    }
 }
 
 impl Dirs {
@@ -56,7 +70,7 @@ fn index(dirs: &Dirs) -> BTreeMap<String, ExtSkill> {
 /// go stale and are reapplied as usual.
 pub fn sync(dirs: &Dirs, list: &[ExtSkill]) {
     let root = dirs.ext_skills();
-    let keep: BTreeMap<String, ExtSkill> = list.iter().filter(|s| !s.projects.is_empty() && is_name(&s.id)).map(|s| (s.id.clone(), s.clone())).collect();
+    let keep: BTreeMap<String, ExtSkill> = list.iter().filter(|s| (!s.projects.is_empty() || s.all_but.is_some()) && is_name(&s.id)).map(|s| (s.id.clone(), s.clone())).collect();
     if keep.is_empty() {
         if root.exists() {
             let _ = std::fs::remove_dir_all(&root);
@@ -99,7 +113,7 @@ pub fn for_project(dirs: &Dirs, project: &str) -> Vec<(ExtSkill, PathBuf)> {
     let root = dirs.ext_skills();
     index(dirs)
         .into_values()
-        .filter(|s| s.projects.iter().any(|p| same_folder(p, project)))
+        .filter(|s| s.for_project(project))
         .map(|s| {
             let dir = root.join(&s.id);
             (s, dir)

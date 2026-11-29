@@ -63,7 +63,7 @@ pub use worker::TileHandle;
 /// Rust types (generated from `wit/`; each item's WIT doc comment says
 /// what it means).
 pub mod ui {
-    pub use crate::bindings::pitwall::tile::agents::{Agent, AgentState};
+    pub use crate::bindings::pitwall::tile::agents::{Agent, AgentState, EnvVar};
     pub use crate::bindings::pitwall::tile::asks::{Ask, Suggestion};
     pub use crate::bindings::pitwall::tile::badges::{Badge, Row};
     /// A row of a virtual list, table or tree (`Row` is a badge's row).
@@ -204,11 +204,11 @@ impl Grants {
 
     /// These grants without the acting ones (`net` and the tile's own
     /// server, `show`, `notify`, `agents.queue`, `agents.start`,
-    /// `agents.focus`, `files.write`): what an agent's `show`, `present` or `read` call
+    /// `agents.focus`, `agents.env`, `files.write`): what an agent's `show`, `present` or `read` call
     /// runs with (agent-tools.md §11.2).
     pub fn without_acting(&self) -> Grants {
         use pitwall_core::extensions::permissions as p;
-        let acting = [p::NET, p::SHOW, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::FILES_WRITE];
+        let acting = [p::NET, p::SHOW, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::AGENTS_ENV, p::FILES_WRITE];
         Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, ..self.clone() }
     }
 
@@ -499,6 +499,10 @@ pub enum UiRequest {
     /// project's files (`files.write`, `files.rename`…; `detail` names
     /// the project and the path), or one that was refused and why.
     Activity { method: String, detail: String, refused: Option<String> },
+    /// The variables it sets on agents now (`agents.set-env`, granted
+    /// `agents.env`): the whole set, checked against the names its
+    /// permission lists and its settings (never a secret).
+    AgentEnv(Vec<pitwall_core::extensions::env::Var>),
 }
 
 /// Rows of a virtual list, table or tree, as the tile returned them for
@@ -814,6 +818,17 @@ impl Drop for EpochTicker {
 #[cfg(test)]
 mod grants_tests {
     use super::*;
+
+    /// An agent's show, present or read tool must not change the
+    /// environment future agents start with, even if its tile may.
+    #[test]
+    fn show_and_read_calls_cannot_set_agent_variables() {
+        let grants = Grants::new(["agents.env", "agents.read"]);
+        assert!(grants.has("agents.env"), "the tile itself may set them");
+        let call = grants.without_acting();
+        assert!(!call.has("agents.env"));
+        assert!(call.has("agents.read"));
+    }
 
     /// `{setting:KEY}` in `net`'s hosts: the host of the address the user
     /// set, reached once `net` is granted; nothing until it is set.

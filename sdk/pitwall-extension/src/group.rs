@@ -5,9 +5,10 @@
 use crate::bindings::pitwall::tile as wit;
 use crate::host::{HostError, Tone};
 
-/// Pitwall's agents, and their Next up. Reading them needs the
-/// `agents.read` permission, queueing text `agents.queue`; without the
-/// grant a call returns [`HostError::Denied`].
+/// Pitwall's agents, their Next up and the variables they start with.
+/// Reading them needs the `agents.read` permission, queueing text
+/// `agents.queue`, setting variables `agents.env`; without the grant a
+/// call returns [`HostError::Denied`].
 ///
 /// ```ignore
 /// use pitwall_extension::prelude::*;
@@ -105,6 +106,36 @@ pub mod agents {
     /// ([`HostError::Busy`], the reason in the tile's Log).
     pub fn queue_add(agent: &str, text: impl AsRef<str>) -> Result<(), HostError> {
         wit::agents::queue_add(agent, text.as_ref()).map_err(HostError::from)
+    }
+
+    /// The most variables [`set_env`] takes.
+    pub const MAX_VARS: usize = 16;
+
+    /// Set these variables on the agents Pitwall starts from now on in the
+    /// projects the extension is on for (the ticks on its card in
+    /// Settings → Extensions): the whole set each time, as `(name, value)`
+    /// pairs; an empty slice sets none. Needs the `agents.env` permission,
+    /// whose `names` list every name it may set:
+    ///
+    /// ```json
+    /// "permissions": { "agents.env": { "reason": "So its plugin finds the server", "names": ["MY_URL", "MY_SESSION"] } }
+    /// ```
+    ///
+    /// A value is plain text, a plain setting (`{setting:KEY}`, never a
+    /// secret) or the agent's own identity: `{agent_name}`, `{agent_id}`
+    /// (its session, kept across restarts) and `{project}` (its project's
+    /// folder name), filled in for each agent. A name not listed, a secret
+    /// or another placeholder is [`HostError::Invalid`] with the reason
+    /// (also in the tile's Log), and the set stays as it was. Pitwall keeps
+    /// the set across restarts and shows it on the extension's card;
+    /// agents already running keep the variables they started with.
+    ///
+    /// ```ignore
+    /// agents::set_env(&[("MY_URL", "{setting:server}"), ("MY_SESSION", "{agent_id}")])?;
+    /// ```
+    pub fn set_env(vars: &[(&str, &str)]) -> Result<(), HostError> {
+        let list: Vec<wit::agents::EnvVar> = vars.iter().map(|(name, value)| wit::agents::EnvVar { name: name.to_string(), value: value.to_string() }).collect();
+        wit::agents::set_env(&list).map_err(HostError::from)
     }
 }
 

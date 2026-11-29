@@ -33,6 +33,7 @@ What every tile has, with no permission, reaches only its own things:
 | `projects.read` | Your projects' folders; badges on projects' rows | on | Low |
 | `files.read` | Reading the files of the project each of its tiles is open in, and following their changes. Never `.git`, never another project | on | Medium: what it reads, a `.env` file too, can reach the servers it may connect to |
 | `files.write` | Writing, making, renaming and moving to the Trash files of the project each of its tiles is open in. Never `.git` or Pitwall's own files | off | High: you and your agents run what is in your projects; a file it changes changes what runs next |
+| `agents.env` | Variables on the agents Pitwall starts from now on, in the projects ticked under Projects on its card. The permission screen lists the variable names as the extension wrote them; its card shows their values. A value is plain text, one of its own settings or the agent's name, session and project, never a secret. Names Pitwall or an agent uses for its own setup (`PATH`, `HOME`, `PITWALL_*`, loader and runtime variables like `LD_*`, `DYLD_*` and `NODE_OPTIONS`, proxies, `GIT_*`, an agent's own login and server variables like `ANTHROPIC_*`, `OPENAI_*`, `CLAUDE_*`, `CODEX_*`, `COPILOT_*`, `GITHUB_*`) are refused | off | Medium: an agent and the tools it runs read them; a value that points somewhere else changes where they connect |
 | `shortcut` | Keys that open one of its tiles from anywhere in Pitwall ([A shortcut to open a tile](ui.md#a-shortcut-to-open-a-tile)). Never Pitwall's own keys; you can change them in its card | off | Low: its keys open its tile instead of doing what they did before |
 
 Badges on sidebar rows and questions in the floating control need no permission: the extension declares them (`"badges": true`, `"asks": true`), and the permission screen lists them under "Adds to Pitwall" ("badges and short notes on agents' and projects' rows in the sidebar", "questions in the floating control, answered there or in its tile"). A connection status on its card (`"status": true`) needs none either.
@@ -88,6 +89,12 @@ An author can also share a tile as an unsigned package or as a folder. A folder 
 
 Such an extension comes from an "unsigned preview folder", and its install review and permission screen carry the warning "Unsigned, preview: only install tiles from people you trust". Nobody has checked who made it or what it contains. It runs in the same sandbox with the same limits as any tile, and it can do only what you grant it. A folder is never updated: installing a newer folder replaces it. An unsigned package shows "Unsigned: nobody vouches for this file" and installs only with Install unsigned. Installing from the address of a folder served over HTTPS is coming in this preview.
 
+With `agents.env` granted, its card shows what agents get under the permission, and a Projects list with a tick for each of your projects. Every project is ticked, those you add later too; untick one and agents started there get neither its variables nor its skill for agents. Agents already running keep the variables they started with: they are listed as running agents that use an old setup, and restarted as "After its updates, restart agents that use the old setup" says.
+
+![The agents.env permission with its names and the values agents get, dark](images/settings/agents-env-permission-dark.png) ![The same, light](images/settings/agents-env-permission-light.png)
+
+![The Projects ticks, one project unticked, dark](images/settings/agents-env-projects-dark.png) ![The same, light](images/settings/agents-env-projects-light.png)
+
 A tile loaded with `pitwall extension dev` is a development extension: it is listed as one in Settings → Extensions and runs from the author's folder, where it is.
 
 ## For authors
@@ -99,6 +106,7 @@ In `extension.json`, a permission's value is its reason, or an object with the r
 - `memory`: its size in MiB, more than 64 and at most 512: `"memory": { "reason": "To hold large diagrams", "mib": 128 }`.
 - `sql`: its size in MiB, more than 100 and at most 2048: `"sql": { "reason": "To keep a year of builds", "mib": 500 }`.
 - `net`: the hosts, at most 32: `"net": { "reason": "To read your builds", "hosts": ["ci.example.com"] }`. A host the user sets is named by its `url` setting, `"{setting:server}"` ([Platform services](platform-services.md)).
+- `agents.env`: the variable names, 1 to 16, upper-case letters, digits and `_`: `"agents.env": { "reason": "So its plugin finds the server", "names": ["MY_SERVER_URL", "MY_SESSION"] }`. The tile sets their values with `agents::set_env` ([Platform services](platform-services.md#variables-on-agents)). An update that adds a name asks the user again.
 - `notify`, `show`, `files.read`, `files.write` and `shortcut`: the reason alone (`shortcut` with a tile that has a `"shortcut"`).
 
 In the tile, `cx.is_granted("memory")` and `cx.granted()` say what the user granted. When it changes, the tile hears `Event::GrantsChanged`, and by default it renders again. A call that needs a permission the tile wasn't granted fails with `HostError::Denied`; the tile should carry on without it and say what is missing.

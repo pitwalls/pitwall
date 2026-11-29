@@ -61,4 +61,26 @@ interface agents {
   /// queued per agent every 10 seconds (`busy`); `invalid` for an agent
   /// that isn't there.
   queue-add: func(agent: string, text: string) -> result<_, host-error>;
+
+  /// A variable for agents (`set-env`): its name, one the `agents.env`
+  /// permission lists, and its value as a template.
+  record env-var {
+    name: string,
+    /// Plain text, a plain setting (`{setting:KEY}`, never a secret), and
+    /// the agent's own identity: `{agent_name}`, `{agent_id}` (Pitwall's
+    /// id for its session, kept across restarts), `{project}` (its
+    /// project's folder name). Filled in for each agent; one line, at most
+    /// 1 000 characters.
+    value: string,
+  }
+
+  /// Set these variables on the agents Pitwall starts from now on in the
+  /// projects the extension is on for (the ticks on its card): the whole
+  /// set each time, at most 16; an empty list sets none. Needs the
+  /// `agents.env` permission (`host-error.denied` without it); a name it
+  /// doesn't list, a secret setting, another placeholder or a brace is
+  /// `invalid`, with the reason in its Log. Pitwall keeps the set across
+  /// restarts and shows it on the extension's card; running agents started
+  /// under another set are "running agents that use an old setup".
+  set-env: func(vars: list<env-var>) -> result<_, host-error>;
 }

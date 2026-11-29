@@ -15,6 +15,7 @@
 
 pub mod actions;
 pub mod adapter;
+pub mod agent_env;
 pub mod agent_setup;
 pub mod calls;
 pub mod catalog;
@@ -126,6 +127,10 @@ pub fn start(root: Option<&std::path::Path>, engine: Option<pitwall_core::engine
         calls::set_api(s, cx);
     }
     connections::migrate(cx);
+    if let Some(e) = self::engine(cx) {
+        let projects: Vec<String> = e.projects().list().into_iter().map(|p| p.path).collect();
+        agent_env::migrate_projects(&projects, cx);
+    }
     follow(cx);
 }
 
@@ -174,6 +179,8 @@ pub fn follow(cx: &mut App) {
             e.set_extension_env(env_sources(cx));
             calls::sync_queue(&e, cx);
         }
+        // Components' variables on agents (`agents.env`).
+        agent_env::sync(cx);
         // Extensions' skills for agents, for the projects given them.
         crate::tiles::agents::sync_skills(cx);
         // Which setup agents start under now: the ones before are stale.
@@ -553,6 +560,8 @@ pub fn set_found(found: Vec<Found>, cx: &mut App) {
     cx.set_global(Installed { dir: None, found: Rc::new(found), bundle, dev: Rc::default() });
 }
 
+#[cfg(test)]
+mod agent_env_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

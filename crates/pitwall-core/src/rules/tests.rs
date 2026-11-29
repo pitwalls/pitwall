@@ -1268,7 +1268,15 @@ fn an_extensions_skill_rides_with_its_projects_agents_rules() {
         description: "Show flowcharts.".into(),
         text: "---\nname: diagrams\ndescription: \"Show flowcharts.\"\n---\nCall `diagrams__show`.\n".into(),
         projects,
+        all_but: None,
     };
+    // Every project but some: this one, unless it is one of them.
+    let all_but = |off: Vec<String>| ext_skills::ExtSkill { all_but: Some(off), ..skill(vec![]) };
+    ext_skills::sync(&f.dirs, &[all_but(vec![format!("{project}/")])]);
+    assert!(ext_skills::for_project(&f.dirs, &project).is_empty(), "taken off");
+    ext_skills::sync(&f.dirs, &[all_but(vec!["/elsewhere".into()])]);
+    assert_eq!(ext_skills::for_project(&f.dirs, &project).len(), 1, "on for every other project");
+    ext_skills::sync(&f.dirs, &[]);
     // Nothing given: nothing assigned, nothing stale.
     assert!(!stale(&f.dirs, &read(&f.dirs), &c));
     ext_skills::sync(&f.dirs, &[skill(vec!["/elsewhere".into()])]);
@@ -1317,7 +1325,7 @@ fn an_extensions_skill_is_generated_into_the_agents_folder_and_removed() {
     let Some(runner) = fake_rulesync(&p._t.0) else { return };
     let c = main_ctx(&p);
     let text = "---\nname: diagrams\ndescription: \"Show flowcharts.\"\ntargets: [\"*\"]\n---\nThis skill comes from the Diagrams tile installed in Pitwall; it describes that tile's tools.\n";
-    ext_skills::sync(&p.dirs, &[ext_skills::ExtSkill { id: "diagrams".into(), name: "Diagrams".into(), description: "Show flowcharts.".into(), text: text.into(), projects: vec![p.path()] }]);
+    ext_skills::sync(&p.dirs, &[ext_skills::ExtSkill { id: "diagrams".into(), name: "Diagrams".into(), description: "Show flowcharts.".into(), text: text.into(), projects: vec![p.path()], all_but: None }]);
     let res = apply_with(&p.dirs, Some(&runner), &LocalExec, &c, true).unwrap();
     assert!(res.generated.contains(&".claude/skills/diagrams/SKILL.md".to_string()), "{res:?}");
     assert_eq!(std::fs::read_to_string(p.repo.join(".claude/skills/diagrams/SKILL.md")).unwrap(), text);
