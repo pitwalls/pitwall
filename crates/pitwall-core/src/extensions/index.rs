@@ -80,10 +80,11 @@ pub const MAX_TEXT: usize = 500;
 pub const STALE_AFTER_DAYS: u64 = 14;
 
 /// The index repository on GitHub that Pitwall reads by default
-/// (`owner/name`). It doesn't exist yet: see marketplace.md §7.8.
+/// (`owner/name`). See marketplace.md §7.8 for launch readiness.
 pub const OFFICIAL_REPO: &str = "pitwalls/pitwall-extensions";
-/// Where the official index's built files are.
-pub const OFFICIAL_BASE: &str = "https://raw.githubusercontent.com/pitwalls/pitwall-extensions/main/dist/v1/";
+/// Where publish.yml deploys the official index's built files. They are
+/// Pages artifacts, not committed under the repository's dist/ folder.
+pub const OFFICIAL_BASE: &str = "https://pitwalls.github.io/pitwall-extensions/v1/";
 /// The official index's public keys (current and next, packaging.md
 /// §6.2), base64 as the second line of a `minisign.pub`. None yet: the
 /// owner makes them when the index repository is created
