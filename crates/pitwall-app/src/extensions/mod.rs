@@ -16,6 +16,8 @@
 pub mod actions;
 pub mod adapter;
 pub mod agent_env;
+pub mod programs;
+mod program_download;
 pub mod agent_setup;
 pub mod calls;
 pub mod catalog;
@@ -187,6 +189,7 @@ pub fn follow(cx: &mut App) {
         }
         // Components' variables on agents (`agents.env`).
         agent_env::sync(cx);
+        programs::reconcile(cx);
         // Extensions' skills for agents, for the projects given them.
         crate::tiles::agents::sync_skills(cx);
         // Which setup agents start under now: the ones before are stale.
@@ -372,6 +375,7 @@ pub fn inboxes(cx: &App) -> Vec<Manifest> {
 
 /// Pitwall quits: every adapter is killed.
 pub fn quit(cx: &mut App) {
+    programs::quit(cx);
     if let Some(h) = hub::try_hub(cx) {
         h.update(cx, |h, _| h.quit());
     }
@@ -568,6 +572,8 @@ pub fn set_found(found: Vec<Found>, cx: &mut App) {
 
 #[cfg(test)]
 mod agent_env_tests;
+#[cfg(test)]
+mod programs_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

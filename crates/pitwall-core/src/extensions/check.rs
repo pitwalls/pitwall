@@ -453,7 +453,10 @@ pub fn does(m: &Manifest, path: Option<&str>) -> Vec<Does> {
             .permissions
             .iter()
             .map(|p| match super::permissions::unavailable_why(&p.name) {
-                None => format!("{}: {}", p.name, p.reason),
+                None => {
+                    let listed = super::permissions::listed(m, &p.name);
+                    if listed.is_empty() { format!("{}: {}", p.name, p.reason) } else { format!("{}: {}\n    {}", p.name, p.reason, listed.join("\n    ")) }
+                },
                 Some(why) => format!("{}: {} ({why}: never granted here)", p.name, p.reason),
             })
             .collect::<Vec<_>>();
@@ -471,7 +474,7 @@ pub fn does(m: &Manifest, path: Option<&str>) -> Vec<Does> {
     }
     match &m.adapter {
         Some(a) => push("While it is on, it runs this in its folder:".to_string(), vec![line(&a.command)]),
-        None if m.service.is_none() => push("It runs no program of its own.".to_string(), vec![]),
+        None if m.service.is_none() && m.programs.is_none() => push("It runs no program of its own.".to_string(), vec![]),
         None => {}
     }
     if let Some(s) = &m.service {
@@ -1439,6 +1442,17 @@ mod tests {
         std::fs::create_dir_all(d.join("test")).unwrap();
         std::fs::write(d.join(MANIFEST), manifest).unwrap();
         d
+    }
+
+    #[test]
+    fn check_lists_program_patterns_and_agent_variable_names_as_written() {
+        let m = super::super::parse(r#"{"v":2,"id":"helper","name":"Helper","permissions":{"programs":{"reason":"Local helper","commands":[{"command":"helper","args":["say","*"]}],"downloads":["https://files.example.com/releases/*"]},"agents.env":{"reason":"Plugin address","names":["HELPER_URL"]}}}"#).unwrap();
+        let report = Report { does: does(&m, None), ..Default::default() }.text();
+        assert!(report.contains("helper say '*'"), "{report}");
+        assert!(report.contains("Download: https://files.example.com/releases/*"), "{report}");
+        assert!(report.contains("HELPER_URL"), "{report}");
+        assert!(!report.contains("It runs no program of its own"), "{report}");
+        assert!(super::super::parse(r#"{"v":2,"id":"helper","name":"Helper","permissions":{"programs":{"reason":"Local helper","commands":[{"command":"python3","args":["**"]}]}}}"#).unwrap_err().contains("Shells and interpreters"));
     }
 
     #[test]

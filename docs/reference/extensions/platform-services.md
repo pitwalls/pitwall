@@ -379,7 +379,13 @@ The badge shows only while the tile runs. With `"badge": true`, Pitwall keeps th
 
 In tests, `toolbar()` gives the badge, tooltip and whether the popover is open; `click_toolbar(project)` presses the button and `click_in_popover(key)` clicks inside the popover.
 
-## Its own server
+## Programs and local servers
+
+With the off-by-default `programs` permission, a component asks Pitwall to run a command once or keep a named process group running. Each exact resolved command asks Run, Always or Deny. `programs::Command` builds argv directly, with optional environment references and a folder under `{data}`. Completion is `Event::ProgramFinished`; supervised changes are `Event::ProgramChanged`. A supervised loopback `listen` address gives the component HTTP reach only while that approved program is running. Stop, revoke, off, update, removal and quit end that reach.
+
+`programs::download` fetches a SHA-256-pinned HTTPS file to a new destination under `{data}`, optionally unpacking with the host's bounded readers. Running it still asks. See [Programs and servers](servers.md) for manifest patterns, private one-shot output, limits, lifecycle and harness examples.
+
+## Its own server (legacy)
 
 An extension with a `service` (a program Pitwall keeps running, such as the server its agents talk to) reaches that server from its tile without `net` ([Servers in extensions](servers.md)):
 

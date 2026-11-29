@@ -365,6 +365,12 @@ pub enum Event {
     ProjectChanged(String),
     /// A secret was saved or removed by the user; its value stays in Pitwall.
     SecretChanged { key: String, set: bool },
+    /// A supervised native program changed state.
+    ProgramChanged(crate::programs::Changed),
+    /// A one-shot run ended, with redacted output.
+    ProgramFinished(crate::programs::Finished),
+    /// A pinned download finished.
+    DownloadFinished(crate::programs::Downloaded),
 }
 
 /// A listener's event: what the SDK hands a closure made with

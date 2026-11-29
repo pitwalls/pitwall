@@ -38,7 +38,7 @@ pub const DEV_RELOAD: &str = "extension.devReload";
 pub const REPO: &str = "https://github.com/pitwalls/pitwall";
 
 /// The interfaces of `pitwall:tile@0.1.0` a component may import.
-const INTERFACES: [&str; 18] = ["types", "ui", "log", "tasks", "storage", "settings", "agents", "badges", "asks", "net", "sql", "notify", "show", "toolbar", "service", "agent-tools", "files", "status"];
+const INTERFACES: [&str; 19] = ["types", "ui", "log", "tasks", "storage", "settings", "agents", "badges", "asks", "net", "sql", "notify", "show", "toolbar", "service", "agent-tools", "files", "status", "programs"];
 
 // ---- new --------------------------------------------------------------------
 
@@ -696,7 +696,7 @@ mod tests {
     /// use all of them between them, pass.
     #[test]
     fn every_interface_of_the_world_is_provided() {
-        for f in ["hello", "blocks", "questions", "services"] {
+        for f in ["hello", "blocks", "questions", "services", "files", "settings", "programs"] {
             let wasm = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pitwall-tile-host/tests/fixtures").join(f).join("tile.wasm");
             let shape = inspect(&std::fs::read(wasm).unwrap()).unwrap();
             assert!(shape.imports.iter().all(|i| provided(i)), "{f}: {shape:?}");

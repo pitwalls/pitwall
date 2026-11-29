@@ -31,6 +31,7 @@ pub(crate) type Sink = Box<dyn FnMut(TileOutput) + Send>;
 /// threads: their answers).
 pub(crate) enum Msg {
     Event(Event),
+    Program(crate::programs::Reply),
     OpenView(ViewSpec),
     SetContent(String, Content),
     CloseView(String),
@@ -102,6 +103,15 @@ impl TileHandle {
 
     /// Shown or hidden (runtime.md §2.3: hidden pauses timers and renders;
     /// the guest gets `visibility`).
+    /// Deliver a program event or its current loopback addresses.
+    pub fn program_reply(&self, reply: crate::programs::Reply) -> bool {
+        if let crate::programs::Reply::Listening(addresses) = &reply {
+            let mut live = self.secret_reach.write().unwrap_or_else(|e| e.into_inner());
+            if live.programs_allowed { live.programs = addresses.iter().filter(|a| a.ip().is_loopback()).copied().collect(); }
+        }
+        self.post(Msg::Program(reply))
+    }
+
     pub fn set_visible(&self, visible: bool) -> bool {
         self.post(Msg::Visible(visible))
     }
@@ -121,7 +131,11 @@ impl TileHandle {
     pub fn set_grants(&self, grants: Grants) -> bool {
         // Secret-bearing sends observe a revoke immediately, even while
         // the component is busy and has not handled the queued update.
-        *self.secret_reach.write().unwrap_or_else(|e| e.into_inner()) = grants.reach();
+        let mut live = self.secret_reach.write().unwrap_or_else(|e| e.into_inner());
+        let mut reach = grants.reach();
+        if reach.programs_allowed && live.programs_allowed { reach.programs = live.programs.clone(); }
+        *live = reach;
+        drop(live);
         self.post(Msg::Grants(grants))
     }
 
@@ -247,6 +261,8 @@ struct Worker<'a> {
     views: BTreeMap<String, View>,
     dirty: BTreeSet<String>,
     visible: bool,
+    background: bool,
+    last_background_tick: Instant,
     /// When the current batch of messages was taken (a frame's `took`).
     batch: Instant,
     /// Reserved keys a frame bound, told in the Log once each.
@@ -327,6 +343,7 @@ impl<'a> Worker<'a> {
             setting_defs: manifest.settings.clone(),
             grant_settings: manifest.grant_settings.iter().chain(&manifest.net_setting_hosts).cloned().collect(),
             settings_data: data.clone(),
+            programs: crate::programs::Programs { permission: manifest.programs.clone(), data: extension_data_dir(data_dir, ext.id()), ..Default::default() },
             settings: data.settings(),
             secret_data: data.clone(),
             secrets: inner.config.secrets.clone(),
@@ -366,7 +383,7 @@ impl<'a> Worker<'a> {
             StopReason::Crashed(why) => StopReason::LoadFailed(why),
             other => other,
         })?;
-        let mut w = Worker { store, tile, sink, rx, data, views: BTreeMap::new(), dirty: BTreeSet::new(), visible: options.visible, batch: Instant::now(), told_keys: HashSet::new(), row_asks: Vec::new(), appended: BTreeMap::new(), held: BTreeMap::new(), setup: manifest.contributes.setup.as_ref().map(|s| s.view.clone()) };
+        let mut w = Worker { store, tile, sink, rx, data, views: BTreeMap::new(), dirty: BTreeSet::new(), visible: options.visible, background: manifest.programs.is_some() && options.grants.has(pitwall_core::extensions::permissions::PROGRAMS), last_background_tick: options.clock.now(), batch: Instant::now(), told_keys: HashSet::new(), row_asks: Vec::new(), appended: BTreeMap::new(), held: BTreeMap::new(), setup: manifest.contributes.setup.as_ref().map(|s| s.view.clone()) };
         let cx = InitContext {
             extension: ext.id().to_string(),
             version: manifest.version.clone().unwrap_or_default(),
@@ -421,7 +438,9 @@ impl<'a> Worker<'a> {
             }
             // A virtual clock's timers fire only when it is moved.
             let manual = self.store.data().clock.is_manual();
-            let timer = if self.visible && !manual { self.store.data().next_due() } else { None };
+            let timer = if (self.visible || self.background) && !manual {
+                self.store.data().next_due().map(|at| if self.visible { at } else { at.max(self.last_background_tick + Duration::from_secs(1)) })
+            } else { None };
             let held = if manual { None } else { self.held.values().min().copied() };
             let due = match (timer, held) {
                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -444,8 +463,9 @@ impl<'a> Worker<'a> {
             for msg in batch {
                 self.apply(msg)?;
             }
-            if self.visible {
-                let now = self.store.data().clock.now();
+            let now = self.store.data().clock.now();
+            if self.visible || (self.background && now >= self.last_background_tick + Duration::from_secs(1)) {
+                if !self.visible { self.last_background_tick = now; }
                 for id in self.store.data_mut().due_timers(now) {
                     self.handle(Event::Timer(id))?;
                 }
@@ -484,7 +504,19 @@ impl<'a> Worker<'a> {
                 r
             }
             Msg::Theme(t) => self.handle(Event::Theme(t)),
+            Msg::Program(reply) => {
+                if let Some(event) = self.store.data_mut().program_reply(reply) { self.handle(event)?; }
+                Ok(())
+            }
             Msg::Grants(g) => {
+                self.background = self.store.data().programs.permission.is_some() && g.has(pitwall_core::extensions::permissions::PROGRAMS);
+                let g = if g.has(pitwall_core::extensions::permissions::PROGRAMS) {
+                    g.with_program_servers(self.store.data().grants.program_servers.clone())
+                } else {
+                    self.store.data_mut().programs.tasks.clear();
+                    self.store.data_mut().programs.statuses.clear();
+                    g
+                };
                 let names = g.names();
                 let dropped = self.store.data_mut().set_grants(g);
                 self.handle(Event::GrantsChanged(names))?;
@@ -607,8 +639,9 @@ impl<'a> Worker<'a> {
             return Ok(());
         };
         let end = self.store.data().clock.now() + time;
-        while self.visible {
-            let Some(next) = self.store.data().next_due().filter(|n| *n <= end) else { break };
+        while self.visible || self.background {
+            let Some(next) = self.store.data().next_due().map(|at| if self.visible { at } else { at.max(self.last_background_tick + Duration::from_secs(1)) }).filter(|n| *n <= end) else { break };
+            if !self.visible { self.last_background_tick = next; }
             m.advance_to(next);
             for id in self.store.data_mut().due_timers(next) {
                 self.handle(Event::Timer(id))?;
@@ -897,7 +930,7 @@ mod secret_tests {
     fn revoking_secret_reach_does_not_wait_for_the_worker() {
         let (tx, rx) = mpsc::channel();
         let reach = Arc::new(std::sync::RwLock::new(crate::net::Reach {
-            hosts: pitwall_core::extensions::net::parse_hosts(&["api.example.com"]).unwrap(), own_server: None,
+            hosts: pitwall_core::extensions::net::parse_hosts(&["api.example.com"]).unwrap(), own_server: None, ..Default::default()
         }));
         let handle = TileHandle { id: "hello".into(), tx, stop: Arc::new(AtomicBool::new(false)), secret_reach: reach.clone(), thread: None };
         assert!(reach.read().unwrap().check(&url::Url::parse("https://api.example.com").unwrap()).is_ok());

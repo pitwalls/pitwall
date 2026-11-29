@@ -48,7 +48,7 @@ export const EXTENSION_PAGES = [
   ["extensions-marketplace", "marketplace.md", "/docs/extensions/marketplace/", "Marketplace"],
   ["extensions-publishing", "publishing.md", "/docs/extensions/publishing/", "Publishing"],
   ["extensions-platform-services", "platform-services.md", "/docs/extensions/platform-services/", "Platform services"],
-  ["extensions-servers", "servers.md", "/docs/extensions/servers/", "Servers in extensions"],
+  ["extensions-servers", "servers.md", "/docs/extensions/servers/", "Programs and servers"],
   ["extensions-wit", "wit.md", "/docs/extensions/wit/", "WIT reference 0.1"],
   ["extensions-for-agents", "for-agents.md", "/docs/extensions/for-agents/", "For coding agents"],
 ];

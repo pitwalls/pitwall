@@ -99,6 +99,7 @@ pub mod tools;
 /// [`tools`]). `export!` finds it.
 pub use pitwall_extension_macros::tools;
 pub mod widgets;
+pub mod programs;
 
 pub use element::{button, div, h_flex, icon, icon_button, input, secret_field, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, SecretField, Interactive, IntoElement, ParentElement, Text};
 pub use blocks::{code_view, diff_view, diff_view_unified, CodeView, DiffView};
@@ -149,6 +150,7 @@ pub mod prelude {
     pub use crate::host::{log, settings, storage, ui, HostError, Tone};
     pub use crate::services::{net, notify, service, show, sql, toolbar};
     pub use crate::files;
+    pub use crate::programs;
     pub use crate::style::{px, relative, rems, Length, Styled, Token};
     pub use crate::tile::{Content, Cx, SavedState, Tile, Timer, ViewInfo};
     pub use crate::SETUP_VIEW;

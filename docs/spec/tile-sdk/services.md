@@ -41,7 +41,7 @@ commands the component may ask for, as patterns:
   "programs": {
     "reason": "To run Agention's server on this computer and set up its plugin in your agents",
     "commands": [
-      { "command": "npm", "args": ["install", "--prefix", "{data}/server", "@wayfarerlabs/agention@*"] },
+      { "command": "npm", "args": ["install", "--prefix", "{data}/server", "@wayfarerlabs/agention@3.0.0"] },
       { "command": "{data}/server/node_modules/.bin/agention", "args": ["**"] },
       { "command": "claude", "args": ["plugin", "**"] },
       { "command": "codex", "args": ["plugin", "**"] }
@@ -55,14 +55,15 @@ commands the component may ask for, as patterns:
   `<data>/extension-data/<id>/`). Nothing else: no `sh -c`, no paths
   elsewhere.
 - `args` match one by one: a literal, `*` for any one argument, `**`
-  for any rest (last only). `{data}` and `{setting:KEY}` are filled in
+  for any rest (last only). Wildcards must fill a whole argument; embedded
+  globs such as `package@*` are refused. `{data}` and `{setting:KEY}` are filled in
   before matching.
 - At most 16 patterns. `pitwall extension check` refuses a pattern
   whose command is a shell or interpreter with `**` (`sh`, `bash`,
   `zsh`, `cmd`, `powershell`, `node`, `python`…), since that is any
   program.
 
-**WIT** (`programs`, sketch):
+**WIT** (`programs`; records live in `types`, imported here with aliases):
 ```wit
 interface programs {
   use types.{host-error};
@@ -71,9 +72,10 @@ interface programs {
   record command {
     program: string, args: list<string>, env: list<env-var>,
     cwd: option<string>,            // relative to {data}; default {data}
+    private-output: bool,          // transient completion only; no Log
   }
   enum state { asking, starting, running, exited, failed, stopped, denied }
-  record status { state: state, pid: option<u32>, exit: option<s32>, why: option<string> }
+  record info { state: state, pid: option<u32>, exit: option<s32>, why: option<string> }
 
   /// Run once to the end. A task; `program-finished(task, exit, stdout, stderr)`
   /// follows, each output cut to 1 MiB. ≤ 4 at once, ≤ 10 min each.
@@ -82,7 +84,7 @@ interface programs {
   /// `listen` (loopback only) lets the component reach it over `net`.
   start: func(name: string, cmd: command, listen: option<string>) -> result<_, host-error>;
   stop: func(name: string);
-  status: func(name: string) -> status;
+  status: func(name: string) -> info;
   /// Fetch a file whose SHA-256 the component pins; unpack into {data}.
   download: func(url: string, sha256: string, to: string, unpack: unpack) -> result<u32, host-error>;
   enum unpack { none, zip, tar-gz, gzip }
@@ -102,7 +104,12 @@ with **Run** (this time), **Always** (this exact line) and **Deny**. A
 supervised program's sheet says "and keep it running". The call waits
 in `asking`. "Always" lines are listed on the extension's page with
 Remove. A line that changes (a setting, an update, another version in
-the arguments) asks again. The component never sees the user's PATH.
+the arguments) asks again. Run timeout, supervision, output privacy and the
+loopback address are also part of the approval. Before spawning, the host
+rechecks the live grant, current settings, patterns and resolved path. A
+changed valid line asks again; a newly disallowed line is refused. Removing
+an Always line affects future requests, not an already running process.
+The component never sees the user's PATH.
 
 **How it runs.**
 - In its own process group (a job on Windows), as the user, with a
@@ -111,13 +118,19 @@ the arguments) asks again. The component never sees the user's PATH.
   the secure store; the component never holds it, and it is taken out
   of Log lines.
 - stdout and stderr go to the extension's Log (a 500-line ring per
-  program); a one-shot run also returns them to the component.
+  program, at most 4 KiB per line); a one-shot run also returns them to
+  the component, bounded to 1 MiB per stream. `Command::private_output()`
+  suppresses Log and returns output once in a transient completion, never
+  Activity, status snapshots or the SDK completion's Debug. The host drops
+  its capture after delivery. Authors must consume and discard one-time
+  credentials rather than save or display them.
 - Supervised programs (≤ 4 per extension) stop when the extension is
   turned off, updated or removed, or when Pitwall quits; their state is
   on the page with Stop, Restart and Log. A program already listening
   on the `listen` address when asked to start is left alone and
   reported `running` with `pid: none` ("running elsewhere", as the
-  service did).
+  service did), but only after that exact start command is approved.
+  Stop and revoke remove reach without killing the unrelated process.
 - `listen` gives the component `http://` access to exactly that
   loopback address while the program is running, without a `net`
   grant: the replacement of the service's automatic loopback grant.
@@ -128,14 +141,28 @@ the arguments) asks again. The component never sees the user's PATH.
   in its code, so a release can't change under it). Unpacked under
   `{data}` with Pitwall's own archive reader (no paths out, no links),
   executables marked. Running the result still needs a matching
-  command pattern and the confirmation.
+  command pattern and the confirmation. Every redirect must match a
+  declared pattern. Downloads and one-shot runs share four pending slots;
+  compressed and unpacked bytes are each limited to 50 MiB. The destination
+  must be new; hash, archive or revocation failure leaves none installed.
+  ZIP/tar preserve executable bits; bare/gzip files are marked executable.
+
+**Hidden lifecycle (as built).** A live `programs` grant keeps the component
+instance and its programs alive while its views are hidden or closed.
+Events continue; hidden timers coalesce to at most one tick a second and
+hidden views never render. Revoking the grant immediately stops programs
+and removes their loopback reach, then ordinary hidden-instance lifecycle
+resumes. This grants no unrelated background capability.
 
 **Updates.** `safe_update` stops the extension's programs, backs up
 `{data}` (≤ 2 GiB, as today), installs, and starts the new component,
 which starts its programs again. A failure puts the old files and the
 backup back. There is no per-extension backup command; the programs are
 stopped, so a copy of the folder is consistent (SQLite files with their
-WAL).
+WAL). Pending downloads are cancelled and included in the stop barrier, so
+temporary unpacked files cannot race backup or removal. If cleanup has not
+finished within the bounded wait, the files and data are kept and the
+operation asks to be retried after stopping finishes.
 
 **Trust.** The permission screen says **"Runs programs on your
 computer"** with the patterns as written; Browse marks such extensions

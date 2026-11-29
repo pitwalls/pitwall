@@ -60,6 +60,12 @@ interface agents {
   /// of the extension's items wait in one agent's Next up and one is
   /// queued per agent every 10 seconds (`busy`); `invalid` for an agent
   /// that isn't there.
+  /// Use for event-driven nudges: identify the changed item and how to
+  /// read it, so the agent need not poll for events. Success means queued,
+  /// not delivered or acted on. Automatic sending also needs the agent's
+  /// Auto-send setting and waits for a settled Idle/Done session; it does
+  /// not interrupt Working agents or restart Stopped agents. This call
+  /// does not grant a background lifetime or an inbound event listener.
   queue-add: func(agent: string, text: string) -> result<_, host-error>;
 
   /// A variable for agents (`set-env`): its name, one the `agents.env`

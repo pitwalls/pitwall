@@ -57,6 +57,8 @@
 mod canvas;
 mod files;
 mod widgets;
+mod programs;
+pub use programs::Output as ProgramOutput;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -197,6 +199,7 @@ pub struct Harness {
     /// the files it starts with.
     project: Option<String>,
     project_files: Vec<(String, Vec<u8>)>,
+    programs: programs::Fake,
 }
 
 /// The toolbar button as the tile left it ([`Session::toolbar`]).
@@ -217,8 +220,13 @@ pub struct ToolbarState {
 impl Harness {
     /// The extension in `dir`, already built (its component where its
     /// manifest names it).
+    /// A fake native program. This table is the only execution backend in the harness.
+    pub fn program(mut self, name: &str, output: ProgramOutput) -> Self { self.programs.outputs.insert(name.into(), output); self }
+    pub fn program_elsewhere(mut self, address: &str) -> Self { self.programs.elsewhere.insert(address.parse().expect("a loopback address")); self }
+    pub fn download_bytes(mut self, url: &str, bytes: Vec<u8>) -> Self { self.programs.downloads.insert(url.into(), bytes); self }
+
     pub fn load(dir: impl AsRef<Path>) -> Harness {
-        Harness { dir: dir.as_ref().to_path_buf(), settings: Vec::new(), secrets: HashMap::new(), grants: Vec::new(), state: None, visible: true, wall: false, stored: BTreeMap::new(), methods: agents::methods(), net: FakeFetcher::new(), own_server: None, project: None, project_files: Vec::new() }
+        Harness { dir: dir.as_ref().to_path_buf(), settings: Vec::new(), secrets: HashMap::new(), grants: Vec::new(), state: None, visible: true, wall: false, stored: BTreeMap::new(), methods: agents::methods(), net: FakeFetcher::new(), own_server: None, project: None, project_files: Vec::new(), programs: programs::Fake::default() }
     }
 
     /// The extension in `dir`, built first with [`build`]. Panics with the
@@ -392,7 +400,9 @@ impl Harness {
         if let Some(info) = service_info(&ext, self.own_server) {
             handle.set_service(info);
         }
+        let programs = self.programs;
         let mut s = Session {
+            programs,
             _data: data,
             host,
             secrets,
@@ -575,6 +585,7 @@ fn key_paths(f: &Frame) -> Vec<String> {
 /// A running tile, with what it has shown, logged and asked for so far.
 pub struct Session {
     secrets: Arc<FakeSecrets>,
+    programs: programs::Fake,
     _data: tempfile::TempDir,
     host: TileHost,
     ext: Extension,
@@ -741,7 +752,10 @@ impl Session {
                 println!("[tile {:?}] {}", l.level, l.message);
                 self.log.push(l);
             }
-            TileOutput::Ui(r) => self.ui.push(r),
+            TileOutput::Ui(r) => {
+                if let UiRequest::Program(request) = &r { self.program_request(request.clone()); }
+                self.ui.push(r);
+            },
             TileOutput::StateSaved(b) => self.saved = Some(b),
             TileOutput::Stopped(r) => self.stopped = Some(r),
             TileOutput::Preparing | TileOutput::Started { .. } => {}
@@ -850,6 +864,7 @@ impl Session {
     /// due meanwhile fire in order, each at its time, while the tile is
     /// shown); on the wall clock by waiting.
     pub fn advance(&mut self, time: Duration) -> &mut Self {
+        self.advance_programs(time);
         if self.clock.is_manual() {
             self.check_running();
             assert!(self.handle.advance(time), "the tile isn't running");
@@ -1713,6 +1728,7 @@ impl Session {
     /// with `files.read`, its badges on agents or projects go with
     /// `agents.read` or `projects.read`.
     pub fn revoke(&mut self, name: &str) -> &mut Self {
+        if name == "programs" { self.stop_programs(); }
         self.grants.retain(|g| g != name);
         self.check_running();
         self.handle.set_grants(self.grants_now(&self.ext));

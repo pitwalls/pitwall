@@ -1122,6 +1122,9 @@ pub fn handle<T: Tile>(event: wit::Event) -> bool {
             wit::Event::FilesChanged(c) => tile.on_event(&Event::FilesChanged { watch: crate::files::WatchId(c.watch), paths: c.paths }, cx),
             wit::Event::ProjectChanged(view) => tile.on_event(&Event::ProjectChanged(view), cx),
             wit::Event::SecretChanged(s) => tile.on_event(&Event::SecretChanged { key: s.key, set: s.set }, cx),
+            wit::Event::ProgramChanged(event) => tile.on_event(&Event::ProgramChanged(event.into()), cx),
+            wit::Event::ProgramFinished(event) => tile.on_event(&Event::ProgramFinished(event.into()), cx),
+            wit::Event::DownloadFinished(event) => tile.on_event(&Event::DownloadFinished(event.into()), cx),
         }
         std::mem::take(&mut cx.notified)
     })

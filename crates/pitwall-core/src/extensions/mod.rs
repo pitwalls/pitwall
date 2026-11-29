@@ -49,6 +49,7 @@ pub mod activity;
 pub mod check;
 pub mod downloads;
 pub mod env;
+pub mod programs;
 pub mod index;
 pub mod install;
 pub mod keys;
@@ -223,6 +224,8 @@ pub struct Manifest {
     /// Format 2: the variables its component may set on agents with the
     /// `agents.env` permission ([`env`]), as the manifest lists them.
     pub env_names: Vec<String>,
+    /// Format 2: native programs and downloads, requested by the component.
+    pub programs: Option<programs::Permission>,
 }
 
 /// A permission a manifest asks for, and why, in the extension's words.
@@ -486,6 +489,7 @@ impl Manifest {
             grant_settings: vec![],
             sql_mib: None,
             env_names: vec![],
+            programs: None,
         }
     }
 
@@ -1002,6 +1006,7 @@ pub fn parse_for(text: &str, pitwall: &str) -> Result<Manifest, String> {
     let grant_settings = setting_fields::grant_keys(obj.get("permissions"));
     let sql_mib = if format >= 2 { parse_sql(obj.get("permissions"))? } else { None };
     let env_names = if format >= 2 { env::parse_names(obj.get("permissions"))? } else { vec![] };
+    let programs = if format >= 2 { programs::parse(obj.get("permissions"), &settings)? } else { None };
     // Each tile tool's name, as agents get it, within what they take.
     for t in contributes.tiles.iter().filter(|t| t.agents) {
         tools::check_mcp_name(id, None)?;
@@ -1043,7 +1048,7 @@ pub fn parse_for(text: &str, pitwall: &str) -> Result<Manifest, String> {
     }
     check_web_views(&contributes, &settings)?;
     let Listing { tagline, categories, homepage, repository, license, screenshots } = listing;
-    Ok(Manifest { id: id.to_string(), name, version, demo, docs, icon, icon_file, description, tagline, categories, homepage, repository, license, screenshots, settings, adapter, agent_env, match_agents, actions, source, format, pitwall: min_pitwall, permissions, contributes, service, update, memory_mib, net_hosts, net_setting_hosts, grant_settings, sql_mib, env_names })
+    Ok(Manifest { id: id.to_string(), name, version, demo, docs, icon, icon_file, description, tagline, categories, homepage, repository, license, screenshots, settings, adapter, agent_env, match_agents, actions, source, format, pitwall: min_pitwall, permissions, contributes, service, update, memory_mib, net_hosts, net_setting_hosts, grant_settings, sql_mib, env_names, programs })
 }
 
 /// The longest tagline.

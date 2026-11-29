@@ -1,0 +1,20 @@
+package pitwall:tile@0.1.0;
+
+/// Native programs, outside the tile sandbox. Needs `programs`, its
+/// declared patterns, and the user's approval of every exact command.
+interface programs {
+  use types.{host-error, program-env-value as env-value, program-env-var as env-var, program-command as command, program-state as state, program-status as info, program-changed as changed, program-finished as finished, program-downloaded as downloaded};
+  enum unpack { none, zip, tar-gz, gzip }
+
+  /// Run once, at most four at once and ten minutes; output is cut to
+  /// one MiB per stream. Returns a task even while approval is pending.
+  run: func(cmd: command, timeout-ms: u32) -> result<u32, host-error>;
+  /// Keep a named process group running, with 1/5/30 s restart delays.
+  /// A loopback listen address is reachable only while it runs.
+  start: func(name: string, cmd: command, listen: option<string>) -> result<_, host-error>;
+  stop: func(name: string);
+  status: func(name: string) -> info;
+  /// HTTPS, a declared download pattern, SHA-256, then a new destination
+  /// under the extension's data folder. Never the user's other files.
+  download: func(url: string, sha256: string, to: string, unpack: unpack) -> result<u32, host-error>;
+}
