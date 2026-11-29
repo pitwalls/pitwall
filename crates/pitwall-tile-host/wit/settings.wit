@@ -34,4 +34,7 @@ interface settings {
   /// when the manifest names one (`contributes.setup`), where the user
   /// sets these (for a "Set up" button when something it needs isn't set).
   open: func();
+
+  /// Whether this declared secret is set; never returns its value.
+  secret-set: func(key: string) -> bool;
 }

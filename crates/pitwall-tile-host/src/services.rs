@@ -50,7 +50,7 @@ impl net::Host for HostState {
         if self.fetches.len() >= MAX_FETCHES {
             return Err(FetchError::TooLarge);
         }
-        let out = match crate::net::check(request, &reach) {
+        let mut out = match crate::net::check(request, &reach) {
             Ok(o) => o,
             Err(e) => {
                 if let FetchError::Denied(host) = &e {
@@ -59,6 +59,21 @@ impl net::Host for HostState {
                 return Err(e);
             }
         };
+        let mut references = false;
+        for h in &out.headers {
+            if let Some((key, _)) = crate::net::secret_reference(&h.value) {
+                if !self.setting_defs.iter().any(|d| d.key == key && d.kind == pitwall_core::extensions::SettingKind::Secret) {
+                    return Err(FetchError::Invalid("a header reference must name a declared secret setting".into()));
+                }
+                references = true;
+            }
+        }
+        if references {
+            out.secret_headers = Some(crate::net::SecretHeaders { extension: self.extension.clone(), store: self.secrets.clone(), reach: self.secret_reach.clone(), used: Default::default() });
+            // Refuse immediately too, so the component gets the refusal
+            // without any request handed to a fetcher.
+            out.headers_for_send()?;
+        }
         let id = self.next_fetch;
         self.next_fetch = self.next_fetch.wrapping_add(1).max(1);
         // The host as a refusal names it, should its reach be taken back.

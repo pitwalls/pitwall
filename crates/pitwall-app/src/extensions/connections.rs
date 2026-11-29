@@ -217,7 +217,7 @@ pub fn set_secret(id: &str, key: &str, secret: Option<String>, cx: &mut App, don
                 let model = crate::accounts::model(cx);
                 err = model.update(cx, |m, cx| m.set_connection_secret(&c.id, &key, set, cx)).err();
                 if let Some(t) = crate::tiles::try_tiles(cx) {
-                    t.update(cx, |t, cx| t.secrets_changed(&ext, cx));
+                    t.update(cx, |t, cx| t.secret_changed(&ext, &key, set, cx));
                 }
             }
             done(err, cx);

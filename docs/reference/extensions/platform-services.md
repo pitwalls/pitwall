@@ -90,7 +90,37 @@ Each setting has a `key`, a `type`, a `label`, and optionally a `default`, a `pl
 
 `settings::get(key)` returns the value as a `Value` (`Text`, `Number` or `Flag`): what the user set, else the manifest's default, else `None`. A secret is never returned by `get`.
 
-`settings::secret(key)` reads a secret from the system's secure store, and returns `None` when the user hasn't set it. Keep a secret in memory only: never store it, log it or show it.
+Use `settings::secret_set(key)` to learn whether a secret is set, and a
+[secure field](components-forms.md#secure-field) in the Setup view to let
+the user enter or remove it. The component receives only
+`Event::SecretChanged { key, set }`, without the value.
+
+For HTTP, reference the secret instead of reading it:
+
+```rust
+let request = net::Request::get("https://api.example.com/items")
+    .bearer("apiKey");
+// Or: .secret_header("X-API-Key", "apiKey")
+```
+
+At the WIT boundary, an entire header value `bearer(apiKey)` means
+`Bearer <value>`; `secret(apiKey)` means the raw value. These two forms
+are reserved for references. Pitwall checks that the key is a declared
+secret and resolves it only for an explicitly granted `net` host,
+immediately before each send, including redirects. A missing secret or
+invalid header value is refused. A denied destination sends nothing;
+the legacy own-server bypass does not authorize secret headers.
+
+Known secret values are redacted from Log lines and request error text.
+A server that echoes a secret in its response can still give that value
+to the component; use hosts you trust with the credential. Ordinary tile
+visuals can imitate a secure field, so enter credentials only through
+Pitwall's field behavior on the extension's page.
+
+The legacy `settings::secret(key)` still returns the value for existing
+tiles until the adapter migration removes it (plan 8c4). New extensions
+should use references; the legacy API is not a guarantee that components
+cannot read their own secrets.
 
 `settings::open()` opens the extension's page in the Extensions tile, at its Setup view when it has one (below), for a "Set up" button when something the tile needs isn't set.
 

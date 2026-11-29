@@ -204,3 +204,27 @@ Every control has `.disabled(true)`: drawn dimmed, no clicks, no keys, no Tab st
 ```
 
 - **Test.** The snapshot shows `disabled` and `readonly`; the harness panics when a test changes a disabled control, as the user can't.
+
+## Secure field
+
+A Setup view places `secret_field(key)` where the user sets a declared
+`secret` setting. Pitwall owns this field: it masks typing, saves on
+Enter or blur, and offers Paste, Replace and Remove. The saved value is
+never drawn or sent to the component. Its appearance is host-controlled.
+
+```rust
+secret_field("apiKey").id("api-key").placeholder("API key")
+```
+
+Use `settings::secret_set("apiKey")` to learn whether it is set, and
+`Event::SecretChanged { key, set }` to react to a save or removal. There
+is no `value` or text-change listener on a secure field. Ordinary
+`input` fields are for non-secret text and send their changes to the
+component. A field naming a key that is not a declared secret shows an
+error instead of accepting input.
+
+![Secure field before entry, dark](images/settings/secure-field-unset-dark.png)
+![Secure field saved, light](images/settings/secure-field-saved-light.png)
+
+Tests use `session.enter_secret("api-key", Some("test-key"))` (or `None`
+to remove it); snapshots include only the key and set/unset state.

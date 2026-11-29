@@ -761,8 +761,8 @@ extension's tiles name, so the manifest must declare at least one tile.
 Its content grows up to 560 px, then scrolls inside. Settings' compact
 rows open the extension's page in the Extensions tile. A Setup view
 replaces the generated settings form; extensions without one retain
-that form until item 8c4 removes it. The secure and setting fields below
-are still planned (8a a2 and a3).
+that form until item 8c4 removes it. The secure field below is built in 8a a2; the setting field is planned
+(8a a3).
 
 **The secure field** (`secret-field`):
 ```wit
@@ -775,8 +775,11 @@ Set: "Saved in your keychain" (Credential Manager, the keyring) with
 Replace and Remove; the value is never shown or sent. The component
 gets `secret-changed(key, set)`. The field refuses a `key` that isn't a
 `secret` in the schema (drawn as an error box in dev mode). Its look
-is reserved: tiles can't draw the lock mark or that line, and the
-harness checks that a tile's own input never carries them.
+is drawn by the host; its text is never an ordinary input's value or
+change event. A tile can imitate visible text, icons or canvas shapes,
+so the mark is not an unforgeable credential indicator. The host-owned
+field's storage and event path, and the extension's host-drawn header,
+are the trust boundary; never enter a secret into an ordinary tile input.
 
 **The setting field** (`setting-field`): the same idea for
 grant-bearing settings (a `url` named by `{setting:KEY}`): a host-drawn

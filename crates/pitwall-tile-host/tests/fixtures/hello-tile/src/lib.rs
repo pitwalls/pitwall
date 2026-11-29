@@ -22,6 +22,7 @@ mod widgets;
 #[derive(Default)]
 struct Hello {
     clicks: u32,
+    secret_events: u32,
     ticks: u32,
     typed: String,
     content: String,
@@ -208,6 +209,7 @@ impl Tile for Hello {
                     cx.notify();
                 }
             }
+            Event::SecretChanged { .. } => { self.secret_events += 1; cx.notify(); }
             Event::ToolCancelled(_) => {
                 self.cancelled += 1;
                 cx.notify();
@@ -231,6 +233,8 @@ impl Hello {
             .id("setup")
             .gap(px(12.0))
             .p(px(14.0))
+            .child(secret_field("token").id("token-field").placeholder("API key"))
+            .child(text(format!("Secret set: {}; changes: {}", settings::secret_set("token"), self.secret_events)).id("secret-state"))
             .child(text("Hello greets you in its tiles and counts your clicks.").id("setup-intro").text_color(Token::Text2))
             .child(key_values().entry("Greeting", greeting).entry("Clicks", self.clicks.to_string()).id("setup-facts"))
             .child(

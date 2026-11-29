@@ -705,6 +705,9 @@ interface types {
   }
 
   /// What a node is.
+  /// A host-owned field: its value never crosses into the component.
+  record secret-field { key: string, placeholder: option<string> }
+
   variant element {
     /// A box: a flex container with no look of its own beyond its
     /// styles. The usual root.
@@ -817,6 +820,8 @@ interface types {
     line-chart(line-chart),
     /// A row of coloured segments, one per run (CI runs, deploys).
     status-timeline(status-timeline),
+    /// A secret kept by the host, never delivered as input text.
+    secret-field(secret-field),
   }
 
   /// The events a node can ask for, each with the handler it should
@@ -1188,6 +1193,9 @@ interface types {
   }
 
   /// Something that happened, sent to `guest.handle`.
+  /// A secret was saved or removed, without its value.
+  record secret-change { key: string, set: bool }
+
   variant event {
     /// A node with a `click` listener was clicked.
     click(click),
@@ -1298,6 +1306,8 @@ interface types {
     /// was moved to another space): read `files.project` again. Its
     /// watches on the old project ended.
     project-changed(view-id),
+    /// A secret was saved or removed by the user.
+    secret-changed(secret-change),
   }
 
   /// What the tile gets when it starts.

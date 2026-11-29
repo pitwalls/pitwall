@@ -213,6 +213,11 @@ pub mod storage {
 /// form and sends [`Event::SettingsChanged`](crate::events::Event) when
 /// they change.
 pub mod settings {
+    /// Whether the declared secret is set, without reading its value.
+    pub fn secret_set(key: &str) -> bool {
+        crate::bindings::pitwall::tile::settings::secret_set(key)
+    }
+
     use super::wit::settings;
     use super::HostError;
 

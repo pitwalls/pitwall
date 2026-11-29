@@ -183,3 +183,19 @@ fn a_revoke_drops_the_fetch_on_its_way() {
     t.settle();
     assert_eq!(status(&t), "fetch failed: not allowed to reach api.example.com", "the late answer isn't delivered");
 }
+
+#[test]
+fn secret_headers_are_host_resolved_and_ungranted_destinations_send_nothing() {
+    let mut t = Harness::load(services()).secret("token", "fixture-api-key-91").respond("https://api.example.com/secret", 200, "ok").open("main");
+    t.click_key("do/fetch-secret");
+    assert!(t.requests().is_empty(), "no grant: nothing sent");
+    t.grant("net").click_key("do/fetch-secret");
+    assert_eq!(status(&t), "fetched 200: ok");
+    assert!(t.requests()[0].headers.iter().any(|h| h.name == "Authorization" && h.value == "Bearer fixture-api-key-91"));
+    assert!(!t.text_snapshot().contains("fixture-api-key-91"));
+    t.click_key("do/fetch-secret-other").click_key("do/fetch-secret-unknown");
+    assert_eq!(t.requests().len(), 1, "neither an ungranted host nor an undeclared key is sent");
+    t.click_key("do/log-secret");
+    assert!(!t.log_text().contains("fixture-api-key-91"), "{}", t.log_text());
+    assert!(t.log_text().contains("[redacted]"));
+}

@@ -75,6 +75,7 @@ fn setup_shots() {
         crate::ui_state::init(None, cx);
         crate::extensions::init(Some(r2.clone()), cx);
         catalog::set_bundle(None, cx);
+        crate::accounts::model(cx).update(cx, |m, _| m.set_paths(pitwall_core::paths::Paths::new(r2.clone())));
         cx.set_global(crate::tiles::DataDir(r2));
         crate::settings::data::set_page(cx, Page::Extensions);
         crate::ui_state::update(cx, |s| *s = s.clone().set_extension("hello", true).set_extension("plain", true));
@@ -121,6 +122,12 @@ fn setup_shots() {
     cx.update(|cx| settings.update(cx, |v, cx| v.show_extension_detail(Some("hello"), cx)));
     settle(&mut cx, "its Setup view", &mut |cx| drawn(cx, &settings));
     shoot(&mut cx, "page");
+    shoot(&mut cx, "secure-unset");
+    cx.update(|cx| crate::extensions::connections::set_settings_secret("hello", "token", Some("fixture-key-42".into()), cx, |error, _| assert!(error.is_none())));
+    settle(&mut cx, "its saved secure field", &mut |cx| settings.read(cx).setup_view_shown().is_some_and(|(_, v)| v.read(cx).texts().iter().any(|t| t.contains("Secret set: true"))));
+    shoot(&mut cx, "secure-saved");
+    cx.update(|cx| crate::extensions::connections::set_settings_secret("hello", "token", None, cx, |error, _| assert!(error.is_none())));
+    settle(&mut cx, "its cleared secure field", &mut |cx| settings.read(cx).setup_view_shown().is_some_and(|(_, v)| v.read(cx).texts().iter().any(|t| t.contains("Secret set: false"))));
 
     // Its component stopped.
     let main = cx.update(|cx| cx.new(|cx| TileView::new("hello", "main", cx)));

@@ -247,3 +247,17 @@ fn agents_read_act_and_the_user_undoes() {
     assert!(t.call_from_file("claude", "show_message", Some("file"), json!({}), &big).is_ok());
     assert!(t.find_text(&format!("claude: {big}")).is_some());
 }
+
+#[test]
+fn secure_fields_only_send_set_state() {
+    let mut s = Harness::load(hello()).setup();
+    assert!(s.text_snapshot().contains("Secret set: false; changes: 0"));
+    let field = s.find_key("token-field").unwrap();
+    assert!(field.node.on.is_empty(), "no text listeners on a host-owned field");
+    s.enter_secret("token-field", Some("fixture-secret-93"));
+    assert!(s.text_snapshot().contains("Secret set: true; changes: 1"));
+    assert!(!s.text_snapshot().contains("fixture-secret-93"));
+    assert!(!format!("{:?}", s.log()).contains("fixture-secret-93"));
+    s.enter_secret("token-field", None);
+    assert!(s.text_snapshot().contains("Secret set: false; changes: 2"));
+}

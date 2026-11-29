@@ -1024,6 +1024,13 @@ impl Tiles {
         self.settings_changed(id);
     }
 
+    /// One declared secret changed: keep the legacy bulk refresh and
+    /// send only its key and presence to the component.
+    pub fn secret_changed(&mut self, id: &str, key: &str, set: bool, cx: &mut Context<Self>) {
+        self.secrets_changed(id, cx);
+        self.send(id, ui::Event::SecretChanged(ui::SecretChange { key: key.to_string(), set }));
+    }
+
     /// Give each running component its grants as they are now, when they
     /// changed since it was last told (permissions.md §5.4): a switch on
     /// the card, a permission an update added allowed there, a setting

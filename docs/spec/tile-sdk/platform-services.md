@@ -278,6 +278,19 @@ the component. A service that answers with the secret in its body
 defeats this; that is the service's bug, and the threat model says so
 ([5.5](permissions.md#55-threat-model-and-outside-review)).
 
+**As built (8a a2).** `secret-field` is host-owned, masked, and saves on
+Enter or blur; Paste, Replace and Remove never deliver an input-change
+event. `settings.secret-set` and `secret-changed(key, set)` expose presence
+only. Header references are reserved whole strings `secret(key)` and
+`bearer(key)`, with SDK `Request::secret_header` and `Request::bearer`.
+Only declared secret keys are accepted. A current explicit `net` host
+grant is checked before each send, including redirects; the legacy own
+server exception does not authorize secret headers. Known secret values
+are redacted from Log and request errors. The value-returning legacy
+`settings.secret` remains until 8c4; programs' environment references
+come with 8a a4. Arbitrary tile visuals remain capable of imitation, as
+[the threat model](permissions.md#55-threat-model-and-outside-review) notes.
+
 **The Setup view.** One of the component's views, named in the manifest:
 ```json
 "contributes": { "setup": { "view": "setup" } }
