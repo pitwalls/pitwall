@@ -48,7 +48,7 @@ pub fn refused(name: &str) -> Option<&'static str> {
     const SETUP: [&str; 13] = ["PATH", "HOME", "SHELL", "USER", "LOGNAME", "TERM", "COLORTERM", "PWD", "TMPDIR", "LANG", "IFS", "ENV", "BASH_ENV"];
     const RUNTIME: [&str; 12] = ["NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "RUBYOPT", "RUBYLIB", "PERL5OPT", "PERL5LIB", "ZDOTDIR", "JAVA_TOOL_OPTIONS"];
     const TRUST: [&str; 4] = ["SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"];
-    const KINDS: [&str; 14] = ["ANTHROPIC_", "OPENAI_", "CLAUDE_", "CODEX_", "GEMINI_", "GOOGLE_", "AWS_", "COPILOT_", "GITHUB_", "CURSOR_", "AMP_", "QWEN_", "OPENCODE_", "AIDER_"];
+    const KINDS: [&str; 15] = ["ANTHROPIC_", "OPENAI_", "CLAUDE_", "CODEX_", "GEMINI_", "GOOGLE_", "AWS_", "COPILOT_", "GITHUB_", "GH_", "CURSOR_", "AMP_", "QWEN_", "OPENCODE_", "AIDER_"];
     if name.starts_with("PITWALL_") {
         return Some("Pitwall's own");
     }
@@ -263,7 +263,7 @@ mod tests {
         assert!(p(r#"["lower"]"#).unwrap_err().contains("upper-case"));
         assert!(p(r#"["X-Y"]"#).unwrap_err().contains("upper-case"));
         assert!(p(r#"["X", "X"]"#).unwrap_err().contains("twice"));
-        for reserved in ["PATH", "HOME", "PITWALL_TOKEN", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "HTTPS_PROXY", "NO_PROXY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GITHUB_TOKEN", "CURSOR_API_KEY", "AMP_API_KEY", "QWEN_API_KEY", "OPENCODE_CONFIG", "AIDER_OPENAI_API_KEY", "GIT_SSH_COMMAND"] {
+        for reserved in ["PATH", "HOME", "PITWALL_TOKEN", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "HTTPS_PROXY", "NO_PROXY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GITHUB_TOKEN", "GH_TOKEN", "CURSOR_API_KEY", "AMP_API_KEY", "QWEN_API_KEY", "OPENCODE_CONFIG", "AIDER_OPENAI_API_KEY", "GIT_SSH_COMMAND"] {
             assert!(p(&format!(r#"["{reserved}"]"#)).unwrap_err().contains("may not set"), "{reserved}");
         }
         let many: Vec<String> = (0..17).map(|i| format!("\"X_{i}\"")).collect();
