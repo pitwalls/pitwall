@@ -174,6 +174,18 @@ fn cases(fixture: &Value, path: &Path) -> Vec<Value> {
         if let Some(size) = fixture.get("size") {
             assert!(size.as_array().is_some_and(|s| s.len() == 2 && s.iter().all(|n| n.as_f64().is_some_and(|n| n > 0.))), "{at}: size must hold two positive numbers");
         }
+        if let Some(upgrade) = fixture.get("upgrade_from") {
+            assert!(upgrade.is_object() && upgrade["manifest"].is_object(), "{at}: upgrade_from needs an old manifest object");
+            if let Some(data) = upgrade.get("data") {
+                let data=data.as_object().unwrap_or_else(||panic!("{at}: upgrade_from data must be an object of strings"));
+                for (key,value) in data {
+                    assert!(value.is_string(),"{at}: upgrade_from data values must be strings");
+                    crate::settings::extensions::upgrade_preservation_tests::fixture_data_path(Path::new("fixture-data"),key);
+                }
+            }
+            if let Some(permissions)=upgrade.get("permissions") {assert!(permissions.as_array().is_some_and(|p|p.iter().all(|p|p.as_str().is_some_and(|p|!p.is_empty()))),"{at}: upgrade_from permissions must be names");}
+            if let Some(shot)=upgrade.get("shot") {assert!(shot.as_str().is_some_and(|s|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b"_-".contains(&b))),"{at}: upgrade_from shot must use letters, digits, underscore or hyphen");}
+        }
         let steps = fixture["steps"].as_array().filter(|s| !s.is_empty()).unwrap_or_else(|| panic!("{at}: steps must be a nonempty array"));
         for step in steps {
             assert!(step["see"].as_array().is_some_and(|v| !v.is_empty() && v.iter().all(Value::is_string)), "{at}: each step needs nonempty see strings");
@@ -207,11 +219,14 @@ fn run_case(dir: &Path, fixture: &Value) {
     let t = TempDir::new("shipped-tiles");
     let root = t.path().join("data");
     let src = pitwall_core::paths::Paths::new(root.clone()).extensions_dir().join(&id);
-    std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("extension.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
-    for tile in manifest["contributes"]["tiles"].as_array().into_iter().flatten() {
-        let wasm = tile["wasm"].as_str().unwrap();
-        std::fs::copy(dir.join(wasm), src.join(wasm)).unwrap_or_else(|e| panic!("{id}: its {wasm}: {e}"));
+    let upgrade = fixture.get("upgrade_from").map(|from| crate::settings::extensions::upgrade_preservation_tests::prepare_upgrade_from(&manifest,from,dir,&root,t.path()));
+    if upgrade.is_none() {
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("extension.json"),serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        for tile in manifest["contributes"]["tiles"].as_array().into_iter().flatten() {
+            let wasm=tile["wasm"].as_str().unwrap();
+            std::fs::copy(dir.join(wasm),src.join(wasm)).unwrap_or_else(|e|panic!("{id}: its {wasm}: {e}"));
+        }
     }
 
     let agents = fixture["steps"].as_array().into_iter().flatten().any(|s| s.get("agentEnv").is_some()).then(|| {
@@ -228,6 +243,11 @@ fn run_case(dir: &Path, fixture: &Value) {
         crate::ui_state::init(None, cx);
         crate::extensions::init(Some(r2), cx);
         catalog::set_bundle(None, cx);
+        if let Some(offer)=&upgrade {
+            crate::extensions::index::set_setup(None,cx);
+            crate::extensions::set_test_secret_store(Arc::new(crate::platform::secrets::Memory::default()),cx);
+            catalog::set_bundle(offer.folder.parent().map(Path::to_path_buf),cx);
+        }
         cx.set_global(super::DataDir(root.clone()));
         let paths = pitwall_core::paths::Paths::new(root.clone());
         crate::accounts::model(cx).update(cx, |m, _| m.set_paths(paths));
@@ -288,6 +308,24 @@ fn run_case(dir: &Path, fixture: &Value) {
         }
     });
     cx.run_until_parked();
+    if let Some(offer)=&upgrade {
+        settle(&mut cx,"old fixture secret metadata",&mut |cx|fixture["secrets"].as_object().into_iter().flat_map(|s|s.keys()).all(|key|crate::extensions::connections::settings_secrets_set(&id,cx).contains(key)));
+        assert!(errors.lock().unwrap().is_empty(),"{id}: old secret storage failed");
+        let snapshot=cx.update(|cx|crate::settings::extensions::upgrade_preservation_tests::UpgradeSnapshot::capture(&root,&id,&fixture["upgrade_from"],cx));
+        cx.update(|cx|settings.update(cx,|v,cx| {
+            v.show_extension_detail(Some(&id),cx);
+            v.fixture_review_upgrade(&id,offer.clone(),cx);
+        }));
+        settle(&mut cx,"native upgrade review",&mut |cx|settings.read(cx).fixture_upgrade_review(&id).is_some());
+        snapshot.assert_review(&cx.update(|cx|settings.read(cx).fixture_upgrade_review(&id).unwrap()));
+        if let Some(name)=fixture["upgrade_from"]["shot"].as_str() {shot(&mut cx,shell.into(),name);}
+        cx.update(|cx|settings.update(cx,|v,cx|v.fixture_apply_upgrade(&id,cx)));
+        settle(&mut cx,"native update completed",&mut |cx| {
+            assert!(settings.read(cx).fixture_upgrade_error(&id).is_none(),"{id}: native update failed: {:?}",settings.read(cx).fixture_upgrade_error(&id));
+            crate::extensions::manifest_of(&id,cx).and_then(|m|m.version)==offer.manifest.version
+        });
+        cx.update(|cx|snapshot.assert_kept(cx));
+    }
     assert!(errors.lock().unwrap().is_empty(), "{id}: {:?}", errors.lock().unwrap());
     let i2 = id.clone();
     cx.update(|cx| {
@@ -448,4 +486,31 @@ fn fixture_cases_are_independent_and_keep_the_original_single_case_shape() {
 #[should_panic(expected = "cases must be a nonempty array")]
 fn empty_fixture_cases_have_a_clear_error() {
     cases(&serde_json::json!({"cases":[]}), Path::new("app.json"));
+}
+
+#[test]
+#[should_panic(expected="upgrade_from data path must be relative without traversal")]
+fn upgrade_fixture_cases_reject_data_traversal() {
+    cases(&serde_json::json!({"tile":"main","upgrade_from":{"manifest":{},"data":{"../outside":"x"}},"steps":[{"see":["Ready"]}]}),Path::new("app.json"));
+}
+
+#[test]
+fn shipped_fixture_upgrade_keeps_old_key_data_and_new_permission_review() {
+    let source=Path::new(env!("CARGO_MANIFEST_DIR")).join("../pitwall-tile-host/tests/fixtures/questions");
+    let t=TempDir::new("upgrade-fixture-source");
+    let mut fresh:Value=serde_json::from_slice(&std::fs::read(source.join("extension.json")).unwrap()).unwrap();
+    fresh["version"]=serde_json::json!("3.0.0");
+    fresh["permissions"]["programs"]=serde_json::json!({"reason":"Manage a fixture server","commands":[{"command":"fixture-never-run","args":["--version"]}]});
+    let mut old=fresh.clone();
+    old["version"]=serde_json::json!("2.0.0");
+    old["permissions"].as_object_mut().unwrap().remove("programs");
+    old["permissions"].as_object_mut().unwrap().remove("agents.env");
+    old["service"]=serde_json::json!({"label":"Fixture server","run":["fixture-never-run","--data","{data}"],"ready":{"line":"fixture-ready"}});
+    std::fs::write(t.path().join("extension.json"),serde_json::to_vec_pretty(&fresh).unwrap()).unwrap();
+    std::fs::copy(source.join("tile.wasm"),t.path().join("tile.wasm")).unwrap();
+    let fixture=serde_json::json!({"tile":"main","settings":{"server":"{url}"},"secrets":{"token":"fixture-upgrade-private-key"},
+        "upgrade_from":{"manifest":old,"data":{"state/queue.db":"fixture-old-queue\n"},"permissions":["programs","agents.env"]},
+        "steps":[{"see":["Release 0.9"]},{"click":"env/set","see":["Variables set: 3"],
+            "agentEnv":{"RELEASE_URL":"{url}","RELEASE_AGENT":"{project}","RELEASE_SESSION":"{agent_id}"}}]});
+    run_case(t.path(),&cases(&fixture,Path::new("app.json"))[0]);
 }

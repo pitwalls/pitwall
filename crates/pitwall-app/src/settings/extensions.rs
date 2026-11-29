@@ -1716,7 +1716,7 @@ mod update_tests;
 #[cfg(test)]
 mod package_tests;
 #[cfg(test)]
-mod upgrade_preservation_tests;
+pub(crate) mod upgrade_preservation_tests;
 #[cfg(test)]
 mod package_shots;
 #[cfg(test)]
