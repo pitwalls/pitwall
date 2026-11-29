@@ -1,0 +1,112 @@
+{
+  "tile": "main",
+  "settings": {
+    "server": "{url}"
+  },
+  "secrets": {
+    "apiKey": "test-operator-key"
+  },
+  "size": [
+    1024,
+    640
+  ],
+  "server": [
+    {
+      "method": "GET",
+      "path": "/api/operator/v1/sessions",
+      "body": {
+        "agents": [
+          {
+            "agent": "builder",
+            "sessions": [
+              {
+                "session": "agent-one",
+                "status": {
+                  "state": "working",
+                  "title": "Prepare release"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/operator/v1/threads",
+      "body": {
+        "threads": [
+          {
+            "agent": "builder",
+            "session": "agent-one",
+            "number": 7,
+            "title": "Release approval",
+            "last_seq": 3,
+            "unread": 1,
+            "open_asks": {
+              "count": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/operator/v1/s/builder/agent-one/threads/7",
+      "body": {
+        "thread": {
+          "agent": "builder",
+          "session": "agent-one",
+          "number": 7,
+          "title": "Release approval",
+          "last_seq": 3,
+          "unread": 1,
+          "open_asks": {
+            "count": 1
+          }
+        },
+        "messages": [
+          {
+            "seq": 3,
+            "live": true,
+            "text": "The release is ready to review.",
+            "asks": [
+              {
+                "number": 2,
+                "question": "Publish this release?",
+                "suggestions": [
+                  {
+                    "label": "Publish",
+                    "description": "Make the release available"
+                  },
+                  {
+                    "label": "Wait",
+                    "description": "Keep it in review"
+                  }
+                ],
+                "multiple": false,
+                "impact": "blocking",
+                "open": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/operator/v1/wait",
+      "hold": true
+    }
+  ],
+  "steps": [
+    {
+      "see": [
+        "Agention",
+        "builder / agent-one",
+        "Publish this release?"
+      ],
+      "shot": "inbox"
+    }
+  ]
+}
