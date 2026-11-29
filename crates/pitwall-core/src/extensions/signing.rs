@@ -156,7 +156,8 @@ mod tests {
         let mut document: Value = serde_json::from_str(text).unwrap(); document[field] = value; document.to_string()
     }
     fn hex<const N: usize>(text: &str) -> [u8; N] {
-        let bytes: Vec<u8> = text.as_bytes().chunks_exact(2).map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(), 16).unwrap()).collect();
+        assert_eq!(text.len(),N*2);
+        let bytes: Vec<u8> = text.as_bytes().as_chunks::<2>().0.iter().map(|s| u8::from_str_radix(std::str::from_utf8(s).unwrap(), 16).unwrap()).collect();
         bytes.try_into().unwrap()
     }
     #[test]
