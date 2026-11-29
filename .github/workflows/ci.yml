@@ -301,3 +301,37 @@ jobs:
       - name: cargo test (cli) — not yet ported
         continue-on-error: true
         run: cargo test -p pitwall-cli
+
+  web:
+    # The React UI is the website's live demo (src/README.md): type-check,
+    # build and unit-test it, then build the site that embeds it.
+    name: Web demo (build + test) and website
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            website/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+
+      # The build also renders the Extensions docs (includes, WIT reference,
+      # /sdk/llms.txt) and checks every internal link and anchor in dist/
+      # (website/README.md, "Docs pipeline"); external links are not requested.
+      - name: Website build (with the live demo) and link check
+        working-directory: website
+        run: |
+          pnpm install --frozen-lockfile --ignore-workspace
+          pnpm test
+          pnpm build --base /${{ github.event.repository.name }}/
