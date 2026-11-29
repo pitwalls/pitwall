@@ -27,4 +27,10 @@ interface show {
   /// per tile: a later call adds a tab to it. `invalid` for a path that
   /// isn't absolute. As `file`, it only shows.
   view: func(path: string, line: option<u32>) -> result<_, host-error>;
+
+  /// Open an HTTPS (or loopback HTTP) URL in the user's external browser.
+  /// Unlike web, this creates no tile or stored location. Pitwall doesn't
+  /// record the URL in its Log, Activity or Debug output. The browser has
+  /// its own history/privacy behavior. Useful for one-time sign-in links.
+  browser: func(url: string) -> result<_, host-error>;
 }

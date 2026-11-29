@@ -600,6 +600,13 @@ pub mod show {
         super::wit::show::web(url).map_err(HostError::from)
     }
 
+    /// Open an HTTPS (or loopback HTTP) link in the external browser.
+    /// Pitwall keeps no tile, location or URL in its logs. The browser
+    /// controls its own history. Requires the `show` permission.
+    pub fn browser(url: &str) -> Result<(), HostError> {
+        super::wit::show::browser(url).map_err(HostError::from)
+    }
+
     /// Show the file at `path` (absolute) in Pitwall's file viewer,
     /// scrolled to `line` (1 is the first), as an agent's `show_files`
     /// shows files: with its folder's tree (its git repository's) and git

@@ -133,6 +133,12 @@ impl Tile for Services {
             .child(b(cx, "restart", "Restart the server", |t, _| {
                 service::restart();
                 t.status = "restart asked".into();
+            }))
+            .child(b(cx, "browser", "Open browser", |t, _| {
+                t.status = said("browser", show::browser("https://example.com/sign-in/one-time-token"));
+            }))
+            .child(b(cx, "browser-bad", "Refuse unsafe link", |t, _| {
+                t.status = said("browser", show::browser("javascript:one-time-token"));
             }));
         v_flex()
             .gap_2()

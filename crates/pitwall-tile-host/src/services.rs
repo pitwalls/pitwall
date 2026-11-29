@@ -181,6 +181,25 @@ impl notify::Host for HostState {
 }
 
 impl show::Host for HostState {
+    fn browser(&mut self, url: String) -> Result<(), HostError> {
+        if !self.count_call() { return Err(HostError::Busy); }
+        if !self.grants.has(SHOW_PERMISSION) {
+            self.denied("opening the browser", SHOW_PERMISSION);
+            return Err(HostError::Denied);
+        }
+        // Don't echo a rejected URL: it may carry a sign-in credential.
+        let bad = || HostError::Invalid("A browser link must be HTTPS, or HTTP to this computer, without credentials, whitespace or control characters (at most 4096 bytes).".into());
+        if url.len() > 4096 || url.chars().any(|c| c.is_control() || c.is_whitespace()) || url.contains('\\') { return Err(bad()); }
+        let parsed = url::Url::parse(&url).map_err(|_| bad())?;
+        let local = parsed.host_str().is_some_and(|h| pitwall_core::extensions::net::is_loopback(h.trim_start_matches('[').trim_end_matches(']')));
+        if !(parsed.scheme() == "https" && parsed.host_str().is_some() || parsed.scheme() == "http" && local)
+            || !parsed.username().is_empty() || parsed.password().is_some()
+            || url.split_once("://").is_some_and(|(_, r)| r.split(['/', '?', '#']).next().is_some_and(|a| a.contains('@')))
+        { return Err(bad()); }
+        self.ui(UiRequest::OpenBrowser { url: crate::BrowserUrl::new(parsed.to_string()) });
+        Ok(())
+    }
+
     fn file(&mut self, path: String, line: Option<u32>) -> Result<(), HostError> {
         if !self.count_call() {
             return Err(HostError::Busy);
