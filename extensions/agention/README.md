@@ -23,8 +23,9 @@ The server address and `apiKey` setting names are kept for those integrations.
 
 ## Develop
 
-This extension was generated fresh with `pitwall extension new --template
-list --sdk ../.. --no-skill`, then implemented against the public SDK and
+This extension was generated fresh from the checkout root with
+`pitwall extension new extensions/agention --template list --sdk . --no-skill`,
+then implemented against the public SDK and
 [Agention 0.8.0’s operator API](https://github.com/WayfarerLabs/agention/blob/v0.8.0/docs/operator-api.md).
 No adapter or previous tile source was reused.
 
