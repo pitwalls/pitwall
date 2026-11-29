@@ -364,7 +364,7 @@ fn a_listed_version_signed_by_a_key_the_index_doesnt_list_is_refused() {
     let v = f.release("ci-status", "1.0.0", PERMS);
     let b = f.publish(NOW);
     let bytes = crate::testing::index::tile_package("ci-status", "1.0.0", PERMS, &crate::testing::index::COMPONENT);
-    f.http.put(&format!("{}.minisig", v.url), Signing::new().sign(&bytes));
+    f.http.put(&format!("{}.pwsig", v.url), Signing::new().sign(&bytes));
     let err = download(f.http.as_ref(), &b.index, &b.blocked, "ci-status", "1.0.0", &f.dir.path().join("s")).unwrap_err();
     assert!(err.contains("isn't signed by its author's key in the index"), "{err}");
 }

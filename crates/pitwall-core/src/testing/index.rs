@@ -171,7 +171,7 @@ impl IndexFixture {
         let bytes = tile_package(id, version, permissions, wasm);
         let url = format!("{}/releases/download/v{version}/{id}-{version}.pwtile", Self::repository(id));
         self.http.put(&url, bytes.clone());
-        self.http.put(&format!("{url}.minisig"), signer.sign(&bytes));
+        self.http.put(&format!("{url}.pwsig"), signer.sign(&bytes));
         let v = EntryVersion { version: version.into(), url, sha256: package::sha256(&bytes), commit: "4f1c".repeat(10), pitwall: None, world: repo::DEFAULT_WORLD.into(), yanked: false, review: None };
         let path = self.root().join(format!("extensions/{id}.toml"));
         let e = match std::fs::read_to_string(&path) {
@@ -197,7 +197,7 @@ impl IndexFixture {
 
     /// Mark version `version` of `id` Verified by maintainer `max`.
     pub fn review(&self, id: &str, version: &str) {
-        let signature = self.reviewer.sign_bare(review_statement(id, version, &self.sha256(id, version)).as_bytes());
+        let signature = self.reviewer.sign_for(crate::extensions::signing::Purpose::Review, review_statement(id, version, &self.sha256(id, version)).as_bytes());
         self.edit(id, |e| {
             let v = e.versions.iter_mut().find(|v| v.version == version).unwrap();
             v.review = Some(EntryReview { by: "max".into(), date: "2026-11-27".into(), reproducible: true, signature });
@@ -236,11 +236,11 @@ impl IndexFixture {
         let dist = self.dist();
         std::fs::create_dir_all(&dist).unwrap();
         for (name, bytes) in [("index.json", &b.index_json), ("blocked.json", &b.blocked_json)] {
-            let sig = self.index_key.sign_bare(bytes);
+            let sig = self.index_key.sign_for(if name == "index.json" { crate::extensions::signing::Purpose::Index } else { crate::extensions::signing::Purpose::Blocked }, bytes);
             std::fs::write(dist.join(name), bytes).unwrap();
-            std::fs::write(dist.join(format!("{name}.minisig")), &sig).unwrap();
+            std::fs::write(dist.join(format!("{name}.pwsig")), &sig).unwrap();
             self.http.put(&format!("{BASE}{name}"), bytes.clone());
-            self.http.put(&format!("{BASE}{name}.minisig"), sig);
+            self.http.put(&format!("{BASE}{name}.pwsig"), sig);
         }
         b
     }

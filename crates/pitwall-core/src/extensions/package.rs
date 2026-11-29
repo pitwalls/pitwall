@@ -1,5 +1,5 @@
 //! Tile packages (docs/spec/tile-sdk/packaging.md §6): the `.pwtile`
-//! file, its minisign signature, and the rules a package is installed and
+//! file, its Pitwall signature, and the rules a package is installed and
 //! updated by.
 //!
 //! A `.pwtile` is a zip ([`zip`]) of an extension of tiles: its
@@ -12,8 +12,8 @@
 //! ([`super::media`]). [`pack`] makes one
 //! from an author's folder, the same bytes every time for the same files.
 //!
-//! Its signature is a minisign signature of the whole file, beside it as
-//! `<file>.minisig` ([`signature_path`]). Out of an index (there is none
+//! Its signature is a Pitwall signature of the whole file, beside it as
+//! `<file>.pwsig` ([`signature_path`]). Out of an index (there is none
 //! yet) a key is trusted on first use: installing a signed package trusts
 //! its key for that extension, recorded in the installed copy's marker
 //! ([`super::install::Origin::Package`]); an update must be signed by the
@@ -33,7 +33,6 @@ pub mod zip;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use base64::Engine as _;
 use sha2::Digest as _;
 
 use super::install::{self, Local, Offer, Origin, Refused};
@@ -42,7 +41,7 @@ use super::{Manifest, MANIFEST};
 /// A package's file extension.
 pub const EXTENSION: &str = "pwtile";
 /// Its signature's, after the package's own (`notes-0.1.0.pwtile.minisig`).
-pub const SIGNATURE: &str = "minisig";
+pub const SIGNATURE: &str = "pwsig";
 /// The most a package may be, packed and unpacked.
 pub const MAX_BYTES: u64 = 50 << 20;
 /// The most files it may hold.
@@ -58,7 +57,7 @@ pub const MAX_SKILL_BYTES: u64 = 16 << 10;
 /// The largest text file (README, licence, changelog, schema) or asset.
 pub const MAX_TEXT_BYTES: u64 = 1 << 20;
 /// The largest signature file.
-pub const MAX_SIGNATURE_BYTES: u64 = 4 << 10;
+pub const MAX_SIGNATURE_BYTES: u64 = super::signing::MAX_SIGNATURE_BYTES as u64;
 /// Where a package's component is.
 pub const WASM: &str = "tile.wasm";
 /// Its readme, required.
@@ -74,37 +73,15 @@ pub const UNSIGNED_WARNING: &str = "Unsigned: nobody vouches for this file. Only
 /// `screenshots/` and `media/`.
 const TOP: [&str; 8] = [MANIFEST, WASM, README, "CHANGELOG.md", "LICENSE", "LICENSE.md", "LICENSE.txt", "NOTICE"];
 
-/// The key a package is signed with: minisign's key id (as `minisign`
-/// prints it: 16 hex digits) and its public key (base64, as the second
-/// line of a `minisign.pub`).
+/// A signer: the full SHA-256 of its raw public key, and its `pwp1:` key.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Signer {
-    pub key_id: String,
-    pub public_key: String,
-}
-
+pub struct Signer { pub key_id: String, pub public_key: String }
 impl Signer {
-    /// The signer of public key `b64` (the second line of a
-    /// `minisign.pub`); why not, in words.
-    pub fn from_public_key(b64: &str) -> Result<Signer, String> {
-        let b64 = b64.trim();
-        minisign_verify::PublicKey::from_base64(b64).map_err(|_| "it isn't a minisign public key".to_string())?;
-        let raw = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| "it isn't a minisign public key".to_string())?;
-        Ok(Signer { key_id: key_id(&raw[2..10]), public_key: b64.to_string() })
+    pub fn from_public_key(public_key: &str) -> Result<Signer, String> {
+        let public_key = public_key.trim();
+        Ok(Signer { key_id: super::signing::key_id(public_key)?, public_key: public_key.to_string() })
     }
-
-    /// Whether `other` is the same key.
-    pub fn same(&self, other: &Signer) -> bool {
-        self.key_id == other.key_id && self.public_key == other.public_key
-    }
-}
-
-/// A key id as `minisign` prints it: the 8 bytes as a little-endian
-/// number, in 16 upper-case hex digits.
-fn key_id(bytes: &[u8]) -> String {
-    let mut n = [0u8; 8];
-    n.copy_from_slice(&bytes[..8]);
-    format!("{:016X}", u64::from_le_bytes(n))
+    pub fn same(&self, other: &Signer) -> bool { self.key_id == other.key_id && self.public_key == other.public_key }
 }
 
 /// Why file name `name` can't be in a package; `Ok` when it can. Names
@@ -361,52 +338,31 @@ pub fn open(path: &Path, trusted: Option<&Signer>) -> Result<Opened, String> {
     }
     let sig = signature_path(path);
     let signer = match std::fs::symlink_metadata(&sig) {
-        Ok(m) if !m.is_file() || m.len() > MAX_SIGNATURE_BYTES => return Err(format!("Its signature {} isn't a minisign signature.", file_shown(&sig))),
+        Ok(m) if !m.is_file() || m.len() > MAX_SIGNATURE_BYTES => return Err(format!("Its signature {} isn't a Pitwall signature.", file_shown(&sig))),
         Ok(_) => {
-            let text = std::fs::read_to_string(&sig).map_err(|_| format!("Its signature {} isn't a minisign signature.", file_shown(&sig)))?;
+            let text = std::fs::read_to_string(&sig).map_err(|_| format!("Its signature {} isn't a Pitwall signature.", file_shown(&sig)))?;
             Some(verify(&bytes, &text, trusted)?)
         }
-        Err(_) => None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let legacy = PathBuf::from(format!("{}.minisig", path.display()));
+            if std::fs::symlink_metadata(&legacy).is_ok() { return Err("This package has a legacy signature. Re-sign it with `pitwall extension sign` to create a .pwsig file.".into()); }
+            None
+        }
+        Err(error) => return Err(format!("Its signature cannot be read: {error}")),
     };
     let (manifest, files) = open_bytes(&bytes)?;
     Ok(Opened { manifest, files, sha256: sha256(&bytes), signer, size: bytes.len() as u64 })
-}
-
-/// The untrusted comment `pitwall extension sign` writes in a signature:
-/// it names the public key, so the file can be checked without it.
-pub fn signature_comment(signer: &Signer) -> String {
-    format!("pitwall package signature, public key {}", signer.public_key)
 }
 
 fn file_shown(p: &Path) -> String {
     p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// The key that made minisign signature `sig` (the text of a `.minisig`)
-/// of `bytes`, checked. Its public key is `trusted` when that is the key
-/// the signature names; otherwise the one in the signature's untrusted
-/// comment (`pitwall extension sign` writes it there; with `minisign`,
-/// `-c "public key <key>"`), which must have that key id.
-pub fn verify(bytes: &[u8], sig: &str, trusted: Option<&Signer>) -> Result<Signer, String> {
-    let not = || "Its signature file isn't a minisign signature.".to_string();
-    let parsed = minisign_verify::Signature::decode(sig).map_err(|_| not())?;
-    let raw = sig.lines().nth(1).and_then(|l| base64::engine::general_purpose::STANDARD.decode(l.trim()).ok()).filter(|r| r.len() == 74).ok_or_else(not)?;
-    if raw[..2] == *b"Ed" {
-        return Err("It is signed in minisign's old format: sign it again with `pitwall extension sign` or minisign 0.8 or later.".into());
-    }
-    let id = key_id(&raw[2..10]);
-    let signer = match trusted.filter(|t| t.key_id == id) {
-        Some(t) => t.clone(),
-        None => parsed
-            .untrusted_comment()
-            .split_whitespace()
-            .filter_map(|w| Signer::from_public_key(w.trim_matches(|c: char| c == '"' || c == ',' || c == '.')).ok())
-            .find(|s| s.key_id == id)
-            .ok_or_else(|| format!("It is signed by key {id}, but its public key isn't in the signature file: sign it with `pitwall extension sign`, or with minisign add -c \"public key <your public key>\"."))?,
-    };
-    let key = minisign_verify::PublicKey::from_base64(&signer.public_key).map_err(|_| not())?;
-    key.verify(bytes, &parsed, false).map_err(|_| "Its signature doesn't match the file: it was changed after it was signed, or the signature is another file's.".to_string())?;
-    Ok(signer)
+/// Verify the package's embedded key. Trust/change policy is applied by
+/// propose/install, so a changed key can be displayed for explicit review.
+pub fn verify(bytes: &[u8], sig: &str, _trusted: Option<&Signer>) -> Result<Signer, String> {
+    let public = super::signing::verify(super::signing::Purpose::Package, bytes, sig, None)?;
+    Signer::from_public_key(&public)
 }
 
 /// Package bytes `bytes`, read and checked: the zip ([`zip::list`], every
@@ -864,19 +820,14 @@ mod tests {
         let path = write_package(&t, &p, Some(&key));
         let o = open(&path, None).unwrap();
         assert_eq!(o.signer.as_ref(), Some(&key.signer()));
-        assert_eq!(o.signer.as_ref().unwrap().key_id.len(), 16);
+        assert_eq!(o.signer.as_ref().unwrap().key_id.len(), 64);
         // Tampered after signing.
         let mut changed = p.bytes.clone();
         let n = changed.len();
         changed[n / 2] ^= 1;
         std::fs::write(&path, &changed).unwrap();
-        assert!(open(&path, None).unwrap_err().contains("doesn't match the file"));
+        assert!(open(&path, None).unwrap_err().contains("does not match"));
         std::fs::write(&path, &p.bytes).unwrap();
-        // Signed with minisign without the key in its comment: refused
-        // unless the key is trusted already.
-        std::fs::write(signature_path(&path), key.sign_bare(&p.bytes)).unwrap();
-        assert!(open(&path, None).unwrap_err().contains("public key isn't in the signature file"));
-        assert_eq!(open(&path, Some(&key.signer())).unwrap().signer, Some(key.signer()));
         // Another key's signature of the same bytes, claiming the first
         // key's public key in its comment: refused.
         let other = Signing::new();
@@ -885,7 +836,7 @@ mod tests {
         assert!(open(&path, None).is_err());
         // Garbage.
         std::fs::write(signature_path(&path), "hello").unwrap();
-        assert!(open(&path, None).unwrap_err().contains("isn't a minisign signature"));
+        assert!(open(&path, None).unwrap_err().contains("Invalid Pitwall signature"));
         // No signature: unsigned.
         std::fs::remove_file(signature_path(&path)).unwrap();
         assert_eq!(open(&path, None).unwrap().signer, None);
@@ -974,10 +925,9 @@ mod tests {
         assert!(origin.is_preview() && origin.describe().starts_with("Unsigned package"), "{origin:?}");
     }
 
-    /// Packages whose signature names the installed copy's key are read
-    /// with that key, even without the key in the signature file.
+    /// An embedded verified key matches the installed copy's recorded key.
     #[test]
-    fn an_update_signed_with_minisign_uses_the_trusted_key() {
+    fn an_update_signed_with_the_same_key_stays_trusted() {
         let t = TempDir::new("pkg-bare");
         let exts = t.path().join("extensions");
         let key = Signing::new();
@@ -988,46 +938,28 @@ mod tests {
         let p2 = pack(&project(&t2, "1.0.1", "")).unwrap();
         let v2 = t2.path().join(file_name(&p2.manifest));
         std::fs::write(&v2, &p2.bytes).unwrap();
-        std::fs::write(signature_path(&v2), key.sign_bare(&p2.bytes)).unwrap();
+        std::fs::write(signature_path(&v2), key.sign(&p2.bytes)).unwrap();
         let (newer, _) = stage(&v2, &exts).unwrap();
         assert_eq!(key_of(&exts, &newer), Key::Same(key.signer()));
         let _ = std::fs::remove_dir_all(&newer.folder);
     }
 
-    /// A key id is only a label its owner picks: another key claiming the
-    /// installed copy's id (in the signature and the key it names) doesn't
-    /// pass for it.
     #[test]
-    fn a_borrowed_key_id_doesnt_pass_for_the_key() {
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let t = TempDir::new("pkg-forge");
-        let exts = t.path().join("extensions");
+    fn key_ids_are_derived_and_cannot_be_borrowed() {
         let key = Signing::new();
-        let v1 = write_package(&t, &pack(&project(&t, "1.0.0", "")).unwrap(), Some(&key));
-        let (offer, _) = stage(&v1, &exts).unwrap();
-        install(&offer, &exts, Accept::default()).unwrap();
-        let victim_id = b64.decode(&key.signer().public_key).unwrap()[2..10].to_vec();
-        let t2 = TempDir::new("pkg-forge-2");
-        let p2 = pack(&project(&t2, "1.0.1", "")).unwrap();
-        let v2 = t2.path().join(file_name(&p2.manifest));
-        std::fs::write(&v2, &p2.bytes).unwrap();
-        let thief = Signing::new();
-        let relabel = |text: &str, at: usize| {
-            let mut raw = b64.decode(text).unwrap();
-            raw[at..at + 8].copy_from_slice(&victim_id);
-            b64.encode(raw)
-        };
-        let theirs = thief.signer().public_key;
-        let sig = thief.sign(&p2.bytes);
-        let lines: Vec<&str> = sig.lines().collect();
-        let forged = format!("{}\n{}\n{}\n{}\n", lines[0].replace(&theirs, &relabel(&theirs, 2)), relabel(lines[1], 2), lines[2], lines[3]);
-        std::fs::write(signature_path(&v2), &forged).unwrap();
-        // Alone it reads as that id, but with the thief's public key.
-        let alone = open(&v2, None).unwrap().signer.unwrap();
-        assert_eq!(alone.key_id, key.signer().key_id);
-        assert!(!alone.same(&key.signer()));
-        // Against the installed copy: refused.
-        assert!(stage(&v2, &exts).unwrap_err().contains("doesn't match"));
+        let other = Signing::new();
+        let forged = other.sign(b"payload").replace(&other.signer().public_key, &key.signer().public_key);
+        assert!(verify(b"payload", &forged, Some(&key.signer())).is_err());
+        assert_ne!(key.signer().key_id, other.signer().key_id);
+    }
+
+    #[test]
+    fn a_legacy_signature_is_not_silently_treated_as_unsigned() {
+        let t = TempDir::new("legacy-signature");
+        let p = pack(&project(&t, "1.0.0", "")).unwrap();
+        let file = write_package(&t, &p, None);
+        std::fs::write(format!("{}.minisig", file.display()), "legacy fixture").unwrap();
+        assert!(open(&file, None).unwrap_err().contains("Re-sign"));
     }
 
     fn key_of(exts: &Path, offer: &Offer) -> Key {

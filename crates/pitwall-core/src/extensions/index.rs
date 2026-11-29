@@ -86,7 +86,7 @@ pub const OFFICIAL_REPO: &str = "pitwalls/pitwall-extensions";
 /// Pages artifacts, not committed under the repository's dist/ folder.
 pub const OFFICIAL_BASE: &str = "https://pitwalls.github.io/pitwall-extensions/v1/";
 /// The official index's public keys (current and next, packaging.md
-/// §6.2), base64 as the second line of a `minisign.pub`. None yet: the
+/// §6.2), a `pwp1:` public key. None yet: the
 /// owner makes them when the index repository is created
 /// (marketplace.md §7.8); until then the official index isn't read.
 pub const OFFICIAL_INDEX_KEYS: [&str; 0] = [];
@@ -288,7 +288,7 @@ pub struct Review {
     pub date: String,
     /// The wasm rebuilt from `commit` matched (required for Verified).
     pub reproducible: bool,
-    /// A minisign signature of [`review_statement`] by a review key.
+    /// A Pitwall signature of [`review_statement`] by a review key.
     pub signature: String,
 }
 
@@ -358,24 +358,12 @@ pub fn review_statement(id: &str, version: &str, sha256: &str) -> String {
     format!("pitwall-verified {id} {version} sha256:{}\n", sha256.to_ascii_lowercase())
 }
 
-/// Whether `sig` (minisign) is by one of `keys` over `bytes`, the keys
-/// only: unlike a package's signature, the key in its comment is never
-/// used. The key that signed it, or why not.
-pub fn verify_by(bytes: &[u8], sig: &str, keys: &[Signer]) -> Result<Signer, String> {
-    if sig.len() as u64 > MAX_SIGNATURE_BYTES {
-        return Err("Its signature isn't a minisign signature.".into());
+/// Verify only against pinned keys for the explicitly selected purpose.
+pub fn verify_by(purpose: super::signing::Purpose, bytes: &[u8], sig: &str, keys: &[Signer]) -> Result<Signer, String> {
+    for key in keys {
+        if super::signing::verify(purpose, bytes, sig, Some(&key.public_key)).is_ok() { return Signer::from_public_key(&key.public_key); }
     }
-    let parsed = minisign_verify::Signature::decode(sig).map_err(|_| "Its signature isn't a minisign signature.".to_string())?;
-    for k in keys {
-        let Ok(pk) = minisign_verify::PublicKey::from_base64(&k.public_key) else { continue };
-        if pk.verify(bytes, &parsed, false).is_ok() {
-            return Ok(k.clone());
-        }
-    }
-    if keys.is_empty() {
-        return Err("No key to check it with is set.".into());
-    }
-    Err("Its signature isn't by a key Pitwall trusts for it.".into())
+    Err("Its Pitwall signature is not valid for this purpose and a key Pitwall trusts.".into())
 }
 
 /// How one version stands for Browse.
@@ -421,7 +409,7 @@ pub struct Judge<'a> {
 impl Listing {
     /// Whether `r`'s review is signed by one of `keys` over its statement.
     pub fn is_verified(&self, r: &Release, keys: &[Signer]) -> bool {
-        r.review.as_ref().is_some_and(|rev| rev.reproducible && verify_by(review_statement(&self.id, &r.version, &r.sha256).as_bytes(), &rev.signature, keys).is_ok())
+        r.review.as_ref().is_some_and(|rev| rev.reproducible && verify_by(super::signing::Purpose::Review, review_statement(&self.id, &r.version, &r.sha256).as_bytes(), &rev.signature, keys).is_ok())
     }
 
     /// How version `r` stands.
@@ -525,7 +513,7 @@ pub fn refusal(index: &Index, blocked: &Blocked, id: &str, version: &str, sha256
 /// Download version `version` of `id` from the index for an install or
 /// an update: refused first as [`refusal`] says (blocked, withdrawn,
 /// unlisted); then the package (https, at most 50 MiB) and its
-/// `.minisig`, its SHA-256 the listed one and its signature by one of
+/// `.pwsig`, its SHA-256 the listed one and its signature by one of
 /// the author's keys in the index (only those). Written into folder
 /// `into` as `<id>-<version>.pwtile` with its signature beside it, for
 /// [`super::package::stage`]; the path.
@@ -546,9 +534,9 @@ pub fn download(http: &dyn super::npm::Http, index: &Index, blocked: &Blocked, i
     if let Some(why) = refusal(index, blocked, id, version, Some(&sha)) {
         return Err(why);
     }
-    let sig = String::from_utf8(get(&format!("{}.minisig", r.url), MAX_SIGNATURE_BYTES)?).map_err(|_| "Its signature isn't a minisign signature.".to_string())?;
+    let sig = String::from_utf8(get(&format!("{}.pwsig", r.url), MAX_SIGNATURE_BYTES)?).map_err(|_| "Its signature isn't a Pitwall signature.".to_string())?;
     let keys: Vec<Signer> = l.keys.iter().filter_map(|k| Signer::from_public_key(k).ok()).collect();
-    verify_by(&bytes, &sig, &keys).map_err(|why| format!("{} {version} isn't signed by its author's key in the index: {why} Not installed.", l.name))?;
+    verify_by(super::signing::Purpose::Package, &bytes, &sig, &keys).map_err(|why| format!("{} {version} isn't signed by its author's key in the index: {why} Not installed.", l.name))?;
     std::fs::create_dir_all(into).map_err(|e| format!("Can't make {}: {e}", into.display()))?;
     let path = into.join(format!("{id}-{version}.{}", super::package::EXTENSION));
     std::fs::write(super::package::signature_path(&path), sig).and_then(|()| std::fs::write(&path, &bytes)).map_err(|e| format!("Can't write {}: {e}", path.display()))?;
