@@ -49,7 +49,7 @@ fn own_words_decline_and_reply_use_operator_messages() {
         let (fake,mut tile)=start();
         tile.wait_for_text("Publish this release?",Duration::from_secs(3));
         if decline { tile.click_label("Decline"); }
-        else { tile.type_into("thread/ask-2/answer-2","After review").click_label("Send answer"); }
+        else { tile.type_into("answer-2","After review").click_label("Send answer"); }
         tile.advance(Duration::from_secs(6));
         let s=fake.state.lock().unwrap();
         assert_eq!(s.writes.len(),1,"{}",tile.text_snapshot());
@@ -58,7 +58,7 @@ fn own_words_decline_and_reply_use_operator_messages() {
     }
     let (fake,mut tile)=start();
     tile.wait_for_text("Publish this release?",Duration::from_secs(3));
-    tile.type_into("thread/reply","The review is underway.").click_label("Send reply");
+    tile.type_into("reply","The review is underway.").click_label("Send reply");
     tile.advance(Duration::from_secs(6));
     assert_eq!(fake.state.lock().unwrap().writes[0]["text"],"The review is underway.");
 }

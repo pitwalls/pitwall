@@ -17,9 +17,11 @@ struct Inbox {
     picks: BTreeMap<String, Vec<u32>>,
     sending: TakeBack<Pending>,
     failed: Vec<Pending>,
+    posting: BTreeMap<String, Pending>,
     since: Option<String>,
     poll: Option<net::RequestId>,
     refreshing: bool,
+    refresh_again: bool,
     retry: Option<Timer>,
     backoff: u64,
     error: Option<String>,
@@ -80,7 +82,7 @@ impl Tile for Inbox {
                     if !message.detail.is_empty() { right = right.child(disclosure("Details", false).child(markdown(message.detail))); }
                     for ask in message.asks.into_iter().filter(|q| q.open) {
                         let id = key.ask_id(ask.number);
-                        let held = self.sending.held().iter().any(|h| h.item.ask_id.as_ref() == Some(&id));
+                        let held = self.pending_ask(&id);
                         let mut card = v_flex().id(format!("ask-{}", ask.number)).gap_2().p_3().bg(Token::Surface2).rounded_md()
                             .child(text(ask.question).font_semibold());
                         for (i, suggestion) in ask.suggestions.iter().enumerate() {
@@ -138,11 +140,12 @@ impl Inbox {
         for id in held { if let Some(p) = self.sending.undo(id, cx) { self.restore_draft(&p); } }
         let failed = std::mem::take(&mut self.failed);
         for p in failed { self.restore_draft(&p); }
+        self.posting.clear();
         if let Some(p) = self.poll.take() { cx.cancel_fetch(p); }
         if let Some(t) = self.retry.take() { cx.cancel(t); }
         self.server = settings::text("server").unwrap_or_default().trim_end_matches('/').to_string();
         self.threads.clear(); self.details.clear(); self.sessions.clear(); self.since = None;
-        self.refreshing = false; self.signed_out = false; self.error = None; self.backoff = 1;
+        self.refreshing = false; self.refresh_again = false; self.signed_out = false; self.error = None; self.backoff = 1;
         if self.server.is_empty() { self.error = Some("Set your server address in Setup.".into()); status::set(status::State::Error, self.error.as_deref().unwrap_or_default()); self.publish(); return; }
         if !settings::secret_set("apiKey") { self.problem("Add an operator API key in Setup with threads:read, threads:write and sessions:read.", true); return; }
         status::set(status::State::Connecting, "Connecting to your inbox");
@@ -162,7 +165,8 @@ impl Inbox {
         });
     }
     fn refresh(&mut self, cx: &mut Cx<Self>) {
-        if self.refreshing || self.signed_out { return; }
+        if self.signed_out { return; }
+        if self.refreshing { self.refresh_again = true; return; }
         self.refreshing = true;
         self.list_page(None, Vec::new(), cx);
     }
@@ -189,7 +193,11 @@ impl Inbox {
         if result.is_err() { self.refreshing = false; self.problem("Could not start the inbox request. Check its network permission.", false); self.schedule(cx, None); }
     }
     fn load_next(&mut self, mut keys: Vec<ThreadKey>, cx: &mut Cx<Self>) {
-        let Some(key) = keys.pop() else { self.refreshing = false; self.publish(); self.start_poll(cx); return; };
+        let Some(key) = keys.pop() else {
+            self.refreshing = false; self.publish();
+            if std::mem::take(&mut self.refresh_again) { self.refresh(cx); } else { self.start_poll(cx); }
+            return;
+        };
         self.detail_page(key, 0, Vec::new(), Some(keys), cx);
     }
     fn load_detail(&mut self, key: ThreadKey, _refresh: bool, cx: &mut Cx<Self>) { self.detail_page(key, 0, Vec::new(), None, cx); }
@@ -239,7 +247,7 @@ impl Inbox {
     }
     fn response(&mut self, r: Result<net::Response, net::Error>, cx: &mut Cx<Self>) -> Option<net::Response> {
         match r {
-            Ok(r) if self.signed_out => { let _ = r; None }
+            Ok(_) if self.signed_out => None,
             Ok(r) if r.ok() => { self.error = None; status::set(status::State::Ready, "Connected"); Some(r) }
             Ok(r) if r.status == 401 || r.status == 404 => {
                 self.problem(if r.status == 401 { "Your API key is missing, expired or revoked. Replace it in Setup." } else { "The API key needs threads:read, threads:write and sessions:read, or the server does not support operator v1." }, true); None
@@ -254,15 +262,24 @@ impl Inbox {
         if signed_out { self.threads.clear(); self.details.clear(); self.publish(); }
     }
     fn seen(&self, key: &ThreadKey) -> u64 { self.details.get(key).and_then(|d| d.messages.iter().map(|m| m.seq).max()).unwrap_or(0) }
+    fn pending_ask(&self, id: &str) -> bool {
+        self.sending.held().iter().any(|h| h.item.ask_id.as_deref() == Some(id))
+            || self.failed.iter().chain(self.posting.values()).any(|p| p.ask_id.as_deref() == Some(id))
+    }
     fn hold_answer(&mut self, key: ThreadKey, answer: Answer, cx: &mut Cx<Self>) {
+        if answer.text.as_ref().is_some_and(|s| s.chars().count() > 4000) {
+            ui::toast("Keep your answer within 4,000 characters.", Tone::Warn); return;
+        }
         let id = key.ask_id(answer.ask);
-        if self.sending.held().iter().any(|h| h.item.ask_id.as_ref() == Some(&id)) { return; }
+        if self.pending_ask(&id) { return; }
         let pending = Pending { write: Write { request_id: uuid::Uuid::new_v4().to_string(), seen_through: self.seen(&key), answers: vec![answer], text: None }, key, ask_id: Some(id) };
         self.sending.hold(pending, "Your answer", cx, sending, Inbox::post); self.publish();
     }
     fn hold_reply(&mut self, key: ThreadKey, cx: &mut Cx<Self>) {
         let id = format!("{}:reply", key.id());
-        let Some(text) = self.drafts.remove(&id).filter(|s| !s.trim().is_empty()) else { return; };
+        let Some(text) = self.drafts.get(&id).filter(|s| !s.trim().is_empty()).cloned() else { return; };
+        if text.chars().count() > 1000 { ui::toast("Keep your reply within 1,000 characters.", Tone::Warn); return; }
+        self.drafts.remove(&id);
         let pending = Pending { write: Write { request_id: uuid::Uuid::new_v4().to_string(), seen_through: self.seen(&key), answers: vec![], text: Some(text) }, key, ask_id: None };
         self.sending.hold(pending, "Your reply", cx, sending, Inbox::post);
     }
@@ -273,14 +290,21 @@ impl Inbox {
         let generation = self.generation;
         let req = net::Request::post(format!("{}{}/messages", self.server, pending.key.path())).bearer("apiKey").json(&pending.write);
         let backup = pending.clone();
+        self.posting.insert(pending.write.request_id.clone(), pending.clone());
         if cx.fetch(req, move |t, r, cx| {
             if generation != t.generation { return; }
+            t.posting.remove(&pending.write.request_id);
+            if r.as_ref().is_ok_and(|r| matches!(r.status, 400 | 409)) {
+                t.restore_draft(&pending); t.refresh(cx);
+                ui::toast("The thread changed or the message was refused. Review it before sending again.", Tone::Warn);
+                t.publish(); cx.notify(); return;
+            }
             if t.response(r, cx).is_some() {
                 if let Some(id) = &pending.ask_id { t.drafts.remove(id); t.picks.remove(id); }
                 t.refresh(cx);
             } else { t.failed.push(pending); }
             t.publish(); cx.notify();
-        }).is_err() { self.failed.push(backup); self.problem("Your message could not be sent. Check the network permission and retry.", false); }
+        }).is_err() { self.posting.remove(&backup.write.request_id); self.failed.push(backup); self.problem("Your message could not be sent. Check the network permission and retry.", false); }
     }
     fn mark(&mut self, key: ThreadKey, archive: bool, cx: &mut Cx<Self>) {
         let generation = self.generation;
@@ -299,7 +323,7 @@ impl Inbox {
             let agent = local.iter().find(|a| a.id == key.session).map(|a| a.id.clone());
             for q in d.messages.iter().filter(|m| m.live).flat_map(|m| &m.asks).filter(|q| q.open) {
                 let id = key.ask_id(q.number);
-                if self.sending.held().iter().any(|h| h.item.ask_id.as_ref() == Some(&id)) { continue; }
+                if self.pending_ask(&id) { continue; }
                 let mut a = asks::Ask::new(id, &q.question).title(&d.thread.title);
                 if let Some(agent) = &agent { a = a.from_agent(agent); *counts.entry(agent.clone()).or_default() += 1; }
                 for s in q.suggestions.iter().take(8) { a = a.suggest_with(&s.label, &s.description); }

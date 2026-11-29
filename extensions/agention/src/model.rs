@@ -77,3 +77,17 @@ pub struct Pending { pub key: ThreadKey, pub write: Write, pub ask_id: Option<St
 pub fn encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn opaque_cursors_are_encoded_as_single_query_values() {
+        assert_eq!(encode("a+b/c?d=e&f"), "a%2Bb%2Fc%3Fd%3De%26f");
+    }
+    #[test]
+    fn a_decline_omits_picks_and_text() {
+        let a = Answer { ask: 2, declined: true, picks: vec![], text: None };
+        assert_eq!(serde_json::to_value(a).unwrap(), serde_json::json!({"ask":2,"declined":true}));
+    }
+}
