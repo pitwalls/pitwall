@@ -12,6 +12,9 @@ installed automatically) and your OS's build tools: Xcode Command Line Tools
 on macOS, MSVC build tools on Windows, and on Linux the X11/Wayland, Vulkan
 and fontconfig development packages that `.github/workflows/ci.yml` installs.
 Node.js 20.19+ and `pnpm` are only needed for the web demo and the website.
+Python 3.9+ runs the offline retained-extension integrity check during app
+packaging. Extension authoring sources build in their standalone repositories;
+main checks the retained opaque components with its current runtime.
 
 ```bash
 # The app, on its own data folder (never your real ~/.pitwall while developing).

@@ -1,3 +1,5 @@
+> Historical implementation layout: source paths in this design refer to the [frozen Pitwall tree](https://github.com/pitwalls/pitwall/tree/8006f85652110e870242ddd1c13e97011c9f91d1). Current source and build instructions live in [pitwall-c4](https://github.com/pitwalls/pitwall-c4); main retains only app compatibility assets.
+
 # C4 diagram tile: plan and progress
 
 This is where the C4 tile's progress is tracked (see the `sdd` skill in

@@ -52,7 +52,7 @@ fn crc32(bytes: &[u8]) -> u32 {
     !c
 }
 
-/// Drawing for the seed tiles' icons (tiles/c4, tiles/notes): shapes as
+/// Deterministic icon drawings for neutral media fixtures: shapes as
 /// signed distances, 4×4 samples a pixel, on a rounded square with a
 /// vertical gradient. No third-party art; the same bytes every time.
 pub mod art {
@@ -165,25 +165,6 @@ pub mod art {
 
 #[cfg(test)]
 mod tests {
-    /// The seed tiles' icons, written into their folders: run by hand
-    /// after changing their art (`PITWALL_SEED_ART=1 cargo test -p
-    /// pitwall-core seed_icons -- --ignored`).
-    #[test]
-    #[ignore]
-    fn seed_icons() {
-        if std::env::var_os("PITWALL_SEED_ART").is_none() {
-            return;
-        }
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tiles");
-        for (dir, art) in [("c4", super::art::c4 as fn(u32) -> Vec<u8>), ("notes", super::art::notes)] {
-            let to = root.join(dir).join("assets");
-            std::fs::create_dir_all(&to).unwrap();
-            let bytes = art(256);
-            crate::extensions::media::check_icon("icon.png", &bytes).unwrap();
-            std::fs::write(to.join("icon.png"), bytes).unwrap();
-        }
-    }
-
     #[test]
     fn the_seed_icons_are_the_same_every_time() {
         let a = super::art::notes(64);

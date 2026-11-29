@@ -43,8 +43,8 @@ its variables and its data folder, and a note that it runs continuously
 while the extension is on.
 
 ```
-$ pitwall extension check extensions/demo-inbox --human
-Demo inbox (demo-inbox)
+$ pitwall extension check my-inbox --human
+My inbox (my-inbox)
   ok    extension.json is valid and within Pitwall's limits (format 1)
   ok    version 1.0.0
   ok    its adapter runs node, found at /opt/homebrew/bin/node

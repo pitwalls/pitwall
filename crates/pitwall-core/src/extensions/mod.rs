@@ -2359,17 +2359,6 @@ mod tests {
         assert!(err(r#"{"key": "a", "type": "url", "label": "A", "default": "ftp://x"}"#).contains("http(s)"));
     }
 
-    /// The examples in the repository's `extensions/` folder are usable.
-    #[test]
-    fn the_example_extensions_are_usable() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions");
-        let found = discover(&dir);
-        assert!(!found.is_empty());
-        for f in found {
-            assert!(f.manifest.is_ok(), "{}: {:?}", f.folder, f.manifest);
-        }
-    }
-
     #[test]
     fn extensions_are_found_in_their_folders() {
         let t = crate::testing::TempDir::new("extensions");

@@ -1,0 +1,469 @@
+{
+  "version": 1,
+  "kind": "byte-identical-reviewed-relocation",
+  "sourceContextRepository": "https://github.com/pitwalls/pitwall",
+  "sourceContextCommit": "8006f85652110e870242ddd1c13e97011c9f91d1",
+  "reproducible": false,
+  "assets": [
+    {
+      "id": "agention",
+      "kind": "bundle",
+      "path": "crates/pitwall-app/assets/extensions/agention",
+      "sourceRepository": "https://github.com/pitwalls/pitwall-agention",
+      "sourceCommit": "87c72935a4f3a65ea416564e51e29a5a41d64d8b",
+      "version": "3.0.0",
+      "componentSha256": "15a4afd6b4e8ca7c4dca9da4bc32f84e46ae9df2416af574902b2ab546e33896"
+    },
+    {
+      "id": "c4",
+      "kind": "compatibility",
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4",
+      "sourceRepository": "https://github.com/pitwalls/pitwall-c4",
+      "sourceCommit": "a80e11db0744e555a432a410bdab3ba03b87f72a",
+      "version": "0.1.0",
+      "componentSha256": "616cf34cae8321b5af0958d72ef43fdac9adcbaf14dde26c6c01b783fd990aaf"
+    },
+    {
+      "id": "notes",
+      "kind": "compatibility",
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes",
+      "sourceRepository": "https://github.com/pitwalls/pitwall-notes",
+      "sourceCommit": "e01b6e5d098ef42c944a157c37d5961ab206db64",
+      "version": "0.1.0",
+      "componentSha256": "284b0a7dbaddcf4d174717853dbc6e3bb51336cfe16890a5c6022a242c2053ad"
+    },
+    {
+      "id": "demo-inbox",
+      "kind": "legacy-bundle",
+      "path": "crates/pitwall-app/assets/extensions/demo-inbox",
+      "version": "1.1.0"
+    }
+  ],
+  "files": [
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/CHANGELOG.md",
+      "sha256": "18470c927892e517c32661c65ab33e7540b947b725ac4d093c2e7cf4607916b3",
+      "bytes": 863,
+      "origin": {
+        "gitPath": "extensions/agention/CHANGELOG.md",
+        "gitBlob": "37940b6e981a4578a015510fca26e16e6d9b416e"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/LICENSE",
+      "sha256": "578fa2ea70acb2edeff0500522009a53e5bea6a4baaebfeba6874c4d45b4618a",
+      "bytes": 10839,
+      "origin": {
+        "gitPath": "extensions/agention/LICENSE",
+        "gitBlob": "cd67d45856289d5680090ad50f330cf1fc9ef70b"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/README.md",
+      "sha256": "a892cb61ec3067fa7854f43f86e4d141849d68b23a5b2e79ad2ead6727c29d7c",
+      "bytes": 8532,
+      "origin": {
+        "gitPath": "extensions/agention/README.md",
+        "gitBlob": "0d74fbf06182b44c1f7f9dcea72e74abaad6d4b8"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/extension.json",
+      "sha256": "5e48c784a97f4e90335016b294880c9277e76296a21647a3ed7d0225bb75144d",
+      "bytes": 5412,
+      "origin": {
+        "gitPath": "extensions/agention/extension.json",
+        "gitBlob": "e9682938b699eb852e3cc440835c241c7f132d11"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/inbox-dark.png",
+      "sha256": "90c409742b3e5c368d554fdff5faa749a700c435c48c87ac807f9951e787e7f4",
+      "bytes": 149116,
+      "origin": {
+        "gitPath": "extensions/agention/screenshots/inbox-dark.png",
+        "gitBlob": "e0c75eb671d98b5acadfdc972ec755d678acf35c"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/inbox-light.png",
+      "sha256": "f105a4a19b60c804f77f1fa78c0a89f6e0d94c5edcf50acc5b0a26722c4d5d13",
+      "bytes": 149210,
+      "origin": {
+        "gitPath": "extensions/agention/screenshots/inbox-light.png",
+        "gitBlob": "c4a9d377442c13ca23487115454addd496f85013"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/setup-dark.png",
+      "sha256": "97246fc36eb734160afc4bb4f241fd922367133b8fc2221beb44f1193bb23574",
+      "bytes": 492465,
+      "origin": {
+        "gitPath": "extensions/agention/screenshots/setup-dark.png",
+        "gitBlob": "559f598fab94c4922bb42786d02a0bb2696152fd"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/setup-light.png",
+      "sha256": "2e331527274eccee8ba0eab846d08dc904822e3dc2009a68ce13b207d6d82017",
+      "bytes": 489634,
+      "origin": {
+        "gitPath": "extensions/agention/screenshots/setup-light.png",
+        "gitBlob": "1d8fbe1ba8825816abfafeabad1534f809e275fe"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/tile.wasm",
+      "sha256": "15a4afd6b4e8ca7c4dca9da4bc32f84e46ae9df2416af574902b2ab546e33896",
+      "bytes": 747035,
+      "origin": {
+        "gitPath": "extensions/agention/tile.wasm",
+        "gitBlob": "dcff2a0aca7de8392f766c3ff15e0e81e1b63558"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/demo-inbox/adapter.mjs",
+      "sha256": "b550d2ccce64a1c34512cc0b1af9f6b0a46d01a36a422c6577eff1cedc424905",
+      "bytes": 15519,
+      "origin": {
+        "gitPath": "extensions/demo-inbox/adapter.mjs",
+        "gitBlob": "6d08a9a9971fcab7c40e363e945b0a05dbe6a512"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/demo-inbox/extension.json",
+      "sha256": "cae9511c0ed8af872f2febd720e341314713d7ed2d87679ec7dbce312e05f5ef",
+      "bytes": 740,
+      "origin": {
+        "gitPath": "extensions/demo-inbox/extension.json",
+        "gitBlob": "273d9adfa0f1d66a13e7f7ee1b5ff209f0a40574"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/agention/test/README.md",
+      "sha256": "e3770c257b47393115566c16cc32cb146907cde5e1e84a36a1dcd7c9b5ada06e",
+      "bytes": 1742,
+      "origin": {
+        "gitPath": "extensions/agention/test/README.md",
+        "gitBlob": "f61ef7a03822b01658d20ff1f9d888333c56da1b"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/agention/test/app.json",
+      "sha256": "c989a70620bb47c263c588de0a8ce3fb2bc25df410eec81101c33df3ecae5771",
+      "bytes": 13878,
+      "origin": {
+        "gitPath": "extensions/agention/test/app.json",
+        "gitBlob": "b642715777f1f15974bb2871862a82d896bea64d"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/LICENSE",
+      "sha256": "578fa2ea70acb2edeff0500522009a53e5bea6a4baaebfeba6874c4d45b4618a",
+      "bytes": 10839,
+      "origin": {
+        "gitPath": "tiles/c4/LICENSE",
+        "gitBlob": "cd67d45856289d5680090ad50f330cf1fc9ef70b"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/README.md",
+      "sha256": "7e79d9401de36c5b962548093585dfec7e6186c1ced5bf2e5505147749272296",
+      "bytes": 3837,
+      "origin": {
+        "gitPath": "tiles/c4/README.md",
+        "gitBlob": "db4ef13e1d80b9090bea36909c23bb9f9b486cd8"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/assets/icon.png",
+      "sha256": "9cd0a110e663a8502c3190650b2066a2453767145ceb3d4452c60e1f9c295ab2",
+      "bytes": 4236,
+      "origin": {
+        "gitPath": "tiles/c4/assets/icon.png",
+        "gitBlob": "6d9a804f520c991c80f3cf9faebdf55205b14631"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/c4-tile/hla.md",
+      "sha256": "41d3766a4986ad37a68994ac47fc380ea298edc99a07cafbd7579ad48e27a8ff",
+      "bytes": 28274,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/c4-tile/hla.md",
+        "gitBlob": "975fdc76b1acf437dd4aad681396215116d5e0e0"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/markdown/fences.md",
+      "sha256": "5c9249710b96c20bbfd5e4f43772f1dd3bd98971f61fda10df307519dd1c5c69",
+      "bytes": 656,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/markdown/fences.md",
+        "gitBlob": "627f53b6f1e06475074f235c973f845380d41868"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/shop/docs/architecture.md",
+      "sha256": "d55e41480ab62e682e5d0190c3ca2275c7a5262d815e15aa90d77556700024a3",
+      "bytes": 1471,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/shop/docs/architecture.md",
+        "gitBlob": "88e895e7a3ed0fd003bf8f51b0216a93d8b2965e"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/shop/docs/legacy/orders.md",
+      "sha256": "dad9ee61e00e74c42b3a6526ff5136acb39dfdafe8cd558cba8f7d215866aa4c",
+      "bytes": 273,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/shop/docs/legacy/orders.md",
+        "gitBlob": "2cb13aa75f3fb1ff6054550696bd7ae8cffc049e"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/shop/docs/orders/cache-lld.md",
+      "sha256": "d73e94de9b25f91d07327450d379813fbc0b3bc42c6b57e2b14441f121dbda6d",
+      "bytes": 1629,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/shop/docs/orders/cache-lld.md",
+        "gitBlob": "489aaeca9646ad06214cf65bd79f614e4682850f"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/shop/docs/orders/hla.md",
+      "sha256": "a9f49ae412615f5732955978d1546c3dfb53eaecf933598e6528e915ee588339",
+      "bytes": 1506,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/shop/docs/orders/hla.md",
+        "gitBlob": "4ac594ff9f4a326062d711c340c2e62842ee3828"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/tile-sdk/diagrams.md",
+      "sha256": "ce684135af2975803438a79789a9a0071b265aea4b26d5ae56c2714a8aa0e63d",
+      "bytes": 4022,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/tile-sdk/diagrams.md",
+        "gitBlob": "5e2d583bd0a38bbe92b8f4ceaccc0d736f4e8e34"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/documents/unsupported.md",
+      "sha256": "0ef95980d2ccc67cec09496cf0b0b3daac58585f2676e02c8df78ccea127c923",
+      "bytes": 985,
+      "origin": {
+        "gitPath": "tiles/c4/tests/fixtures/unsupported.md",
+        "gitBlob": "c2a9da3c19e9282572d08d5f32bb2d651aace7cd"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/extension.json",
+      "sha256": "9d429034f6a0766de6cbf47210e67870da1e4e2068ab936ec99999a4418a3841",
+      "bytes": 2899,
+      "origin": {
+        "gitPath": "tiles/c4/extension.json",
+        "gitBlob": "855134afd939c13d0fbe3f859bd0053a7d156243"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/input.schema.json",
+      "sha256": "74ea1829974c88dc1dc1ea8e869b00cd87c7f0d326400d874c86c6bc1c4da7a3",
+      "bytes": 617,
+      "origin": {
+        "gitPath": "tiles/c4/input.schema.json",
+        "gitBlob": "f633bdad2b2584c4bf8f7abdcc1c78a6c372c153"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/licenses/OFL-1.1-inter.txt",
+      "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
+      "bytes": 4477,
+      "origin": {
+        "gitPath": "tiles/c4/build/fonts/OFL-1.1-inter.txt",
+        "gitBlob": "40589daa9de8bc96606292ea0be712ff0f0626eb"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/changes-dark.png",
+      "sha256": "c75dd25f9cf55ef46d3632d5a40c9bc5894847a529845d22d5aa0adae01ec03b",
+      "bytes": 164793,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/changes-dark.png",
+        "gitBlob": "29811e66fae4c32410555e0b61f869f5a3277fb2"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/changes-light.png",
+      "sha256": "73f66e5fe872ade0ea3bb52097a35503905fcee81a93fdc8d821d73dd8038c51",
+      "bytes": 166153,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/changes-light.png",
+        "gitBlob": "122f1ad5113fb5150cc90850c09697a4a49ae460"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/diagram-dark.png",
+      "sha256": "8eec97c4104db55c058e8bdfec7c79fea772c6c88e88d97528c632b0d6403f2d",
+      "bytes": 143857,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/diagram-dark.png",
+        "gitBlob": "f309684720f3178dc3920165e11cbb81202692eb"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/diagram-light.png",
+      "sha256": "af5e5b5155f5ef0b8a800fc0d8559859b60818c3d8162d36219fcb6c7007f2dd",
+      "bytes": 145847,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/diagram-light.png",
+        "gitBlob": "0a8b032d706b13c1860d4f46bd427119f2adbf82"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/errors-dark.png",
+      "sha256": "ea9bb2dbd543bcec04e09023c3d5992eae4e5b2794ef6d300b6a23744f691a79",
+      "bytes": 189354,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/errors-dark.png",
+        "gitBlob": "ffe517722b646d50a4d4bede79375a26b37d59a7"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/errors-light.png",
+      "sha256": "0034549ffc56d6653f5b9ef71835b6eaaea0769a305818832049753d4549cb47",
+      "bytes": 191551,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/errors-light.png",
+        "gitBlob": "211d6fbb815bdf252c6f9de23f5fa6f006153bdd"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/zoom-dark.png",
+      "sha256": "0ef90322a31ebef1b2b6cf42ad7bddf8dbd45176f965109a8444b41f017d7906",
+      "bytes": 181023,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/zoom-dark.png",
+        "gitBlob": "a131b2c2e63c0ab3f8dc6bacc5a679b0b56f07c8"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/screenshots/zoom-light.png",
+      "sha256": "d2c98292d8856bf3f69913260b71c9dd034fc228567729f5ea9def3d5b0659ff",
+      "bytes": 223969,
+      "origin": {
+        "gitPath": "tiles/c4/screenshots/zoom-light.png",
+        "gitBlob": "5c8fba1e29aa2d3aadd0a829a85a1a4c0b971af9"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/c4/tile.wasm",
+      "sha256": "616cf34cae8321b5af0958d72ef43fdac9adcbaf14dde26c6c01b783fd990aaf",
+      "bytes": 1414174,
+      "origin": {
+        "gitPath": "tiles/c4/tile.wasm",
+        "gitBlob": "7a1cc1ab0173433a3e67470ae351342eb8d86d96"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/demo-inbox/test/pitwall.json",
+      "sha256": "7faef68adccb83a9e19b29820c910d0e702d843823d501ef3c59620f51a325a0",
+      "bytes": 534,
+      "origin": {
+        "gitPath": "extensions/demo-inbox/test/pitwall.json",
+        "gitBlob": "6dca58ab0f639314902da15e455e2f3cd1dc1458"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/LICENSE",
+      "sha256": "578fa2ea70acb2edeff0500522009a53e5bea6a4baaebfeba6874c4d45b4618a",
+      "bytes": 10839,
+      "origin": {
+        "gitPath": "tiles/notes/LICENSE",
+        "gitBlob": "cd67d45856289d5680090ad50f330cf1fc9ef70b"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/README.md",
+      "sha256": "d12218e8d7986fb5af225b6c33e68a085dc13b07c5e99077acb1523259b6d0ea",
+      "bytes": 3402,
+      "origin": {
+        "gitPath": "tiles/notes/README.md",
+        "gitBlob": "c6554cfda0723bf80ed18c90f40ac250761514a8"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/assets/icon.png",
+      "sha256": "b79fc1f3329368bfb41a4e0ba910dbe5e3649089a2f5138e5fb284bd76762a1e",
+      "bytes": 3160,
+      "origin": {
+        "gitPath": "tiles/notes/assets/icon.png",
+        "gitBlob": "a549970b705216ac80d655537dbf1746a83361e3"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/extension.json",
+      "sha256": "f94cab4d9c684d567b4c6864fe3c07765eed740c32aeef12ef5bb5435b9b383d",
+      "bytes": 1400,
+      "origin": {
+        "gitPath": "tiles/notes/extension.json",
+        "gitBlob": "ac9d329845f3efe124789df77472bb0424a4d81e"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/input.schema.json",
+      "sha256": "00a21de76f2d3b00a500bb070fd10877004c9d13e4ac5b324e21a1f87941a102",
+      "bytes": 675,
+      "origin": {
+        "gitPath": "tiles/notes/input.schema.json",
+        "gitBlob": "63d20614ec200f07167e834ff301fc186e0a14bf"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/screenshots/selection-dark.png",
+      "sha256": "aa97a6288f9864534eaa3964227b21da3dc44689da238bba94a99fd026417e3c",
+      "bytes": 119500,
+      "origin": {
+        "gitPath": "tiles/notes/screenshots/selection-dark.png",
+        "gitBlob": "ed5bbf6bf4a140d05a8ecbeb28473f1b4e4de6eb"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/screenshots/selection-light.png",
+      "sha256": "c845e6fb9359c6eb7afcd27a36e6cedc993de57d9265bbc4d363f7da1ad6d767",
+      "bytes": 157803,
+      "origin": {
+        "gitPath": "tiles/notes/screenshots/selection-light.png",
+        "gitBlob": "ccd5bdcf37d5e80fa621e1344446d3a128919476"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/screenshots/send-dark.png",
+      "sha256": "9da514a3d0c3e57ad488d112ba793b5ce2bf5f951ed1fe41ef77598fc9e88cd5",
+      "bytes": 113741,
+      "origin": {
+        "gitPath": "tiles/notes/screenshots/send-dark.png",
+        "gitBlob": "9bb056e5a8c5eb392a6e9b5b0d1983de910b034d"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/screenshots/send-light.png",
+      "sha256": "3c4dcfec3b93c8ee9d834e1cbf077d7e2239a94e66fc0523c5dfa113f35e254e",
+      "bytes": 151477,
+      "origin": {
+        "gitPath": "tiles/notes/screenshots/send-light.png",
+        "gitBlob": "a3fe5e1f27ae6300c8e394ea0b2618db6c59b38d"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/tests/fixtures/extensions/notes/tile.wasm",
+      "sha256": "284b0a7dbaddcf4d174717853dbc6e3bb51336cfe16890a5c6022a242c2053ad",
+      "bytes": 516016,
+      "origin": {
+        "kind": "reviewed-local-package",
+        "package": "notes-0.1.0.pwtile",
+        "packageSha256": "1ad25f50f47114935cb3219c84f250de8221e258ea1b4f5650f025796d16c65d",
+        "packageMember": "tile.wasm"
+      }
+    }
+  ]
+}

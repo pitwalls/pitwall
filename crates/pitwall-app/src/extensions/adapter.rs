@@ -398,7 +398,7 @@ mod tests {
 
     /// The extensions shipped in the repo.
     fn shipped(id: &str) -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions").join(id)
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/extensions").join(id)
     }
 
     fn node() -> Option<std::path::PathBuf> {

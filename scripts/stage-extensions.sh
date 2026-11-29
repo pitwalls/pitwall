@@ -14,7 +14,7 @@
 # made by a package manager (node_modules) or by a build (target). No
 # .DS_Store files either way.
 #
-#   scripts/stage-extensions.sh extensions target/package/extensions
+#   scripts/stage-extensions.sh crates/pitwall-app/assets/extensions target/package/extensions
 set -euo pipefail
 
 die() { echo "stage-extensions: $*" >&2; exit 1; }

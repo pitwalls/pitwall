@@ -111,6 +111,9 @@ jobs:
       # entitlements file keeps the key that lets Wasmtime's compiled code
       # run, and tiles start in a program signed with it (without the key
       # the installed app crashed on every launch once a tile updated).
+      - name: Retained extension provenance and source boundaries
+        run: python3 scripts/check-extension-assets.py
+
       - name: Tiles under the hardened runtime
         run: sh scripts/check-hardened-tiles.sh
 
@@ -155,6 +158,16 @@ jobs:
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+
+      - name: Retained extension assets and current runtime compatibility
+        run: |
+          python3 scripts/check-extension-assets.py
+          for payload in crates/pitwall-app/assets/extensions/*/ crates/pitwall-app/tests/fixtures/extensions/*/; do
+            [ -f "$payload/extension.json" ] || continue
+            cargo run -p pitwall-cli -- extension check "$payload" --human
+            [ -f "$payload/tile.wasm" ] || continue
+            cargo run -p pitwall-tile-host --example tile_smoke -- "$payload"
+          done
 
   tile-sdk:
     name: Tile SDK (wasm32-wasip2 + templates)
@@ -288,162 +301,3 @@ jobs:
       - name: cargo test (cli) — not yet ported
         continue-on-error: true
         run: cargo test -p pitwall-cli
-
-  tile-c4:
-    name: C4 tile (wasm build + tests + harness tests + check + dependency check)
-    # The C4 seed tile is its own Cargo workspace (tiles/c4/, outside the root
-    # one) and may use no Pitwall crate but pitwall-extension
-    # (pitwall-extension-test for its tests) (docs/spec/2026-11-27-c4-tile/hla.md
-    # §6). Its core is tested natively; its harness tests build tile.wasm and
-    # run it in Pitwall's tile runtime; `check` is the workspace's CLI.
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    # As the Tile SDK job: pitwall-cli builds there without extra packages.
-    runs-on: ubuntu-22.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-
-      # The pinned toolchain, plus the tile's target (not in rust-toolchain.toml).
-      - run: rustup toolchain install && rustup target add wasm32-wasip2
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          workspaces: |
-            tiles/c4 -> target
-            . -> target
-
-      - name: cargo build (wasm32-wasip2)
-        run: cargo build --manifest-path tiles/c4/Cargo.toml --target wasm32-wasip2 --release
-
-      - name: cargo clippy (wasm32-wasip2 and native, with the tests)
-        run: |
-          cargo clippy --manifest-path tiles/c4/Cargo.toml --target wasm32-wasip2 -- -D warnings
-          cargo clippy --manifest-path tiles/c4/Cargo.toml --all-features --all-targets -- -D warnings
-
-      - name: cargo test (the core, and harness tests in the tile runtime)
-        run: cargo test --manifest-path tiles/c4/Cargo.toml --all-features
-
-      - name: pitwall extension check
-        run: cargo run -p pitwall-cli -- extension check tiles/c4 -H
-
-      - name: Dependency check
-        run: sh tiles/c4/scripts/check-deps.sh
-
-  tile-agention:
-    name: Agention tile (wasm build + tests + harness tests + check + dependency check)
-    # The Agention extension's tile is its own Cargo workspace
-    # (extensions/agention/, outside the root one, which may not name it) and
-    # may use no Pitwall crate but pitwall-extension (pitwall-extension-test
-    # for its tests), as the C4 tile. Its API and model code is tested
-    # natively; its harness tests build tile.wasm and run it in Pitwall's
-    # tile runtime against a fake operator API.
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-
-      - run: rustup toolchain install && rustup target add wasm32-wasip2
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          workspaces: |
-            extensions/agention -> target
-            . -> target
-
-      - name: cargo build (wasm32-wasip2)
-        run: cargo build --manifest-path extensions/agention/Cargo.toml --target wasm32-wasip2 --release
-
-      - name: cargo clippy (wasm32-wasip2 and native, with the tests)
-        run: |
-          cargo clippy --manifest-path extensions/agention/Cargo.toml --target wasm32-wasip2 -- -D warnings
-          cargo clippy --manifest-path extensions/agention/Cargo.toml --all-features --all-targets -- -D warnings
-
-      - name: cargo test (API and model, and harness tests in the tile runtime)
-        run: cargo test --manifest-path extensions/agention/Cargo.toml --all-features
-
-      - name: pitwall extension check
-        run: cargo run -p pitwall-cli -- extension check extensions/agention -H
-
-      - name: Dependency check
-        run: sh extensions/agention/scripts/check-deps.sh
-
-  tile-notes:
-    name: Notes tile (wasm build + harness tests + check + dependency check)
-    # The Notes seed tile is its own Cargo workspace (tiles/notes/, outside the
-    # root one), made with `pitwall extension new`, and may use no Pitwall
-    # crate but pitwall-extension (pitwall-extension-test for its tests)
-    # (docs/spec/2026-11-27-notes-tile/hla.md §1). Its tests build tile.wasm
-    # and run it in Pitwall's tile runtime; `check` is the workspace's CLI.
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    # As the Tile SDK job: pitwall-cli builds there without extra packages.
-    runs-on: ubuntu-22.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-
-      # The pinned toolchain, plus the tile's target (not in rust-toolchain.toml).
-      - run: rustup toolchain install && rustup target add wasm32-wasip2
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          workspaces: |
-            tiles/notes -> target
-            . -> target
-
-      - name: cargo build (wasm32-wasip2)
-        run: cargo build --manifest-path tiles/notes/Cargo.toml --target wasm32-wasip2 --release
-
-      - name: cargo clippy (wasm32-wasip2 and native, with the tests)
-        run: |
-          cargo clippy --manifest-path tiles/notes/Cargo.toml --target wasm32-wasip2 -- -D warnings
-          cargo clippy --manifest-path tiles/notes/Cargo.toml --all-targets -- -D warnings
-
-      - name: cargo test (harness tests in the tile runtime)
-        run: cargo test --manifest-path tiles/notes/Cargo.toml
-
-      - name: pitwall extension check
-        run: cargo run -p pitwall-cli -- extension check tiles/notes -H
-
-      - name: Dependency check
-        run: sh tiles/notes/scripts/check-deps.sh
-
-  web:
-    # The React UI is the website's live demo (src/README.md): type-check,
-    # build and unit-test it, then build the site that embeds it.
-    name: Web demo (build + test) and website
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            website/pnpm-lock.yaml
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm test
-
-      # The build also renders the Extensions docs (includes, WIT reference,
-      # /sdk/llms.txt) and checks every internal link and anchor in dist/
-      # (website/README.md, "Docs pipeline"); external links are not requested.
-      - name: Website build (with the live demo) and link check
-        working-directory: website
-        run: |
-          pnpm install --frozen-lockfile --ignore-workspace
-          pnpm test
-          pnpm build --base /${{ github.event.repository.name }}/

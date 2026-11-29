@@ -694,7 +694,7 @@ record) and its status. Batch 1 is #126; batch 2 is #128.
 ### 3.11 The seed tiles' gaps (as built)
 
 What the C4 and Notes seed tiles found missing ([plan](plan.md) item 6),
-added to WIT 0.1 in place, the fixtures and `tiles/c4/tile.wasm` rebuilt:
+added to WIT 0.1 in place, the fixtures and [historical C4 component](https://github.com/pitwalls/pitwall/blob/8006f85652110e870242ddd1c13e97011c9f91d1/tiles/c4/tile.wasm) rebuilt. Main now checks opaque compatibility assets; C4 source builds run in its standalone repository:
 
 - **Text measurement** (C4 G2). `ui.measure-text(texts, font, size,
   weight) -> list<f32>`: widths on one line in Pitwall's Inter or

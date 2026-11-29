@@ -1,7 +1,7 @@
 //! The tiles of the extensions shipped in this repository, in the app
 //! itself, headless (GPUI's test platform, no window shown): for every
-//! `extensions/*/test/app.json`, the extension is installed from its
-//! folder (its committed tile.wasm), its settings and secrets set, turned
+//! `tests/fixtures/extensions/*/test/app.json`, the extension is installed from its
+//! retained fixture or app bundle (its opaque tile.wasm), settings and secrets set, turned
 //! on with what it asks for, and its tile opened against a fake server on
 //! this computer that answers from the fixture's table, through the app's
 //! own `net`. Each step clicks a node and waits for texts.
@@ -45,8 +45,8 @@ use crate::settings::view::SettingsView;
 
 const WAIT: Duration = Duration::from_secs(120);
 
-fn extensions_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions")
+fn fixtures_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions")
 }
 
 /// A fake HTTP server on 127.0.0.1 answering from a table; held requests
@@ -120,20 +120,23 @@ fn with_url(v: &Value, url: &str) -> Option<String> {
 #[test]
 fn shipped_tiles_work_in_the_app() {
     let mut ran = 0;
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(extensions_dir()).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("test/app.json").is_file()).collect();
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(fixtures_dir()).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("test/app.json").is_file()).collect();
     dirs.sort();
     for dir in dirs {
         run(&dir);
         ran += 1;
     }
-    assert!(ran > 0, "no extension under extensions/ has a test/app.json");
+    assert!(ran > 0, "no retained extension fixture has a test/app.json");
 }
 
 fn run(dir: &Path) {
     let path = dir.join("test/app.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     for fixture in cases(&fixture, &path) {
-        run_case(dir, &fixture);
+        let payload = if dir.join("extension.json").is_file() { dir.to_path_buf() } else {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/extensions").join(dir.file_name().unwrap())
+        };
+        run_case(&payload, &fixture);
     }
 }
 

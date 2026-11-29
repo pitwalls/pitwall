@@ -3,7 +3,7 @@
 //! and its "from <agent>" mark, Notes with an agent's draft, the
 //! extension's card with "Agents can use Hello", and Settings → Agents'
 //! "Agents can use tiles", dark and light. Run by hand (Notes built first:
-//! its `cargo test` in tiles/notes):
+//! the checked-in opaque Notes compatibility fixture):
 //!
 //! `PITWALL_TILE_SHOTS=<folder> cargo test -p pitwall-app agents_shots -- --ignored`
 #![cfg(target_os = "macos")]
@@ -37,8 +37,8 @@ fn agents_shots() {
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).unwrap();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let notes = here.join("../../tiles/notes");
-    assert!(notes.join("tile.wasm").is_file(), "build tiles/notes first (its cargo test)");
+    let notes = here.join("tests/fixtures/extensions/notes");
+    assert!(notes.join("tile.wasm").is_file(), "retained Notes component is missing");
     let t = TempDir::new("agents-shots");
     let root = t.path().join("data");
     copy(&here.join("../pitwall-tile-host/tests/fixtures/hello"), &root.join("extensions/hello"), &["extension.json", "input.schema.json", "tile.wasm"]);
