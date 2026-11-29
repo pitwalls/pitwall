@@ -18,7 +18,7 @@ connection failures retry with backoff and rate limits respect `Retry-After`.
 Failed message sends keep their original request IDs when retried.
 
 The inbox, connection Setup and provider plugin controls implement plan items
-8b1, 8b2 and 8b4. Server lifecycle and the bundled update follow in 8b3 and 8b5. The server address
+8b1 through 8b4. Bundled update verification follows in 8b5. The server address
 and `apiKey` setting names remain stable for those integrations.
 
 ## Develop
@@ -56,8 +56,8 @@ API versions, then authenticates to load the inbox. Setup shows Connected or
 a reason to fix, including an unsupported server or a missing/revoked key.
 
 Changing the address or replacing/removing the key invalidates old replies.
-Removing a key clears the inbox’s questions and counts. Server installation
-follows separately; agent plugin controls are described below.
+Removing a key clears the inbox’s questions and counts. Local server and agent
+plugin controls are described below.
 
 `test/app.json` uses independent Setup cases against a neutral loopback fake.
 The generic shipped-extension app test captures unset, saved and failing
@@ -88,3 +88,39 @@ the project's folder name and `AGENTWORKS_SESSION` from their stable session ID.
 The operator API key is never part of this environment. Existing sessions keep
 their environment and loaded plugin until restarted. Plugin setup does not enable
 agent queues or send prompts to agents.
+
+### Optional local server
+
+The local server controls follow [Agention 0.8.0’s CLI contract](https://github.com/WayfarerLabs/agention/blob/v0.8.0/docs/operator-guide.md).
+Allow Programs, then check Node.js **24 or later** and npm. **Install server**
+installs exactly `@wayfarerlabs/agention@0.8.0` under the extension’s private
+`server/` prefix, checks its version, and waits for an explicit **Start server**.
+It never installs globally. Every resolved native command has its own approval;
+a denied or failed step stops the sequence.
+
+Set **Server address** to the public HTTPS domain used for passkeys, and the
+local listener to a loopback IP and port (default `127.0.0.1:8080`). Publish that
+listener through your reverse proxy or Tailscale Serve. Readiness checks use the
+public `/api/web/session` endpoint: the upstream server validates the public Host
+header, so merely answering on localhost does not establish readiness.
+
+Programs supervises the process and retries crashes after 1, 5 and 30 seconds.
+An explicit start is remembered in private storage and resumes when the extension
+is enabled again with Programs allowed. **Stop server** clears that choice. Off,
+permission revocation, update, removal and quitting Pitwall stop managed processes.
+If the listener already belongs to another process, Setup reports **Running
+elsewhere**; **Stop monitoring** leaves that process alone. First sign-in is
+unavailable for an external process.
+
+For a server started here without an operator, **Open first sign-in** runs the
+private-output passkey command and opens the expected one-time URL directly in
+your browser. The URL never enters tile state, rendering, saved data or Pitwall’s
+Log. The separate browser permission is required. The command includes the
+upstream first-operator guard, so an existing operator’s passkeys and API keys
+cannot be replaced by this flow. Finish sign-in and create the operator API key
+in the browser, then save it in the secure field above.
+
+The upstream database remains `agention.db` in the extension data folder;
+installation uses its separate `server/` prefix. Tests use fake Programs outputs
+and a virtual clock for install, denial, version checks, supervision, external
+listeners, resume and private sign-in. They run no Node/npm or real server.

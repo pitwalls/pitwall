@@ -63,7 +63,9 @@ fn origin(value: &str) -> Result<String, &'static str> {
     const WHY: &str = "Use an HTTPS domain for the server address above, without a path or port 443. Passkeys need that public origin; a reverse proxy or Tailscale Serve can publish the local listener.";
     if value.contains('\\') || value.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err(WHY); }
     let url = url::Url::parse(value).map_err(|_| WHY)?;
-    let authority = value.split_once("://").map(|(_, rest)| rest.split('/').next().unwrap_or_default()).ok_or(WHY)?;
+    let rest = value.split_once("://").map(|(_, rest)| rest).ok_or(WHY)?;
+    let authority = rest.strip_suffix('/').unwrap_or(rest);
+    if authority.contains('/') { return Err(WHY); }
     if url.scheme() != "https" || authority.contains('@') || url.path() != "/" || url.query().is_some() || url.fragment().is_some() || (authority.contains(':') && url.port().is_none()) { return Err(WHY); }
     let domain = url.domain().ok_or(WHY)?;
     if domain.len() > 253 || !domain.split('.').all(|p| !p.is_empty() && p.len() <= 63 && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')) { return Err(WHY); }
@@ -169,7 +171,7 @@ impl Inbox {
         }
         if done.exit != Some(0) {
             if matches!(step, Step::Version) { self.local_server.installed = false; self.local_server.phase = Phase::Missing; self.local_server.notice = Some("Install the pinned server below, then start it.".into()); }
-            else { self.local_problem(if matches!(step, Step::Node) { "Node.js 24 or later is needed. Install it with npm, then check again. A denied command is never run." } else { "The install was not completed. Check its command approval and Log, then try again." }); }
+            else { self.local_problem(if matches!(step, Step::Node) { "Node.js 24 or later is needed. Install Node.js and npm, then check again. A denied command is never run." } else { "The install was not completed. Check its command approval and Log, then try again." }); }
             return;
         }
         match step {
@@ -288,7 +290,7 @@ mod tests {
         assert_eq!(node_version("v22.1.0"), Some(22));
         assert_eq!(node_version("not a version"), None);
         assert_eq!(origin("https://EXAMPLE.com/").unwrap(), "https://example.com");
-        for bad in ["http://127.0.0.1:8080", "https://127.0.0.1", "https://[::1]", "https://example.com:443", "https://u:p@example.com", "https://example.com/path", "https://example.com?key=x", "https://example.com/#x", " https://example.com", "https://example.com\\x"] { assert!(origin(bad).is_err(), "{bad}"); }
+        for bad in ["http://127.0.0.1:8080", "https://127.0.0.1", "https://[::1]", "https://example.com:443", "https://u:p@example.com", "https://example.com/path", "https://example.com/./", "https://example.com/a/../", "https://example.com?key=x", "https://example.com/#x", " https://example.com", "https://example.com\\x"] { assert!(origin(bad).is_err(), "{bad}"); }
     }
     #[test] fn private_links_stay_on_the_configured_origin() {
         let token = "a".repeat(43); let link = format!("https://example.com/link#token={token}");
