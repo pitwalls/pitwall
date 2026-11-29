@@ -1,7 +1,23 @@
 use pitwall_extension::prelude::*;
+use pitwall_extension::{tools, tools::{Call, Reply, ToolError}};
 
 #[derive(Default)]
 struct Settings { result: String, changed: Vec<String> }
+
+#[derive(serde::Deserialize)]
+struct Empty {}
+
+#[tools]
+impl Settings {
+    #[tool(kind = "read")]
+    fn try_set(&mut self, _: Call<Empty>, _: &mut Cx<Self>) -> Result<Reply, ToolError> {
+        let reply = match settings::set("greeting", settings::Value::Text("Changed by a read".into())) {
+            Ok(()) => "saved".to_string(),
+            Err(e) => format!("refused: {e}"),
+        };
+        Ok(Reply::text(reply))
+    }
+}
 
 impl Tile for Settings {
     fn new(_: &mut Cx<Self>) -> Self { Self::default() }

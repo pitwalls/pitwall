@@ -22,6 +22,7 @@ fn setting_field_shots() {
         cx.set_global(crate::theme::Theme::dark());crate::kit::init(cx);crate::ui_state::init(None,cx);
         crate::extensions::init(Some(root.clone()),cx);crate::extensions::catalog::set_bundle(None,cx);
         cx.set_global(super::DataDir(root.clone()));
+        crate::accounts::model(cx).update(cx,|m,_|m.set_paths(pitwall_core::paths::Paths::new(root.clone())));
         crate::ui_state::update(cx,|u|*u=std::mem::take(u).set_extension("settings-test",true));
     });
     let w=cx.open_window(gpui::size(gpui::px(1000.),gpui::px(920.)),|_,cx|cx.new(SettingsView::extensions_surface)).unwrap();

@@ -247,7 +247,7 @@ When the server is the user's own, name it by a `url` setting instead: `"{settin
 }
 ```
 
-The tile may then reach the host and port of that setting's value: `https://ci.example.com:8443/` allows `ci.example.com:8443`; `http://127.0.0.1:8080` allows this computer on that port. Nothing is allowed while the setting is empty or isn't such an address. The permission screen shows it as "the server in Server address" and, once set, its host. When the user changes the setting, the grant follows the new host and the tile hears `Event::GrantsChanged` and `Event::SettingsChanged`. In the harness, `Harness::build(…).setting("server", "https://ci.example.com")` sets it, and `.serve(|request, reply| …)` answers the tile's requests from a fake server, at once or later (a long poll).
+The tile may then reach the host and port of that setting's value: `https://ci.example.com:8443/` allows `ci.example.com:8443`; `http://127.0.0.1:8080` allows this computer on that port. Nothing is allowed while the setting is empty or isn't such an address. The permission screen shows it as "the server in Server address" and, once set, its host. When the user changes the setting, the grant follows the new host and the tile hears `Event::GrantsChanged` and `Event::SettingsChanged(Some(key))`. In the harness, `Harness::build(…).setting("server", "https://ci.example.com")` sets it, and `.serve(|request, reply| …)` answers the tile's requests from a fake server, at once or later (a long poll).
 
 A request is made on the context, since its answer calls back into the tile:
 

@@ -1,14 +1,78 @@
 {
-  "v": 2, "id": "settings-test", "name": "Settings test", "version": "0.1.0",
-  "permissions": { "net": { "reason": "Read the user's chosen server.", "hosts": ["{setting:server}"] } },
+  "v": 2,
+  "id": "settings-test",
+  "name": "Settings test",
+  "version": "0.1.0",
+  "permissions": {
+    "net": {
+      "reason": "Read the user's chosen server.",
+      "hosts": [
+        "{setting:server}"
+      ]
+    }
+  },
   "settings": [
-    { "key": "greeting", "type": "text", "default": "Hello" },
-    { "key": "server", "type": "url", "default": "https://old.example.com" },
-    { "key": "token", "type": "secret" },
-    { "key": "enabled", "type": "bool", "default": false },
-    { "key": "count", "type": "number", "min": 0, "max": 10, "default": 1 },
-    { "key": "choice", "type": "choice", "options": ["one", "two"], "default": "one" },
-    { "key": "link", "type": "url" }
+    {
+      "key": "greeting",
+      "type": "text",
+      "default": "Hello"
+    },
+    {
+      "key": "server",
+      "type": "url",
+      "default": "https://old.example.com"
+    },
+    {
+      "key": "token",
+      "type": "secret"
+    },
+    {
+      "key": "enabled",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "count",
+      "type": "number",
+      "min": 0,
+      "max": 10,
+      "default": 1
+    },
+    {
+      "key": "choice",
+      "type": "choice",
+      "options": [
+        "one",
+        "two"
+      ],
+      "default": "one"
+    },
+    {
+      "key": "link",
+      "type": "url"
+    }
   ],
-  "contributes": { "tiles": [{ "id": "main", "title": "Settings", "wasm": "tile.wasm" }], "setup": { "view": "setup" } }
+  "contributes": {
+    "tiles": [
+      {
+        "id": "main",
+        "title": "Settings",
+        "wasm": "tile.wasm",
+        "tools": [
+          {
+            "name": "try_set",
+            "kind": "read",
+            "description": "Try to save during a read-only call.",
+            "input": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ]
+      }
+    ],
+    "setup": {
+      "view": "setup"
+    }
+  }
 }

@@ -178,7 +178,7 @@ variant event {
   resize(size), visibility(bool), focus(bool),
   theme(theme-info),            // mode, look, density, reduce-motion
   timer(u32), task-done(task-result),
-  settings-changed, grants-changed(list<string>),
+  settings-changed(option<string>), grants-changed(list<string>),
   agents-changed,               // with agents.read; the snapshot is read via `pitwall`
   undo-present(u64),            // the user pressed Undo on an agent's change (11.6); phase 3
   tool-cancelled(u64),          // the call timed out or the agent went away

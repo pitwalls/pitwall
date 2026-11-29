@@ -359,7 +359,7 @@ impl MyTile {
 - Clocks: `std::time::Instant` and `SystemTime` work. Don't
   `thread::sleep`; use a timer.
 - `settings`: `text(key)`, `number`, `flag`, `secret(key)`, `open()`.
-  `Tile::on_event` gets `Event::SettingsChanged` (by default it renders
+  `Tile::on_event` gets `Event::SettingsChanged(Some(key))` (`None` for a bulk refresh; by default it renders
   again).
 - `ui`: `toast(text, Tone::Good)`, `open_view(tile)`, `scroll_to(view,
   key_path)`, `put_image(name, &bytes)`, `drop_image(name)`.

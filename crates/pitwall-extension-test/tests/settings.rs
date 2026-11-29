@@ -58,3 +58,12 @@ fn the_host_owned_field_changes_the_granted_host_without_component_input() {
     assert!(t.text_snapshot().contains("not allowed"),"{}",t.text_snapshot());
     assert_eq!(t.requests().len(),1,"the refused request never reaches the server");
 }
+
+#[test]
+fn an_approved_read_tool_cannot_write_settings() {
+    let mut t = Harness::load(fixture()).open("main");
+    let answer = t.approve(pitwall_extension_test::Approval::Once)
+        .call("writer", Some("try_set"), None, serde_json::json!({}));
+    assert!(answer.is_ok() && answer.text().contains("not allowed"),"{answer:?}");
+    assert_eq!(t.saved_setting("greeting"),None);
+}
