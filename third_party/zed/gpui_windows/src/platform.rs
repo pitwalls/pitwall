@@ -762,6 +762,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn open_url(&self, url: &str) {
+        // Pitwall patch: sign-in URLs must not appear in opener errors.
         if url.is_empty() {
             return;
         }
@@ -769,7 +770,7 @@ impl Platform for WindowsPlatform {
         self.background_executor()
             .spawn(async move {
                 open_target(&url_string)
-                    .with_context(|| format!("Opening url: {}", url_string))
+                    .context("Opening a browser link")
                     .log_err();
             })
             .detach();

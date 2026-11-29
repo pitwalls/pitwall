@@ -4,6 +4,8 @@ package pitwall:tile@0.1.0;
 /// §14.2). Needs the `show` permission, off until the user turns it on;
 /// without it, `denied`. These only show: the tile gets nothing back, and
 /// Pitwall never comes forward or takes the keyboard from a terminal.
+/// `browser` uses the separate `show.browser` permission and may activate
+/// the external browser.
 interface show {
   use types.{host-error};
 
@@ -27,4 +29,11 @@ interface show {
   /// per tile: a later call adds a tab to it. `invalid` for a path that
   /// isn't absolute. As `file`, it only shows.
   view: func(path: string, line: option<u32>) -> result<_, host-error>;
+
+  /// Open an HTTPS (or loopback HTTP) URL in the user's external browser.
+  /// Unlike web, this creates no tile or stored location. Pitwall doesn't
+  /// record the URL in its Log, Activity or Debug output. Requires
+  /// `show.browser` (off until allowed), independently of `show`. The browser has
+  /// its own history/privacy behavior. Useful for one-time sign-in links.
+  browser: func(url: string) -> result<_, host-error>;
 }

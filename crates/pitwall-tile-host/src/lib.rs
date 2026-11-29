@@ -209,7 +209,7 @@ impl Grants {
     /// runs with (agent-tools.md §11.2).
     pub fn without_acting(&self) -> Grants {
         use pitwall_core::extensions::permissions as p;
-        let acting = [p::NET, p::SHOW, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::AGENTS_ENV, p::FILES_WRITE];
+        let acting = [p::NET, p::SHOW, p::SHOW_BROWSER, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::AGENTS_ENV, p::FILES_WRITE];
         Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, ..self.clone() }
     }
 
@@ -454,6 +454,20 @@ pub struct LogLine {
     pub from_host: bool,
 }
 
+/// A browser URL may be a one-time credential. Keep its value out of
+/// generic request diagnostics; only the trusted opener reads it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BrowserUrl(String);
+
+impl BrowserUrl {
+    pub(crate) fn new(url: String) -> Self { Self(url) }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl std::fmt::Debug for BrowserUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("BrowserUrl([redacted])") }
+}
+
 /// Something the tile asked of the UI; the app applies it later (with
 /// `cx.defer`, runtime.md §2.4).
 #[derive(Debug, Clone, PartialEq)]
@@ -491,6 +505,8 @@ pub enum UiRequest {
     OpenFile { path: String, line: Option<u32> },
     /// Open `url` in a new web tile (`show.web`, granted `show`).
     OpenWeb { url: String },
+    /// Open externally, without keeping a web tile or the URL in logs.
+    OpenBrowser { url: BrowserUrl },
     /// A change to its toolbar button (ui.md §3.9).
     Toolbar(ToolbarRequest),
     /// Start its own server again (`service.restart`).

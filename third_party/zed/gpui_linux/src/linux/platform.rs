@@ -1209,7 +1209,8 @@ pub(super) fn open_uri_internal(
     activation_token: Option<String>,
     environment: GraphicalEnvironment,
 ) {
-    if let Some(uri) = ashpd::Uri::parse(uri).log_err() {
+    // Pitwall patch: sign-in URLs must not appear in opener errors.
+    if let Ok(uri) = ashpd::Uri::parse(uri) {
         executor
             .spawn(async move {
                 let opened = run_open_commands(
@@ -1227,13 +1228,15 @@ pub(super) fn open_uri_internal(
                     {
                         Ok(()) => {}
                         Err(ashpd::Error::Response(ashpd::desktop::ResponseError::Cancelled)) => {}
-                        Err(e) => {
-                            log::error!("Failed to open with dbus: {}", e);
+                        Err(_) => {
+                            log::error!("Failed to open a browser link with dbus");
                         }
                     }
                 }
             })
             .detach();
+    } else {
+        log::error!("Failed to parse a browser link");
     }
 }
 

@@ -180,7 +180,32 @@ impl notify::Host for HostState {
     }
 }
 
+fn browser_url(url: &str) -> Result<url::Url, HostError> {
+    // Don't echo a rejected URL: it may carry a sign-in credential.
+    let bad = || HostError::Invalid("A browser link must be HTTPS, or HTTP to this computer, without credentials, whitespace or control characters (at most 4096 bytes).".into());
+    if url.len() > 4096 || url.chars().any(|c| c.is_control() || c.is_whitespace()) || url.contains('\\') { return Err(bad()); }
+    let parsed = url::Url::parse(url).map_err(|_| bad())?;
+    let local = parsed.host_str().is_some_and(|h| pitwall_core::extensions::net::is_loopback(h.trim_start_matches('[').trim_end_matches(']')));
+    if !(parsed.scheme() == "https" && parsed.host_str().is_some() || parsed.scheme() == "http" && local)
+        || !parsed.username().is_empty() || parsed.password().is_some()
+        || url.split_once("://").is_some_and(|(_, r)| r.split(['/', '?', '#']).next().is_some_and(|a| a.contains('@')))
+    { return Err(bad()); }
+    Ok(parsed)
+}
+
 impl show::Host for HostState {
+    fn browser(&mut self, url: String) -> Result<(), HostError> {
+        if !self.count_call() { return Err(HostError::Busy); }
+        if !self.grants.has(pitwall_core::extensions::permissions::SHOW_BROWSER) {
+            self.denied("opening the browser", pitwall_core::extensions::permissions::SHOW_BROWSER);
+            return Err(HostError::Denied);
+        }
+        let parsed = browser_url(&url)?;
+        self.ui(UiRequest::Activity { method: "show.browser".into(), detail: "Opened a link in the browser".into(), refused: None });
+        self.ui(UiRequest::OpenBrowser { url: crate::BrowserUrl::new(parsed.to_string()) });
+        Ok(())
+    }
+
     fn file(&mut self, path: String, line: Option<u32>) -> Result<(), HostError> {
         if !self.count_call() {
             return Err(HostError::Busy);
@@ -314,5 +339,23 @@ impl service::Host for HostState {
         if self.count_call() {
             self.ui(UiRequest::OpenSettings);
         }
+    }
+}
+
+#[cfg(test)]
+mod browser_tests {
+    use super::*;
+
+    #[test]
+    fn external_browser_addresses_are_safe_and_errors_keep_no_link() {
+        for url in ["https://example.com/sign-in/token", "http://localhost:8080/sign-in/token", "http://127.0.0.1:8080/token", "http://[::1]:8080/token"] {
+            assert!(browser_url(url).is_ok(), "{url}");
+        }
+        for url in ["javascript:private-token", "file:///private-token", "data:text/html,private-token", "http://example.com/private-token", "https://user:private-token@example.com/", "https://@example.com/private-token", "https://example.com/\nprivate-token", "https://example.com/ private-token"] {
+            let error = browser_url(url).unwrap_err();
+            assert!(!format!("{error:?}").contains("private-token"));
+        }
+        assert!(browser_url(&format!("https://example.com/{}", "x".repeat(4096))).is_err());
+        assert!(!format!("{:?}", crate::BrowserUrl::new("https://example.com/private-token".into())).contains("private-token"));
     }
 }

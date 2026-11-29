@@ -99,6 +99,26 @@ fn has_text(tile: &Entity<TileView>, text: &str, cx: &mut VisualTestContext) -> 
     texts(tile, cx).iter().any(|t| t.contains(text))
 }
 
+#[gpui::test]
+fn an_external_browser_link_is_not_kept_in_the_layout(cx: &mut TestAppContext) {
+    let t = TempDir::new("tile-browser");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pitwall-tile-host/tests/fixtures/services");
+    copy_dir(&fixture, &t.path().join("extensions/services"));
+    init(t.path(), cx);
+    cx.update(|cx| crate::ui_state::update(cx, |ui| {
+        *ui = std::mem::take(ui).set_extension("services", true).with_extension("services", |x| {
+            x.grants.insert("show.browser".into(), pitwall_core::extensions::permissions::Decision { granted: true, at: 1 });
+        });
+    }));
+    let (tile, cx) = cx.add_window_view(|_, cx| TileView::new("services", "main", cx));
+    until(cx, "the services tile", |cx| has_text(&tile, "schema 2", cx));
+    tile.read_with(cx, |t, cx| assert!(t.click("do/browser", pitwall_tile_host::ui::MouseButton::Left, pitwall_tile_host::ui::Modifiers::empty(), 1, pitwall_tile_host::ui::Point { x: 1., y: 1. }, cx)));
+    until(cx, "the browser link", |cx| cx.opened_url().is_some());
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/sign-in/one-time-token"));
+    let state = cx.update(|_, cx| serde_json::to_string(&crate::ui_state::get(cx)).unwrap());
+    assert!(!state.contains("one-time-token"), "the browser link must not become a stored web location");
+}
+
 fn tiles(cx: &mut VisualTestContext) -> Entity<Tiles> {
     cx.update(|_, cx| super::tiles(cx))
 }

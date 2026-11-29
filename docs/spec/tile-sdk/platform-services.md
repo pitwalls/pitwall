@@ -354,3 +354,16 @@ set is checked against the names the manifest lists now, so an update
 that drops a name drops that variable. The adapter-era `agentEnv` keeps
 working beside it until [plan](plan.md) 8c3 (its variables win a clash).
 
+
+### 14.7 External browser links (as built)
+
+`show.browser(url)` opens an HTTPS (or loopback HTTP) URL outside Pitwall. Its
+separate `show.browser` permission starts off; opening the external browser may
+activate it, so this does not widen existing `show` grants. Pitwall stores no
+web tile/location and records only a generic Activity line, with no URL in
+Log or Debug/error diagnostics. The browser controls its own history.
+
+This is the generic SDK gap required for one-time program-produced sign-in
+links in plan item8b b3. Components must not log or persist such links themselves.
+Harness tests cover grant isolation, validation and redaction; a headless app
+test opens the link and verifies it never enters saved layout state.

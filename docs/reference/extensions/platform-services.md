@@ -318,13 +318,15 @@ In tests, `notifications()` lists what it sent.
 
 ## Opening a file or a page
 
-With the `show` permission:
+Files and in-app pages need `show`; the external browser needs its own
+`show.browser` permission. Both start off until the user allows them.
 
 | Call | Does |
 |---|---|
 | `show::file(path, line)` | Opens the file (a whole path) in Pitwall's editor, at the line when given |
 | `show::view(path, line)` | Shows the file in Pitwall's file viewer, scrolled to the line, as an agent's `show_files` does: with its git repository's tree (else its folder's) and git status, in the extension's own viewer window, which opens behind the front window without taking the keyboard. Later calls add tabs to it |
 | `show::web(url)` | Opens the page in a new web tile, in the extension's own browser store. `https` only, `http` only to this computer |
+| `show::browser(url)` | Opens the external browser, which may come forward. Requires the separate `show.browser` permission, off until allowed. Pitwall saves no web location and records no URL in Log, Activity or diagnostics; the browser controls its own history |
 
 None gives the tile anything back. In tests, `ui_requests()` lists them (`OpenFile`, `OpenWeb`, `ViewFile`).
 

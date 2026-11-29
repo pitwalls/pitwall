@@ -27,6 +27,9 @@ pub const WORKTREES_READ: &str = "worktrees.read";
 pub const PROFILES_READ: &str = "profiles.read";
 /// Show the user a file or a page in Pitwall (`viewer.open`, `web.open`).
 pub const SHOW: &str = "show";
+/// Open links in the external browser, which may activate that app.
+/// Separate from `show`'s in-Pitwall, no-focus promise; off by default.
+pub const SHOW_BROWSER: &str = "show.browser";
 /// Focus an agent's tile while Pitwall is in front (`agent.focus`).
 pub const AGENTS_FOCUS: &str = "agents.focus";
 /// Put text into an agent's Next up, marked as the extension's
@@ -107,12 +110,13 @@ pub fn action_needs(m: &str) -> Option<&'static str> {
 }
 
 /// Every permission this Pitwall knows, the ones it serves first.
-pub const ALL: [Permission; 16] = [
+pub const ALL: [Permission; 17] = [
     Permission { name: AGENTS_READ, title: "Read your agents", detail: "Their names, projects, folders, branches and statuses, and their changes as they happen. A status can quote what an agent is waiting on (a command it asks to run). Never what is on their screens.", risk: Risk::Medium, risk_note: None, available: true },
     Permission { name: PROJECTS_READ, title: "Read your projects", detail: "The folders of the projects in Pitwall.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: WORKTREES_READ, title: "Read your worktrees", detail: "Each project's git worktrees: their folders, branches and the agent working in each.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: PROFILES_READ, title: "Read profile names", detail: "The names of your profiles and of its own connections, and which of its connections each project uses. Never another extension's settings, never secrets or logins.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: SHOW, title: "Show you files and pages", detail: "Open a file (at a line) or a web page in Pitwall, next to an agent, as agents' own show tools do. It never brings Pitwall forward or takes the keyboard.", risk: Risk::Low, risk_note: None, available: true },
+    Permission { name: SHOW_BROWSER, title: "Open links in your browser", detail: "Open HTTPS links (or HTTP links to this computer) in your default browser, which may come forward. Pitwall doesn't save the link; the browser controls its own history.", risk: Risk::Medium, risk_note: None, available: true },
     Permission { name: AGENTS_FOCUS, title: "Focus an agent", detail: "Move the focus to an agent's tile while Pitwall is in front, as a click on its row does. Never brings Pitwall forward from another app.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: AGENTS_QUEUE, title: "Send text to your agents", detail: "Put text in an agent's Next up, marked with its name. Nothing it puts there is sent until you press Send, unless you let it send without asking.", risk: Risk::High, risk_note: Some("Text an agent gets becomes what it does: it acts on it with its own permissions in your repositories (edit files, run commands, push). A service that is wrong or compromised could slip instructions in."), available: true },
     Permission { name: AGENTS_START, title: "Start agents", detail: "Ask to start an agent in one of your projects, maybe with a first prompt. Every request asks you first, showing the project, the tool and the prompt in full.", risk: Risk::High, risk_note: Some("An agent it starts runs as you, with the project's accounts, in your repository. Allowed without looking, it can set work going that you didn't ask for."), available: true },
@@ -196,7 +200,7 @@ pub fn available(name: &str) -> bool {
 /// only read (and notifications), yes; any that acts (showing, focusing,
 /// queueing, starting), never.
 pub fn on_by_default(name: &str) -> bool {
-    find(name).is_some_and(|p| p.available && p.risk != Risk::High) && !ACTION_METHODS.iter().any(|(_, p)| *p == name) && name != SHORTCUT && name != AGENTS_ENV
+    find(name).is_some_and(|p| p.available && p.risk != Risk::High) && !ACTION_METHODS.iter().any(|(_, p)| *p == name) && name != SHORTCUT && name != AGENTS_ENV && name != SHOW_BROWSER
 }
 
 /// Why `name` can't be granted here, in a few words; `None` when it can.
@@ -373,12 +377,12 @@ mod tests {
         let asks = Manifest { permissions: vec![PermissionAsk { name: MEMORY.into(), reason: "big files".into() }], ..big };
         assert_eq!(effective(&asks, &Decisions::new()), vec![MEMORY.to_string()], "granted with the extension");
         assert!(undecided(&asks, &Decisions::new()).is_empty(), "never asked on its own");
-        for p in [SHOW, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
+        for p in [SHOW, SHOW_BROWSER, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
             assert!(!on_by_default(p), "{p} acts: never on by default");
         }
         assert_eq!(unavailable_why(AGENTS_READ), None);
         assert_eq!(unavailable_why(SHOW), None);
-        for p in [SHOW, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
+        for p in [SHOW, SHOW_BROWSER, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
             assert!(available(p), "{p} is served");
         }
         // The two that act on agents say what can go wrong.
