@@ -128,3 +128,17 @@ fn runs_and_downloads_share_four_pending_slots() {
     t.click_key("do/run");
     assert_eq!(t.programs_run().len(), 5, "completion releases a slot");
 }
+
+#[test]
+fn exact_command_tables_distinguish_arguments_and_advance_replies() {
+    let output = |stdout: &str| ProgramOutput { exit: 0, stdout: stdout.into(), stderr: String::new() };
+    let mut t = Harness::load(fixture()).grant("programs")
+        .program_sequence("helper", ["say", "one"], [output("first reply"), output("installed reply")])
+        .program_command("helper", ["say", "two"], output("other command"))
+        .open("main");
+    t.click_key("do/run"); assert!(t.text_snapshot().contains("first reply"));
+    t.click_key("do/changed"); assert!(t.text_snapshot().contains("other command"));
+    t.click_key("do/run"); assert!(t.text_snapshot().contains("installed reply"));
+    t.click_key("do/run"); assert!(t.text_snapshot().contains("installed reply"));
+    assert_eq!(t.programs_run().len(), 4);
+}
