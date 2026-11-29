@@ -97,5 +97,5 @@ fn open_server_uses_the_separate_browser_permission() {
     assert!(!refused.ui_requests().iter().any(|r| matches!(r, pitwall_extension_test::UiRequest::OpenBrowser { .. })));
     let mut allowed = configured(Arc::new(Operator::default())).grant("show.browser").setup();
     allowed.click_key("open-server");
-    assert!(allowed.ui_requests().iter().any(|r| matches!(r, pitwall_extension_test::UiRequest::OpenBrowser { url } if url.as_str() == "https://operator.example")));
+    assert!(allowed.ui_requests().iter().any(|r| matches!(r, pitwall_extension_test::UiRequest::OpenBrowser { url } if url.as_str() == "https://operator.example/")));
 }
