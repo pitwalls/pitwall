@@ -2,108 +2,60 @@
   "v": 2,
   "id": "agention",
   "name": "Agention",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "pitwall": ">=0.8.0",
-  "docs": "https://github.com/pitwalls/pitwall/tree/main/extensions/agention",
-  "source": {
-    "git": "https://github.com/pitwalls/pitwall",
-    "dir": "extensions/agention",
-    "tags": "agention-v{version}"
-  },
   "icon": "inbox",
-  "description": "Questions your agents ask you, from your own Agention server",
+  "description": "Your agents\u2019 threads and questions, together",
+  "license": "Apache-2.0",
+  "contributes": {
+    "tiles": [
+      {
+        "id": "main",
+        "title": "Agention",
+        "icon": "inbox",
+        "wasm": "tile.wasm",
+        "world": "pitwall:tile@0.1.0",
+        "shortcut": "cmd-shift-u"
+      }
+    ],
+    "asks": true,
+    "badges": true,
+    "status": true,
+    "toolbar": {
+      "icon": "inbox",
+      "tooltip": "Agention",
+      "badge": true,
+      "action": {
+        "kind": "tile",
+        "tile": "main"
+      }
+    }
+  },
   "settings": [
     {
       "key": "server",
       "type": "url",
       "label": "Server address",
-      "placeholder": "https://agention.example.ts.net",
-      "hint": "Your Agention server's origin, as you open it in a browser.",
-      "required": true
-    },
-    {
-      "key": "listen",
-      "type": "text",
-      "label": "Local server listens on",
-      "default": "127.0.0.1:8787",
-      "hint": "Where the server Pitwall keeps running listens: an address on this computer and a port (point tailscale serve at it). If a server you started yourself already listens here, Pitwall uses it and starts nothing."
+      "default": "http://127.0.0.1:8791"
     },
     {
       "key": "apiKey",
       "type": "secret",
-      "label": "API key",
-      "hint": "Create one in Agention's Settings → API keys with the scopes threads:write and sessions:read, copy it, then paste it here.",
-      "required": true
+      "label": "Operator API key"
     }
   ],
   "permissions": {
-    "net": { "reason": "To read your agents' threads from your Agention server and send your answers", "hosts": ["{setting:server}"] },
-    "agents.read": "To show which of your agents asks, and badge the ones waiting on you",
-    "shortcut": "To open your Agention inbox from anywhere in Pitwall"
-  },
-  "contributes": {
-    "tiles": [
-      { "id": "inbox", "title": "Agention", "icon": "inbox", "wasm": "tile.wasm", "world": "pitwall:tile@0.1.0", "agents": false, "shortcut": "cmd-shift-u" }
-    ],
-    "asks": true,
-    "badges": true,
-    "status": true,
-    "toolbar": { "icon": "inbox", "tooltip": "Agention", "badge": true, "action": { "kind": "tile", "tile": "inbox" } }
-  },
-  "agentEnv": [
-    { "name": "AGENTION_URL", "value": "{setting:server}" },
-    { "name": "AGENTWORKS_AGENT", "value": "{project}" },
-    { "name": "AGENTWORKS_SESSION", "value": "{agent_id}" }
-  ],
-  "actions": [
-    {
-      "id": "setup",
-      "setup": true,
-      "label": "Set up Agention in my agents",
-      "description": "Installs Agention's plugin, pinned to v0.7.0, in Claude Code and Codex (whichever you have).",
-      "steps": [
-        { "for": "claude", "run": ["claude", "plugin", "marketplace", "remove", "agention"], "optional": true },
-        { "for": "claude", "run": ["claude", "plugin", "marketplace", "add", "WayfarerLabs/agention#v0.7.0"] },
-        { "for": "claude", "run": ["claude", "plugin", "install", "agention@agention"] },
-        { "for": "codex", "run": ["codex", "plugin", "marketplace", "remove", "agention"], "optional": true },
-        { "for": "codex", "run": ["codex", "plugin", "marketplace", "add", "WayfarerLabs/agention", "--ref", "v0.7.0"] },
-        { "for": "codex", "run": ["codex", "plugin", "add", "agention@agention"] }
+    "net": {
+      "reason": "To read threads and send your answers to your server",
+      "hosts": [
+        "{setting:server}"
       ]
     },
-    {
-      "id": "server",
-      "label": "Install Agention's server here",
-      "description": "Installs (or updates) Agention's server, v0.7.0, on this computer with npm. Pitwall then keeps it running while the extension is on.",
-      "steps": [
-        { "run": ["npm", "install", "-g", "@wayfarerlabs/agention@0.7.0"] }
-      ]
+    "agents.read": {
+      "reason": "To put questions and counts on the right agent"
     },
-    {
-      "id": "remove",
-      "label": "Remove Agention from my agents",
-      "description": "Removes Agention's plugin marketplace, and with it the plugin, from Claude Code and Codex.",
-      "steps": [
-        { "for": "claude", "run": ["claude", "plugin", "marketplace", "remove", "agention"] },
-        { "for": "codex", "run": ["codex", "plugin", "marketplace", "remove", "agention"] }
-      ]
+    "shortcut": {
+      "reason": "To open your inbox with \u2318\u21e7U"
     }
-  ],
-  "service": {
-    "label": "Agention's server",
-    "run": ["agention", "serve", "--data", "{data}", "--origin", "{setting:server}", "--listen", "{setting:listen}"],
-    "install": "server",
-    "version": { "run": ["agention", "version"], "match": "(\\d+\\.\\d+\\.\\d+)", "requires": ">=0.7.0" },
-    "ready": { "listen": "{setting:listen}" },
-    "backup": {
-      "run": ["agention", "backup", "--data", "{data}", "{backup}/agention.db"],
-      "replaces": ["agention.db", "agention.db-wal", "agention.db-shm"]
-    },
-    "firstRun": {
-      "label": "Sign in for the first time",
-      "run": ["agention", "passkey-link", "--data", "{data}", "--origin", "{setting:server}"],
-      "opens": true,
-      "again": "A new link replaces your passkeys and signs your browsers out once it is used; a link not used yet stops working."
-    }
-  },
-  "update": { "agents": "compatible" }
+  }
 }
