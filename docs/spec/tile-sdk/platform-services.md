@@ -283,7 +283,8 @@ defeats this; that is the service's bug, and the threat model says so
 "contributes": { "setup": { "view": "setup" } }
 ```
 drawn on the extension's page ([3.12](ui.md#312-the-setup-view-and-host-drawn-fields)) whenever the page is shown,
-with `init`'s view kind `setup`. `settings.open()` opens the page at it.
+with its declared id in `view-opened`'s `tile` field (the usual id is
+`setup`, SDK `SETUP_VIEW`). `settings.open()` opens the page at it.
 It is an ordinary view (any component, events, tasks, `net`, programs),
 held while the page is open and let go as a hidden tile is. An extension
 without a Setup view shows only the host's parts of its page.

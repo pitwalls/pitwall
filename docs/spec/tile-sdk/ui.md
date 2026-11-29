@@ -754,6 +754,16 @@ top to bottom:
    hide or restyle them.
 An extension without a Setup view shows 1 and 3 only.
 
+**As built (8a a1, #147).** The Setup view uses the ordinary view events:
+`view-opened`'s `tile` is the id named by `contributes.setup.view`; there
+is no separate view kind in `init`. The component is the one the
+extension's tiles name, so the manifest must declare at least one tile.
+Its content grows up to 560 px, then scrolls inside. Settings' compact
+rows open the extension's page in the Extensions tile. A Setup view
+replaces the generated settings form; extensions without one retain
+that form until item 8c4 removes it. The secure and setting fields below
+are still planned (8a a2 and a3).
+
 **The secure field** (`secret-field`):
 ```wit
 record secret-field { key: string, placeholder: option<string> }
