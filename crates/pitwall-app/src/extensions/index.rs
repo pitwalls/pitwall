@@ -311,6 +311,8 @@ fn phrase(p: &ListedPermission) -> Option<String> {
         permissions::AGENTS_FOCUS => "Can focus an agent".into(),
         permissions::AGENTS_QUEUE => "Can send text to your agents".into(),
         permissions::AGENTS_START => "Can start agents".into(),
+        permissions::PROGRAMS => "Runs programs on your computer".into(),
+        permissions::AGENTS_ENV => "Sets variables on agents".into(),
         permissions::NOTIFY => "Notifies you".into(),
         permissions::FILES_READ => "Reads files in your projects".into(),
         permissions::FILES_WRITE => "Changes files in your projects".into(),

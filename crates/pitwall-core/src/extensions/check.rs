@@ -474,7 +474,7 @@ pub fn does(m: &Manifest, path: Option<&str>) -> Vec<Does> {
     }
     match &m.adapter {
         Some(a) => push("While it is on, it runs this in its folder:".to_string(), vec![line(&a.command)]),
-        None if m.service.is_none() => push("It runs no program of its own.".to_string(), vec![]),
+        None if m.service.is_none() && m.programs.is_none() => push("It runs no program of its own.".to_string(), vec![]),
         None => {}
     }
     if let Some(s) = &m.service {
