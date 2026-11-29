@@ -38,8 +38,7 @@
     {
       "key": "server",
       "type": "url",
-      "label": "Server address",
-      "default": ""
+      "label": "Server address"
     },
     {
       "key": "apiKey",
