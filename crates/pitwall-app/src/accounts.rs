@@ -261,7 +261,7 @@ impl AccountsModel {
 
     pub fn usage_loading(&self) -> bool { self.usage_reading }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     pub(crate) fn fixture_usage(&mut self, kind: &str, usage: Usage) {
         self.usage.insert((kind.into(), accounts::DEFAULT.into()), usage);
         self.usage_at = Some(Instant::now());
