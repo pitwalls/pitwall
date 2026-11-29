@@ -27,7 +27,7 @@ similar = "2"
 # Extensions from an npm package (extensions::npm): the tarball's sha512
 # integrity (sha2), its base64 (base64) and its gzip (flate2); all pure
 # Rust, MIT OR Apache-2.0, already in the tree. The https requests are the
-# host's (`npm::Http`; the app's uses ureq), so this crate builds no C.
+# host's (`npm::Http`; the app's uses ureq); signing uses ring below.
 sha2 = "0.10"
 flate2 = "1"
 url = "2"

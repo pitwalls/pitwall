@@ -346,7 +346,11 @@ pub fn open(path: &Path, trusted: Option<&Signer>) -> Result<Opened, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let mut legacy = path.as_os_str().to_os_string(); legacy.push(".minisig");
             let legacy = PathBuf::from(legacy);
-            if std::fs::symlink_metadata(&legacy).is_ok() { return Err("This package has a legacy signature. Re-sign it with `pitwall extension sign` to create a .pwsig file.".into()); }
+            match std::fs::symlink_metadata(&legacy) {
+                Ok(_) => return Err("This package has a legacy signature. Re-sign it with `pitwall extension sign` to create a .pwsig file.".into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Err(error) => return Err(format!("Its legacy signature cannot be inspected: {error}")),
+            }
             None
         }
         Err(error) => return Err(format!("Its signature cannot be read: {error}")),
