@@ -257,6 +257,9 @@ feed is present. Enabling capture can hide some Claude footer hints. Windows
 currently shows Claude token totals and Codex’s recorded limits without Claude
 plan capture. The source contract is [Claude’s status-line rate-limit data](https://code.claude.com/docs/en/statusline#rate-limit-usage).
 
+![Bar customization controls in dark mode](images/bars/bars-editor-dark.png)
+![Bar customization controls in light mode](images/bars/bars-editor-light.png)
+
 ![Custom bottom bar in dark mode](images/bars/bars-dark.png)
 ![Custom bottom bar in light mode](images/bars/bars-light.png)
 

@@ -4,8 +4,8 @@ fn usage() -> Item { Item::Usage { provider: "claude".into(), account: None } }
 struct Editor;
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = crate::theme::Theme::dark();
-        div().p(px(12.)).child(editor_with_choices(&t, vec![usage()], cx))
+        let t = cx.global::<crate::theme::Theme>().clone();
+        div().size_full().bg(t.bg).text_color(t.text).font_family(crate::kit::UI_FONT).text_size(px(13.)).p(px(16.)).child(editor_with_choices(&t, vec![usage(), Item::Usage {provider:"codex".into(), account:None}], cx))
     }
 }
 #[gpui::test]
@@ -126,4 +126,33 @@ fn bars_preserve_extension_defaults_saved_hidden_and_new_placement(cx: &mut Test
         set_extension_shown(cx, "example", true);
         assert!(crate::main_screen::toolbar_items::visible(&manifest, cx));
     });
+}
+
+
+/// The same native controls that Settings → Appearance embeds, on a
+/// neutral account fixture with no engine or external account reads.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn bars_editor_screenshots() {
+    use std::sync::Arc;
+    use gpui::{HeadlessAppContext, size};
+    let Ok(out) = std::env::var("PITWALL_BAR_SHOTS") else {return};
+    let out = std::path::PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(crate::kit::Assets), gpui_platform::current_headless_renderer);
+    cx.allow_parking();
+    cx.update(|cx| {
+        crate::kit::init(cx);
+        crate::ui_state::init(None, cx);
+        set(cx, usage(), Place::Bottom);
+    });
+    let win = cx.open_window(size(px(900.), px(700.)), |_,cx| cx.new(|_| Editor)).unwrap();
+    for (name, light) in [("dark", false), ("light", true)] {
+        cx.update(|cx| cx.set_global(if light {crate::theme::Theme::light()} else {crate::theme::Theme::dark()}));
+        for _ in 0..3 {cx.run_until_parked(); cx.update_window(win.into(), |_,w,_| w.refresh()).unwrap();}
+        cx.run_until_parked();
+        cx.capture_screenshot(win.into()).unwrap().save(out.join(format!("bars-editor-{name}.png"))).unwrap();
+    }
 }
