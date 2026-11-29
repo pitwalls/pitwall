@@ -34,7 +34,7 @@ curl -s -m 2 --unix-socket "$PITWALL_SOCKET" \
   -H 'Content-Type: application/json' \
   -H 'Expect:' \
   --data-binary @- \
-  "http://pitwall/hook/$PITWALL_AGENT_ID" >/dev/null 2>&1
+  "http://pitwall/hook/$PITWALL_AGENT_ID?usage=$PITWALL_CAPTURE_CLAUDE_LIMITS" >/dev/null 2>&1
 exit 0
 "#;
 
@@ -274,7 +274,16 @@ fn handle(mut stream: LocalStream) -> Option<(String, Value)> {
         return None;
     }
     let id = agent_id_from_path(&request.path)?.to_string();
-    let payload = serde_json::from_slice(&request.body).ok()?;
+    let mut payload: Value = serde_json::from_slice(&request.body).ok()?;
+    // The launch's account tag is transport metadata, never taken from the
+    // tool's JSON. Normal hooks need no tag. This binds late status-line
+    // deliveries to the account that launched them.
+    if let Some(object) = payload.as_object_mut() {
+        object.remove("_pitwall_usage_account");
+        if let Some(tag) = request.path.split_once("?usage=").map(|(_, tag)| tag).filter(|tag| !tag.is_empty() && tag.len() <= 1024 && tag.bytes().all(|b| b.is_ascii_hexdigit())) {
+            object.insert("_pitwall_usage_account".into(), Value::String(tag.into()));
+        }
+    }
     Some((id, payload))
 }
 
@@ -434,6 +443,18 @@ mod tests {
         let mut reply = String::new();
         client.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.1 204"));
+    }
+
+    #[test]
+    fn capture_account_metadata_comes_from_transport_not_json() {
+        for (query, expected) in [("?usage=6162", Some("6162")), ("", None)] {
+            let (mut client, server) = LocalStream::pair().unwrap();
+            let body = r#"{"_pitwall_usage_account":"forged","rate_limits":{}}"#;
+            let req = format!("POST /hook/a1{query} HTTP/1.1\r\nHost: pitwall\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            client.write_all(req.as_bytes()).unwrap();
+            let (_, payload) = handle(server).unwrap();
+            assert_eq!(payload.get("_pitwall_usage_account").and_then(Value::as_str), expected);
+        }
     }
 
     #[test]

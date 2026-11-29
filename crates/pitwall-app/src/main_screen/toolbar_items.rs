@@ -263,11 +263,7 @@ impl MainScreen {
         if !shown {
             self.close_toolbar_popover(Some(ext), cx);
         }
-        let ext = ext.to_string();
-        let item = crate::bars::Item::Extension { id: ext.clone() };
-        let place = if shown { crate::ui_state::get(cx).bars.place(&item, crate::bars::Place::Top) } else { crate::bars::Place::Hidden };
-        crate::bars::set(cx, item, if shown && place == crate::bars::Place::Hidden { crate::bars::Place::Top } else { place });
-        self.update_ui(|s| s.with_extension(&ext, |e| e.toolbar = Some(shown)), cx);
+        crate::bars::set_extension_shown(cx, ext, shown);
         cx.notify();
     }
 

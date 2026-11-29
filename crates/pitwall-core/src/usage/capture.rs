@@ -11,9 +11,12 @@ pub const CAPTURE_ENV: &str = "PITWALL_CAPTURE_CLAUDE_LIMITS";
 struct Snapshot { at: u64, limits: Vec<Recorded> }
 #[derive(Serialize, Deserialize)]
 struct Recorded { percent: f64, minutes: u64, reset: Option<u64> }
+pub fn account_tag(account: Option<&str>) -> String {
+    account.unwrap_or(crate::accounts::DEFAULT).bytes().map(|b| format!("{b:02x}")).collect()
+}
 fn file(paths: &Paths, account: Option<&str>) -> PathBuf {
     // Account ids are data, never path segments.
-    let key: String = account.unwrap_or(crate::accounts::DEFAULT).bytes().map(|b| format!("{b:02x}")).collect();
+    let key = account_tag(account);
     paths.root().join("usage").join(format!("claude-{key}.json"))
 }
 pub fn record(paths: &Paths, account: Option<&str>, payload: &Value, at: u64) -> std::io::Result<bool> {
@@ -59,11 +62,12 @@ pub fn allowed(config_dir: &Path, cwd: &Path, managed_files: &[PathBuf]) -> bool
 }
 
 pub fn for_launch(kind: &crate::kind::AgentKind, cwd: &Path, env: &[(String, String)]) -> bool {
-    if cfg!(windows) || kind.id != "claude" || !env.iter().any(|(k,v)| k == CAPTURE_ENV && v == "1") {return false;}
+    if cfg!(windows) || kind.id != "claude" || !env.iter().any(|(k,v)| k == CAPTURE_ENV && !v.is_empty()) {return false;}
     if kind.command.trim() != "claude" || kind.new_args.iter().chain(&kind.resume_args).any(|a| a.starts_with("--settings") || a.starts_with("--setting-sources")) {return false;}
     let dir = env.iter().rev().find(|(k,_)| k == "CLAUDE_CONFIG_DIR").map(|(_,v)| PathBuf::from(v))
         .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
         .unwrap_or_else(|| crate::paths::home().join(".claude"));
+    let dir = if dir.is_absolute() {dir} else {cwd.join(dir)};
     let base = if cfg!(target_os = "macos") {PathBuf::from("/Library/Application Support/ClaudeCode")} else {PathBuf::from("/etc/claude-code")};
     let mut managed = vec![base.join("managed-settings.json")];
     match std::fs::read_dir(base.join("managed-settings.d")) {
@@ -114,7 +118,7 @@ mod tests {
         assert!(!allowed(&config, &cwd, &[]));
         std::fs::remove_file(project.join("settings.local.json")).unwrap();
         let managed = t.path().join("managed.json"); std::fs::write(&managed, "malformed").unwrap();
-        assert!(!allowed(&config, &cwd, &[managed.clone()]));
+        assert!(!allowed(&config, &cwd, std::slice::from_ref(&managed)));
         std::fs::write(&managed, r#"{"statusLine":{"command":"policy"}}"#).unwrap();
         assert!(!allowed(&config, &cwd, &[managed]));
         std::fs::write(config.join("settings.json"), "[]").unwrap();

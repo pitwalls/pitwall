@@ -237,7 +237,7 @@ impl Engine {
         if payload.get("rate_limits").is_some() && payload.get("hook_event_name").is_none() {
             if self.claude_plan_limits() {
                 let account = self.agents().iter().find(|a| a.rec.id == id && a.rec.kind == "claude" && a.facts.provider.local_process).map(|a| a.rec.account.clone());
-                if let Some(account) = account {
+                if let Some(account) = account.filter(|account| payload.get("_pitwall_usage_account").and_then(Value::as_str) == Some(crate::usage::capture::account_tag(account.as_deref()).as_str())) {
                     let _ = crate::usage::capture::record(&self.paths, account.as_deref(), payload, self.now());
                 }
             }

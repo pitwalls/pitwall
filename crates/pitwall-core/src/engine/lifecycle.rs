@@ -52,7 +52,7 @@ fn engineer_launch(engine: &Engine, engineer: bool, kind: AgentKind) -> Result<E
 /// put in that folder first (Claude Code takes them per launch).
 fn account_env(engine: &Engine, provider: &dyn Provider, kind: &str, account: Option<&str>) -> Result<Vec<(String, String)>, String> {
     let capture = if kind == "claude" && provider.caps().local_process && engine.claude_plan_limits() {
-        vec![(crate::usage::capture::CAPTURE_ENV.into(), "1".into())]
+        vec![(crate::usage::capture::CAPTURE_ENV.into(), crate::usage::capture::account_tag(account))]
     } else {vec![]};
     let Some(id) = account.filter(|a| *a != crate::accounts::DEFAULT) else { return Ok(capture) };
     // A login folder on this Mac: only for agents whose process runs here.
@@ -799,7 +799,7 @@ mod tests {
         r.account = Some(account.id.clone());
         let agent = create(&h.engine, r).unwrap();
         assert!(!h.provider.launched()[0].env.iter().any(|(k,_)| k == capture::CAPTURE_ENV));
-        let payload = serde_json::json!({"account":"default", "rate_limits":{"five_hour":{"used_percentage":37,"resets_at":1000}}});
+        let payload = serde_json::json!({"_pitwall_usage_account":capture::account_tag(Some(&account.id)), "account":"default", "rate_limits":{"five_hour":{"used_percentage":37,"resets_at":1000}}});
         h.engine.ingest_hook(&agent.id, &payload);
         let mut u = Usage::default(); capture::apply(h.engine.paths(), Some(&account.id), &mut u); assert!(u.limits.is_empty());
         h.engine.set_claude_plan_limits(true);
@@ -808,6 +808,12 @@ mod tests {
         h.engine.ingest_hook(&agent.id, &payload);
         capture::apply(&crate::paths::Paths::new(h.engine.paths().root()), Some(&account.id), &mut u);
         assert_eq!(u.limits[0].used_percent, 37.);
+        let mut old = payload.clone();
+        old["_pitwall_usage_account"] = serde_json::json!(capture::account_tag(None));
+        old["rate_limits"]["five_hour"]["used_percentage"] = serde_json::json!(88);
+        h.engine.ingest_hook(&agent.id, &old);
+        capture::apply(h.engine.paths(), Some(&account.id), &mut u);
+        assert_eq!(u.limits[0].used_percent, 37., "late relay from previous account rejected");
         let mut default = Usage::default(); capture::apply(h.engine.paths(), None, &mut default); assert!(default.limits.is_empty());
         h.engine.set_claude_plan_limits(false);
         h.engine.ingest_hook(&agent.id, &serde_json::json!({"rate_limits":{"five_hour":{"used_percentage":99}}}));

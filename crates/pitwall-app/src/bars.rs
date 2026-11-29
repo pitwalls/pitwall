@@ -72,7 +72,17 @@ pub fn defaults(cx: &App) -> Vec<Entry> {
 }
 pub fn set(cx: &mut App, item: Item, place: Place) {
     let defaults = defaults(cx);
+    let extension = if let Item::Extension { id } = &item { Some(id.clone()) } else { None };
     crate::ui_state::update(cx, |s| { s.bars.0 = s.bars.entries(&defaults); s.bars.set(item, place); });
+    if let Some(id) = extension {
+        cx.defer(move |cx| crate::windows::each_screen(cx, move |s, cx| s.close_toolbar_popover(Some(&id), cx)));
+    }
+}
+pub fn set_extension_shown(cx: &mut App, id: &str, shown: bool) {
+    let item = Item::Extension { id: id.into() };
+    let old = crate::ui_state::get(cx).bars.place(&item, Place::Top);
+    set(cx, item, if !shown {Place::Hidden} else if old == Place::Hidden {Place::Top} else {old});
+    crate::ui_state::update(cx, |s| *s = std::mem::take(s).with_extension(id, |e| e.toolbar = Some(shown)));
 }
 pub fn entries(cx: &App) -> Vec<Entry> { crate::ui_state::get(cx).bars.entries(&defaults(cx)) }
 pub fn usage_choices(cx: &mut App) -> Vec<Item> {

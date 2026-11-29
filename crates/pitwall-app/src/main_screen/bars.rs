@@ -42,11 +42,11 @@ impl MainScreen {
         let mut rows = vec![];
         for place in Place::ALL {
             let item = item.clone();
-            rows.push(MenuItem::new("layout", &format!("Move to {}", place.label()), move |_, _, cx| crate::bars::set(cx, item.clone(), place)));
+            rows.push(MenuItem::new("grid", &format!("Move to {}", place.label()), move |_, _, cx| crate::bars::set(cx, item.clone(), place)));
         }
         for earlier in [true, false] {
             let item = item.clone();
-            rows.push(MenuItem::new("arrow-up", if earlier {"Move earlier"} else {"Move later"}, move |_, _, cx| {let defaults=crate::bars::defaults(cx); crate::ui_state::update(cx, |s| s.bars.shift(&item, &defaults, earlier));}));
+            rows.push(MenuItem::new("chevron", if earlier {"Move earlier"} else {"Move later"}, move |_, _, cx| {let defaults=crate::bars::defaults(cx); crate::ui_state::update(cx, |s| s.bars.shift(&item, &defaults, earlier));}));
         }
         rows.push(MenuItem::new("gear", "Customize bars…", |_, w, cx| {
             crate::settings::data::set_page(cx, pitwall_proto::settings::Page::Appearance);

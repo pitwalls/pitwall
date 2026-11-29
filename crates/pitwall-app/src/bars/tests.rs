@@ -98,8 +98,32 @@ fn bars_screenshots() {
     }).unwrap();
     for (name, light) in [("dark", false), ("light", true)] {
         cx.update(|cx| cx.set_global(if light {crate::theme::Theme::light()} else {crate::theme::Theme::dark()}));
-        for _ in 0..3 {cx.run_until_parked(); cx.update_window(win.into(), |_, w, _| w.refresh()).unwrap();}
+        for _ in 0..5 {cx.run_until_parked(); cx.update_window(win.into(), |_, w, _| w.refresh()).unwrap(); std::thread::sleep(std::time::Duration::from_millis(60));}
         cx.run_until_parked();
         cx.capture_screenshot(win.into()).unwrap().save(out.join(format!("bars-{name}.png"))).unwrap();
     }
+}
+
+#[gpui::test]
+fn bars_preserve_extension_defaults_saved_hidden_and_new_placement(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::ui_state::init(None, cx);
+        let manifest = pitwall_core::extensions::parse(r#"{"v":2,"id":"example","name":"Example","contributes":{"toolbar":{"icon":"grid","tooltip":"Open example","action":{"kind":"tile","tile":"main"},"visibleByDefault":true},"tiles":[{"id":"main","title":"Example","wasm":"tile.wasm"}]}}"#).unwrap();
+        cx.set_global(crate::extensions::Installed {found: std::rc::Rc::new(vec![pitwall_core::extensions::Found {folder:"example".into(),manifest:Ok(manifest.clone())}]), ..Default::default()});
+        let item = Item::Extension {id:"example".into()};
+        assert_eq!(entries(cx).iter().find(|e| e.item == item).unwrap().place, Place::Top);
+        crate::ui_state::update(cx, |s| *s = std::mem::take(s).with_extension("example", |e| e.toolbar = Some(false)));
+        assert_eq!(entries(cx).iter().find(|e| e.item == item).unwrap().place, Place::Hidden);
+        assert!(!crate::main_screen::toolbar_items::visible(&manifest, cx));
+        set(cx, item.clone(), Place::Bottom);
+        assert!(crate::main_screen::toolbar_items::visible(&manifest, cx));
+        let mut update = manifest.clone(); update.contributes.toolbar.as_mut().unwrap().visible_by_default = false;
+        cx.set_global(crate::extensions::Installed {found: std::rc::Rc::new(vec![pitwall_core::extensions::Found {folder:"example".into(),manifest:Ok(update)}]), ..Default::default()});
+        assert_eq!(entries(cx).iter().find(|e| e.item == item).unwrap().place, Place::Bottom);
+        set_extension_shown(cx, "example", false);
+        assert!(!crate::main_screen::toolbar_items::visible(&manifest, cx));
+        assert_eq!(crate::ui_state::get(cx).extension("example").toolbar, Some(false));
+        set_extension_shown(cx, "example", true);
+        assert!(crate::main_screen::toolbar_items::visible(&manifest, cx));
+    });
 }

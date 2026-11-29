@@ -221,7 +221,8 @@ When rulesync isn't installed, run it with `npx -y rulesync` (downloads and runs
 
 Open **Settings → Appearance → Top and bottom bars**, or right-click a bar
 item and choose **Customize bars…**. Choose **Top**, **Bottom** or **Hidden**
-for each item. The arrows change its order within that bar. Window and space
+for each item. The arrows change its order within that bar. The bottom bar’s
+Customize bars button stays available even when every item is hidden. Window and space
 navigation stays at the top; Search, counts, agent status, Review, Wall,
 Settings, Race Engineer and extension buttons can move. Shortcuts keep working
 when their button is hidden. Choices apply across your windows and spaces and
@@ -241,7 +242,8 @@ unavailable values are explicit. Token totals have separate 5-hour, 24-hour and
 
 On macOS and Linux, **Enable capture** under **Claude plan limits** opts into
 Claude’s documented status-line telemetry for new or restarted local agents.
-Restart an existing agent and wait for its first response. Pitwall captures the
+Restart an existing agent and wait for its first response; usage refreshes within
+a minute while the widget is shown. Pitwall captures the
 reported 5-hour and weekly limits without authenticating or calling a private
 endpoint. It stores only limit observations, associated with the agent’s
 account, in its own data folder. Disabling capture stops new collection; previous

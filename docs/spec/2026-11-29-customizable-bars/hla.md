@@ -23,7 +23,9 @@ provider checks user, ancestor-project and on-disk managed settings without
 executing their commands; configured status lines, invalid/unreadable settings,
 custom settings flags and nonstandard commands skip capture. A per-launch
 statusLine uses the existing local hook relay, keeping Claude configuration
-files untouched. Engine ingestion maps agent id to the host’s account record,
+files untouched. Each launched relay carries a host-assigned account tag; engine ingestion
+requires that tag to match the current host account record before mapping agent id
+to an account, preventing a late relay from a previous account from crossing over. It
 retains only validated percentages/window/reset times, and writes an atomic
 account-scoped snapshot under Pitwall’s data folder. AccountsModel merges it
 into Usage; disabling capture stops new snapshots. Windows capture is skipped
