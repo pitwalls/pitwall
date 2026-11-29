@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { REPO_URL, PAGES_URL, RELEASES_URL, RELEASE_API_URL, COMMUNITY_URL, NEW_LABEL } from "./site.config.js";
-import { renderPage, docsNavHtml, watchedFiles, llmsTxt, writeChildPages, EXTENSION_PAGES, SKILL, ROOT, DOC_IMAGES, docImages } from "./scripts/pages.mjs";
+import { renderPage, docsNavHtml, watchedFiles, llmsTxt, writeChildPages, EXTENSION_PAGES, SKILL, ROOT, IMAGE_ROOTS, docImages } from "./scripts/pages.mjs";
 
 // Pages are written with root-absolute links (`/docs/quick-start/`, `/download/`).
 // Vite already prefixes the base on the assets it handles (scripts, styles, icons,
@@ -69,11 +69,11 @@ function markdownPages() {
         res.setHeader("Content-Type", "text/plain; charset=utf-8");
         res.end(llms());
       });
-      server.middlewares.use(`/${DOC_IMAGES.path}/`, (req, res, next) => {
+      for (const images of IMAGE_ROOTS) server.middlewares.use(`/${images.path}/`, (req, res, next) => {
         const f = decodeURIComponent((req.url ?? "").split("?")[0]).replace(/^\/+/, "");
-        if (!docImages().includes(f)) return next();
+        if (!docImages(images).includes(f)) return next();
         res.setHeader("Content-Type", f.endsWith(".svg") ? "image/svg+xml" : `image/${f.split(".").pop().replace("jpg", "jpeg")}`);
-        res.end(readFileSync(resolve(ROOT, DOC_IMAGES.source, f)));
+        res.end(readFileSync(resolve(ROOT, images.source, f)));
       });
       server.middlewares.use(`/sdk/${SKILL.path}`, (_req, res) => {
         res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -98,7 +98,7 @@ function markdownPages() {
     generateBundle() {
       this.emitFile({ type: "asset", fileName: "sdk/llms.txt", source: llms() });
       this.emitFile({ type: "asset", fileName: `sdk/${SKILL.path}`, source: readFileSync(SKILL.source, "utf8") });
-      for (const f of docImages()) this.emitFile({ type: "asset", fileName: `${DOC_IMAGES.path}/${f}`, source: readFileSync(resolve(ROOT, DOC_IMAGES.source, f)) });
+      for (const images of IMAGE_ROOTS) for (const f of docImages(images)) this.emitFile({ type: "asset", fileName: `${images.path}/${f}`, source: readFileSync(resolve(ROOT, images.source, f)) });
     },
   };
 }
@@ -225,6 +225,7 @@ export default defineConfig({
         quickstart: resolve(import.meta.dirname, "docs/quick-start/index.html"),
         cli: resolve(import.meta.dirname, "docs/cli/index.html"),
         settings: resolve(import.meta.dirname, "docs/settings/index.html"),
+        barsattention: resolve(import.meta.dirname, "docs/bars-and-attention/index.html"),
         agents: resolve(import.meta.dirname, "docs/agents/index.html"),
         detection: resolve(import.meta.dirname, "docs/detection/index.html"),
         howitworks: resolve(import.meta.dirname, "docs/how-it-works/index.html"),

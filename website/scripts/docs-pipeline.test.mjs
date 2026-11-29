@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { extractRegion, resolveIncludes } from "./includes.mjs";
 import { parseWit, readWit, undocumented, witMarkdown } from "./wit-docs.mjs";
 import { checkSite } from "./check-links.mjs";
-import { DOC_IMAGES, EXTENSION_PAGES, SKILL, SOURCES, docImages, docsNavHtml, llmsTxt, renderPage, splitChildren } from "./pages.mjs";
+import { DOC_IMAGES, IMAGE_ROOTS, EXTENSION_PAGES, SKILL, SOURCES, docImages, docsNavHtml, llmsTxt, renderPage, splitChildren } from "./pages.mjs";
 
 const SITE = resolve(import.meta.dirname, "..");
 const temp = () => mkdtempSync(join(tmpdir(), "pitwall-docs-"));
@@ -185,6 +185,16 @@ test("an Extensions page's pictures are served from the site, and each one exist
     assert.ok(src.startsWith(`/${DOC_IMAGES.path}/`), src);
     assert.ok(served.has(src.slice(DOC_IMAGES.path.length + 2)), `${src} is in ${DOC_IMAGES.source}`);
   }
+  const guide = renderPage("bars-and-attention", { repoUrl: "https://github.com/o/r" });
+  assert.match(guide, /<p class="label">Guide<\/p>/);
+  const pictures = [...guide.matchAll(/<img class="shot" src="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(pictures.length, 10, "bars, editor and all three attention states in both themes");
+  for (const src of pictures) {
+    const images = IMAGE_ROOTS.find((root) => src.startsWith(`/${root.path}/`));
+    assert.ok(images, `${src} has a served image root`);
+    assert.ok(docImages(images).includes(src.slice(images.path.length + 2)), `${src} exists`);
+  }
+  assert.match(docsNavHtml("/docs/bars-and-attention/index.html"), /href="\/docs\/bars-and-attention\/" aria-current="page"/);
 });
 
 // ---------- split pages ----------
