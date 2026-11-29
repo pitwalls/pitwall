@@ -178,6 +178,9 @@ fn cases(fixture: &Value, path: &Path) -> Vec<Value> {
         for step in steps {
             assert!(step["see"].as_array().is_some_and(|v| !v.is_empty() && v.iter().all(Value::is_string)), "{at}: each step needs nonempty see strings");
             if let Some(click) = step.get("click") { assert!(click.is_string(), "{at}: click must be a node path"); }
+            if let Some(env) = step.get("agentEnv") {
+                assert!(env.as_object().is_some_and(|v| !v.is_empty() && v.iter().all(|(k,v)| !k.is_empty() && v.is_string())), "{at}: agentEnv must be a nonempty object of expected strings");
+            }
             if let Some(status) = step.get("status") { assert!(status.as_str().is_some_and(|s| ["off", "on", "needs setup", "connecting", "connected", "signed out", "stopped", "error"].iter().any(|v| s.eq_ignore_ascii_case(v))), "{at}: status must name a host connection state"); }
             if let Some(shot) = step.get("shot") { assert!(shot.as_str().is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))), "{at}: shot must use letters, digits, underscore or hyphen"); }
         }
@@ -211,6 +214,10 @@ fn run_case(dir: &Path, fixture: &Value) {
         std::fs::copy(dir.join(wasm), src.join(wasm)).unwrap_or_else(|e| panic!("{id}: its {wasm}: {e}"));
     }
 
+    let agents = fixture["steps"].as_array().into_iter().flatten().any(|s| s.get("agentEnv").is_some()).then(|| {
+        assert!(["adapter", "service", "actions"].iter().all(|k| manifest.get(k).is_none()), "{id}: agentEnv assertions require a component-only fixture");
+        FakeAgents::new(&root, t.path())
+    });
     let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(crate::kit::Assets), gpui_platform::current_headless_renderer);
     cx.allow_parking();
@@ -225,6 +232,10 @@ fn run_case(dir: &Path, fixture: &Value) {
         let paths = pitwall_core::paths::Paths::new(root.clone());
         crate::accounts::model(cx).update(cx, |m, _| m.set_paths(paths));
         crate::settings::data::set_page(cx, Page::Extensions);
+        if let Some(agents) = &agents {
+            crate::extensions::set_engine(agents.engine.clone(), cx);
+            crate::extensions::follow(cx);
+        }
     });
     let settle = |cx: &mut HeadlessAppContext, what: &str, done: &mut dyn FnMut(&mut gpui::App) -> bool| {
         let end = Instant::now() + WAIT;
@@ -336,12 +347,79 @@ fn run_case(dir: &Path, fixture: &Value) {
             assert!(found || Instant::now() < deadline, "{what}: current texts {texts:?}; live requests {:?}", fake.seen.lock().unwrap());
             found
         });
+        if let Some(expected) = step["agentEnv"].as_object() {
+            settle(&mut cx, "component agent variables published", &mut |cx| {
+                let vars = crate::ui_state::get(cx).extension(&id).agent_vars;
+                expected.keys().all(|key| vars.iter().any(|v| &v.name == key))
+            });
+            cx.run_until_parked();
+            agents.as_ref().expect("fake agents enabled").assert_env(&id, expected, fixture, &fake.url);
+        }
         if let Some(name) = step["shot"].as_str() {
             shot(&mut cx, win, name);
         }
     }
     let _ = cx.update_window(win, |_, window, _| window.remove_window());
     cx.run_until_parked();
+}
+
+/// Launch through the ordinary engine lifecycle, with all machine execution
+/// handled by FakeExec/FakeProvider. Constructed only for agentEnv assertions.
+struct FakeAgents {
+    engine: pitwall_core::Shared,
+    provider: Arc<pitwall_core::testing::FakeProvider>,
+    project: String,
+}
+impl FakeAgents {
+    fn new(root: &Path, temp: &Path) -> Self {
+        use pitwall_core::testing::{FakeExec, FakeProvider, ManualClock, MemStore, RecordingSink};
+        let project = temp.join("fixture-project");
+        std::fs::create_dir_all(&project).unwrap();
+        let project = project.to_string_lossy().into_owned();
+        let exec = FakeExec::new();
+        exec.dir(&project);
+        let provider = FakeProvider::named("local", "this-mac", exec);
+        let engine = pitwall_core::Engine::open(pitwall_core::Deps {
+            paths: pitwall_core::paths::Paths::new(root), events: RecordingSink::new(),
+            clock: ManualClock::new(1), store: MemStore::with(vec![]), providers: vec![provider.clone()],
+        });
+        Self {engine, provider, project}
+    }
+    fn assert_env(&self, id: &str, expected: &serde_json::Map<String, Value>, fixture: &Value, url: &str) {
+        use pitwall_core::{engine::lifecycle, model::CreateAgentRequest};
+        let agent = lifecycle::create(&self.engine, CreateAgentRequest {kind:"shell".into(), project_path:self.project.clone(), ..Default::default()}).expect("fake agent starts");
+        let launches = self.provider.launched();
+        let launch = launches.last().expect("fake provider recorded its launch");
+        let facts = pitwall_core::extensions::Facts {project:&self.project, agent:&agent.name, agent_id:&agent.id, settings:None};
+        for (key, value) in expected {
+            let value = pitwall_core::extensions::expand(&value.as_str().unwrap().replace("{url}", url), &facts).expect("fixture name facts");
+            let actual = launch.env.iter().rev().find(|(k,_)| k == key).map(|(_,v)| v);
+            assert_eq!(actual, Some(&value), "{id}: fake agent launch variable {key}");
+        }
+        for secret in fixture["secrets"].as_object().into_iter().flat_map(|s| s.values()).filter_map(Value::as_str).filter(|s| !s.is_empty()) {
+            let secret = secret.replace("{url}", url);
+            assert!(!launch.env.iter().any(|(_,v)| v.contains(&secret)) && !launch.command_line.contains(&secret), "{id}: fixture secret leaked to a fake agent launch");
+        }
+        lifecycle::stop(&self.engine, &agent.id).expect("fake agent stops");
+    }
+}
+
+#[test]
+fn shipped_fixture_agent_env_reaches_a_fake_agent_without_plaintext_secrets() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pitwall-tile-host/tests/fixtures/questions");
+    let fixture = serde_json::json!({
+        "tile":"main", "settings":{"server":"{url}"}, "secrets":{"token":"fixture-private-token"},
+        "steps":[{"see":["Release 0.9"]}, {"click":"env/set", "see":["Variables set: 3"],
+            "agentEnv":{"RELEASE_URL":"{url}", "RELEASE_AGENT":"{project}", "RELEASE_SESSION":"{agent_id}"}}]
+    });
+    let fixtures = cases(&fixture, Path::new("fixture/app.json"));
+    run_case(&dir, &fixtures[0]);
+}
+
+#[test]
+#[should_panic(expected = "agentEnv must be a nonempty object of expected strings")]
+fn malformed_agent_env_expectation_has_a_clear_error() {
+    cases(&serde_json::json!({"tile":"main","steps":[{"see":["Ready"],"agentEnv":{"EXAMPLE":5}}]}), Path::new("app.json"));
 }
 
 #[test]
