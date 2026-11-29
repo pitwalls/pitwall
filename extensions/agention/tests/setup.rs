@@ -86,3 +86,14 @@ fn changing_server_ignores_old_responses_and_uses_the_new_host() {
     assert!(state.requests.iter().any(|(_,url,_)|url.starts_with("https://second.example/") && url.contains("/threads/7")));
     assert!(!state.requests.iter().any(|(_,url,_)|url.starts_with("https://operator.example/") && url.contains("/threads/7")));
 }
+#[test]
+fn open_server_uses_the_separate_browser_permission() {
+    let fake = Arc::new(Operator::default());
+    let mut refused = configured(fake).setup();
+    refused.click_key("open-server");
+    assert!(refused.text_snapshot().contains("Allow opening browser links"));
+    assert!(!refused.ui_requests().iter().any(|r| matches!(r, pitwall_extension_test::UiRequest::OpenBrowser { .. })));
+    let mut allowed = configured(Arc::new(Operator::default())).grant("show.browser").setup();
+    allowed.click_key("open-server");
+    assert!(allowed.ui_requests().iter().any(|r| matches!(r, pitwall_extension_test::UiRequest::OpenBrowser { url } if url.as_str() == "https://operator.example")));
+}

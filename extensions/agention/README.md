@@ -47,7 +47,8 @@ Open **Set up** from the inbox. Enter your server address in the host-owned
 Server address field. Network access must also be allowed in Permissions;
 changing the address preserves an explicit refusal.
 
-Sign in to the server, open **Settings → API keys**, and create an operator
+Use **Open server** to sign in in your browser (allow the separate browser-link
+permission first), then open **Settings → API keys** and create an operator
 key with `threads:read`, `threads:write` and `sessions:read`. Paste it into
 the secure field. Pitwall saves it in the system secure store without sending
 its value to this extension. **Check connection** checks the public operator

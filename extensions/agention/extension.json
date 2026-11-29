@@ -59,6 +59,9 @@
     },
     "shortcut": {
       "reason": "To open your inbox with \u2318\u21e7U"
+    },
+    "show.browser": {
+      "reason": "To open your server\u2019s sign-in and API key pages in your browser"
     }
   }
 }

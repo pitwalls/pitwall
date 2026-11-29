@@ -11,6 +11,7 @@ use std::{collections::BTreeMap, time::Duration};
 struct Inbox {
     server: String,
     server_state: ServerState,
+    setup_notice: Option<String>,
     generation: u64,
     threads: Vec<Thread>,
     details: BTreeMap<ThreadKey, Detail>,
@@ -148,6 +149,7 @@ impl Inbox {
         if let Some(t) = self.retry.take() { cx.cancel(t); }
         self.server = settings::text("server").unwrap_or_default().trim_end_matches('/').to_string();
         self.threads.clear(); self.details.clear(); self.sessions.clear(); self.since = None;
+        self.setup_notice = None;
         self.refreshing = false; self.refresh_again = false; self.signed_out = false; self.error = None; self.backoff = 1;
         if self.server.is_empty() { self.server_state = ServerState::Unset; self.error = Some("Set your server address in Setup.".into()); status::set(status::State::Error, self.error.as_deref().unwrap_or_default()); self.publish(); return; }
         self.server_state = ServerState::Checking;

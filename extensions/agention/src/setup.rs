@@ -31,6 +31,16 @@ impl Inbox {
             .child(divider())
             .child(text("Operator API key").font_semibold())
             .child(text("Sign in to your server, open Settings → API keys, and create a key for Pitwall.").text_sm().text_color(Token::Text2))
+            .child(button("Open server").id("open-server").small().disabled(self.server.is_empty())
+                .on_click(cx.listener(|t: &mut Inbox, _, cx| {
+                    t.setup_notice = match show::browser(&t.server) {
+                        Ok(()) => None,
+                        Err(HostError::Denied) => Some("Allow opening browser links in Permissions below, then try again.".into()),
+                        Err(_) => Some("Could not open your server in the browser. Check the address and try again.".into()),
+                    };
+                    cx.notify();
+                })))
+            .children(self.setup_notice.clone().into_iter().map(|message| banner(Tone::Warn, message)))
             .child(text("Give it threads:read, threads:write and sessions:read. Choose an expiry that suits how you use the inbox.").text_sm().text_color(Token::Text2))
             .child(secret_field("apiKey").id("api-key-field").placeholder("Paste the operator API key"))
             .child(text("Pitwall adds the saved key to requests to this server. The extension never receives its value.").text_sm().text_color(Token::Text3))
