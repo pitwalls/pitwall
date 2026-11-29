@@ -16,6 +16,8 @@
 
 mod group;
 pub(crate) use group::*;
+mod publish;
+pub(crate) use publish::rename_new;
 
 #[cfg(unix)]
 mod unix;

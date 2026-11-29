@@ -30,6 +30,7 @@ similar = "2"
 # host's (`npm::Http`; the app's uses ureq), so this crate builds no C.
 sha2 = "0.10"
 flate2 = "1"
+url = "2"
 base64 = "0.22"
 # Tile packages' signatures (extensions::package, docs/spec/tile-sdk/
 # packaging.md §6.2): minisign verification only; MIT, no dependencies of
@@ -57,6 +58,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_JobObjects",

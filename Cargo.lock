@@ -4669,6 +4669,7 @@ dependencies = [
  "sha2",
  "similar",
  "toml 1.1.6+spec-1.1.0",
+ "url",
  "uuid",
  "widestring",
  "windows-sys 0.61.2",

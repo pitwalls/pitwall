@@ -47,6 +47,7 @@
 
 pub mod activity;
 pub mod check;
+pub mod downloads;
 pub mod env;
 pub mod index;
 pub mod install;

@@ -38,6 +38,8 @@ pub struct Entry {
 pub struct Listed {
     pub name: String,
     pub size: u64,
+    /// Its Unix executable bits (not set-id, owners or other modes).
+    pub executable: bool,
     method: u16,
     crc: u32,
     start: usize,
@@ -226,7 +228,7 @@ pub fn list(zip: &[u8], limits: Limits, name_ok: &dyn Fn(&str) -> Result<(), Str
         let start = local + 30 + l_name + l_extra;
         let stop = start.checked_add(packed as usize).filter(|s| *s <= cd_at).ok_or_else(|| bad(&format!("{name} runs past its end")))?;
         ranges.push((local, stop));
-        out.push(Listed { name, size: size as u64, method, crc, start, packed: packed as usize });
+        out.push(Listed { name, size: size as u64, executable: matches!(host, 3 | 19) && mode & 0o111 != 0, method, crc, start, packed: packed as usize });
     }
     if at != end {
         return Err(bad("its directory has more than its end record counts"));
