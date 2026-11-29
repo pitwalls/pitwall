@@ -17,8 +17,8 @@ The toolbar count shows open asks. One long poll follows the server cursor;
 connection failures retry with backoff and rate limits respect `Retry-After`.
 Failed message sends keep their original request IDs when retried.
 
-The inbox and Setup view implement plan items 8b1–8b2. Server and plugin
-management and the bundled update follow in items 8b3–8b5. The server address
+The inbox, connection Setup and provider plugin controls implement plan items
+8b1, 8b2 and 8b4. Server lifecycle and the bundled update follow in 8b3 and 8b5. The server address
 and `apiKey` setting names remain stable for those integrations.
 
 ## Develop
@@ -57,7 +57,7 @@ a reason to fix, including an unsupported server or a missing/revoked key.
 
 Changing the address or replacing/removing the key invalidates old replies.
 Removing a key clears the inbox’s questions and counts. Server installation
-and agent plugin management follow separately.
+follows separately; agent plugin controls are described below.
 
 `test/app.json` uses independent Setup cases against a neutral loopback fake.
 The generic shipped-extension app test captures unset, saved and failing
