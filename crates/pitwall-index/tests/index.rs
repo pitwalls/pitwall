@@ -11,10 +11,10 @@ fn hello_wasm() -> Vec<u8> {
     std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../pitwall-tile-host/tests/fixtures/hello/tile.wasm")).expect("the hello fixture")
 }
 
-fn secret(s: &Signing, dir: &std::path::Path) -> minisign::SecretKey {
+fn secret(s: &Signing, dir: &std::path::Path) -> pitwall_core::extensions::signing::SecretKey {
     let path = dir.join("index.key");
     std::fs::write(&path, s.secret_key_file()).unwrap();
-    pitwall_index::secret_key(&path, "UNSET_FOR_TESTS").unwrap()
+    pitwall_core::extensions::signing::decrypt_key(&std::fs::read_to_string(path).unwrap(), Signing::PASSWORD).unwrap()
 }
 
 #[test]
@@ -105,4 +105,20 @@ fn copy(from: &std::path::Path, to: &std::path::Path) {
             std::fs::copy(e.path(), t).unwrap();
         }
     }
+}
+
+#[test]
+fn catalog_tool_signatures_cannot_cross_artifact_purposes() {
+    use pitwall_core::extensions::signing::{self, Purpose};
+    let fixture = Signing::new();
+    let root = pitwall_core::testing::TempDir::new("index-signing-purpose");
+    let key = secret(&fixture, root.path());
+    let bytes = b"neutral catalog fixture";
+    let public = fixture.signer().public_key;
+    let signature = pitwall_index::sign(&key, bytes, "index.json", NOW).unwrap();
+    assert!(signing::verify(Purpose::Index, bytes, &signature, Some(&public)).is_ok());
+    assert!(signing::verify(Purpose::Blocked, bytes, &signature, Some(&public)).is_err());
+    assert!(signing::verify(Purpose::Package, bytes, &signature, None).is_err());
+    assert!(signing::verify(Purpose::Index, b"changed", &signature, Some(&public)).is_err());
+    assert!(pitwall_index::sign(&key, bytes, "other.json", NOW).is_err());
 }

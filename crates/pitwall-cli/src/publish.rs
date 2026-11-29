@@ -41,7 +41,7 @@ pub fn publish(cmd: &ExtensionCmd) -> Result<Output, Error> {
 
     // The package, as Pitwall will check it: signed, its rules.
     let opened = package::open(file, None).map_err(|why| bad(format!("{} can't be published: {why}", file.display())))?;
-    let signer = opened.signer.clone().ok_or_else(|| bad(format!("{} isn't signed: sign it with `pitwall extension sign {}` and release the .minisig beside it.", file.display(), file.display())))?;
+    let signer = opened.signer.clone().ok_or_else(|| bad(format!("{} isn't signed: sign it with `pitwall extension sign {}` and release the .pwsig beside it.", file.display(), file.display())))?;
     let m = &opened.manifest;
     let version = m.version.clone().unwrap_or_default();
     if !opened.files.iter().any(|f| f.name.starts_with("LICENSE")) {
@@ -98,7 +98,7 @@ pub fn publish(cmd: &ExtensionCmd) -> Result<Output, Error> {
     );
     human.push_str(&shown);
     json["media"] = json!({ "icon": media.icon.is_some(), "screenshots": media.screenshots.len(), "readmeImages": media.images.len(), "bytes": files.iter().map(|(_, b)| b.len()).sum::<usize>() });
-    let release = format!("Before the pull request, release both files on GitHub at:\n  {url}\n  {url}.minisig\n");
+    let release = format!("Before the pull request, release both files on GitHub at:\n  {url}\n  {url}.pwsig\n");
 
     if let Some(dir) = index_dir {
         // A clone of the index: read and write there.
