@@ -104,7 +104,11 @@ fn external_links_are_granted_validated_and_redacted() {
     t.click_key("do/browser");
     assert!(status(&t).contains("not allowed"));
     assert!(!t.ui_requests().iter().any(|r| matches!(r, UiRequest::OpenBrowser { .. })));
+    // The existing in-app show grant must not silently widen to an
+    // external app that can take focus.
     t.grant("show").click_key("do/browser");
+    assert!(status(&t).contains("not allowed"));
+    t.grant("show.browser").click_key("do/browser");
     assert_eq!(status(&t), "browser: ok");
     assert!(t.ui_requests().iter().any(|r| matches!(r, UiRequest::OpenBrowser { url } if url.as_str() == "https://example.com/sign-in/one-time-token")));
     assert!(!format!("{:?}", t.ui_requests()).contains("one-time-token"));

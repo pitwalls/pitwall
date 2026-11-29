@@ -420,7 +420,8 @@ impl MyTile {
   `r.text()`); 8 at once, 30 s by default. Only the manifest's hosts.
 - `notify::send(title, body)`: 3 a minute, repeats within 10 minutes
   dropped.
-- `show::file(path, Some(line))` (editor), `show::view(path, Some(line))` (file viewer), `show::web(url)`.
+- `show::file(path, Some(line))` (editor), `show::view(path, Some(line))` (file viewer), `show::web(url)` need `show`.
+- `show::browser(url)` opens externally and needs separate `show.browser` (off by default; may activate the browser). Pitwall keeps no URL in layout/history/logs/diagnostics; the browser has its own history. Use this for one-time sign-in links, and never log or save the link yourself.
 - `files` (`files.read`; `files.write` to change, off by default): only
   the project the view is open in, `files::Root::project(view)`, and the
   extension's own folder `Root::Data` (no permission, 100 MiB).

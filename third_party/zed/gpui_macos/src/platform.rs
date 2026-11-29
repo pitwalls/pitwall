@@ -803,8 +803,9 @@ impl Platform for MacPlatform {
     }
 
     fn open_url(&self, url: &str) {
+        // Pitwall patch: sign-in URLs must not appear in opener errors.
         let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
-            log::error!("Failed to create NSURL from string: {url}");
+            log::error!("Failed to create a browser URL");
             return;
         };
         NSWorkspace::sharedWorkspace().openURL(&url);

@@ -126,3 +126,15 @@ Test both cases with the harness: `Harness::build(…).grant("memory")` starts t
 | On demand | `git.read`, `git.write`, `git.remote`, `clipboard.read`, each when a tile needs it |
 
 A "Run tiles from others" switch in Settings → Extensions will stop every tile not made by Pitwall at once.
+
+## External browser links
+
+`show.browser` lets a component use `show::browser(url)` to open an HTTPS link
+(or HTTP to this computer) in the external browser. It starts off and may bring
+the browser forward. It is separate from `show`, which opens files and web
+tiles inside Pitwall. Existing `show` grants do not grant it.
+
+Pitwall does not save the browser URL as a web location or include it in Log,
+Activity or diagnostics. The browser controls its own history. An action can
+therefore open a one-time sign-in link without keeping that credential in
+Pitwall. Do not put the link in the component's own logs or saved state.

@@ -14,6 +14,7 @@
     "net": { "reason": "To read items from the example API", "hosts": ["api.example.com"] },
     "notify": "To say when a build fails",
     "show": "To open the failing test's file",
+    "show.browser": "To open a one-time sign-in link in the browser",
     "sql": { "reason": "To keep many notes", "mib": 200 }
   },
   "service": {

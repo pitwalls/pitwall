@@ -602,7 +602,8 @@ pub mod show {
 
     /// Open an HTTPS (or loopback HTTP) link in the external browser.
     /// Pitwall keeps no tile, location or URL in its logs. The browser
-    /// controls its own history. Requires the `show` permission.
+    /// controls its own history and may come forward. Requires the separate
+    /// `show.browser` permission, off until the user allows it.
     pub fn browser(url: &str) -> Result<(), HostError> {
         super::wit::show::browser(url).map_err(HostError::from)
     }
