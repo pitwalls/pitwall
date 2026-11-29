@@ -36,7 +36,7 @@ impl Tile for Inbox {
     }
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
         match event {
-            Event::SettingsChanged | Event::SecretChanged { .. } | Event::GrantsChanged(_) => self.restart(cx),
+            Event::SettingsChanged(_) | Event::SecretChanged { .. } | Event::GrantsChanged(_) => self.restart(cx),
             Event::AgentsChanged => self.publish(),
             Event::AskAnswered(a) => {
                 let found = self.details.iter().find_map(|(k, d)| d.messages.iter().filter(|m| m.live).flat_map(|m| &m.asks).find(|q| q.open && k.ask_id(q.number) == a.id).map(|q| (k.clone(), q.number)));
@@ -98,7 +98,7 @@ impl Tile for Inbox {
                         }
                         let draft_id = id.clone(); let send_key = key.clone(); let decline_key = key.clone(); let number = ask.number;
                         let can_send = self.picks.get(&id).is_some_and(|p| !p.is_empty()) || self.drafts.get(&id).is_some_and(|s| !s.trim().is_empty());
-                        card = card.child(input(format!("answer-{}", ask.number)).placeholder("Your own words").value(self.drafts.get(&id).cloned().unwrap_or_default())
+                        card = card.child(input(format!("answer-{}", ask.number)).disabled(held).placeholder("Your own words").value(self.drafts.get(&id).cloned().unwrap_or_default())
                             .on_change(cx.listener(move |t: &mut Inbox, v: &str, cx| { t.drafts.insert(draft_id.clone(), v.to_string()); cx.notify(); })))
                             .child(h_flex().gap_2()
                                 .child(button("Send answer").id("send-answer").primary().disabled(held || !can_send).on_click(cx.listener(move |t: &mut Inbox, _, cx| {
@@ -301,7 +301,11 @@ impl Inbox {
         }
     }
     fn restore_draft(&mut self, p: &Pending) {
-        if let Some(text) = &p.write.text { self.drafts.insert(format!("{}:reply", p.key.id()), text.clone()); }
+        if let Some(text) = &p.write.text {
+            let draft = self.drafts.entry(format!("{}:reply", p.key.id())).or_default();
+            if draft.is_empty() { *draft = text.clone(); }
+            else { *draft = format!("{text}\n\n{draft}"); }
+        }
     }
     fn post(&mut self, pending: Pending, cx: &mut Cx<Self>) {
         let generation = self.generation;

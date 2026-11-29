@@ -150,3 +150,14 @@ fn changing_settings_cancels_queued_sends() {
     assert!(fake.state.lock().unwrap().writes.is_empty());
     assert!(tile.asks().is_empty());
 }
+#[test]
+fn taking_back_a_reply_preserves_the_new_draft_too() {
+    let (fake,mut tile)=start();
+    tile.wait_for_text("Publish this release?",Duration::from_secs(3));
+    tile.type_into("reply","First reply").click_key("send-reply");
+    tile.type_into("reply","Next thought").click_key("take-back-1");
+    let snapshot=tile.text_snapshot();
+    assert!(snapshot.contains("First reply") && snapshot.contains("Next thought"),"{snapshot}");
+    tile.advance(Duration::from_secs(8));
+    assert!(fake.state.lock().unwrap().writes.is_empty());
+}
