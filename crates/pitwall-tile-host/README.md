@@ -222,3 +222,21 @@ load, render, click round trip, storage across restarts, settings and
 `settings-changed`, views with content, hidden start and `save-state`,
 deadline stop, user stop during a hang, tree-limit refusal, panic and
 memory traps, bad manifests and a non-component file.
+
+### Host-owned secure fields and secret references
+
+`secret-field` nodes name a declared secret; the app owns their masked
+input and secure-store writes. Before saving or removing one, call
+`ExtensionData::protect_secret(key)`: it durably marks the key as
+reference-only outside the component's `files/` folder. Failure refuses
+the write. The legacy `settings.secret` getter checks this marker on
+every call and fails closed, including after restart; `secret-set`, the
+host's HTTP resolver and Log redaction still access the trusted backend.
+Untouched legacy keys retain their old value API until its removal.
+
+A header's whole value `secret(key)` or `bearer(key)` is a reference.
+Custom trusted `Fetcher` implementations must use
+`Outgoing::headers_for_send()` immediately before each send/redirect; it
+checks the current explicit host grant before resolving a value. The
+production fetcher and test fake do this. Do not log resolved headers;
+`Outgoing` keeps references and its `Debug` omits host credential state.

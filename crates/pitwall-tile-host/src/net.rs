@@ -165,7 +165,9 @@ pub type Done = Box<dyn FnOnce(Result<Response, FetchError>) + Send>;
 
 /// Makes the requests tiles ask for. Called on the tile's worker: start
 /// the request and return at once, then call `done` (from any thread)
-/// with the answer. `reach` checks each redirect's address.
+/// with the answer. `reach` checks each redirect's address. Before every
+/// send, including redirects, call [`Outgoing::headers_for_send`] to
+/// resolve host-owned secret references against the current grant.
 pub trait Fetcher: Send + Sync {
     fn fetch(&self, request: Outgoing, reach: Reach, done: Done);
 }
