@@ -23,7 +23,7 @@ impl Inbox {
             ServerState::Available if self.refreshing => ("Connecting", Tone::Info, "Checking the API key and loading your inbox.".to_string()),
             ServerState::Available => ("Connected", Tone::Good, "Your inbox is connected to this server.".to_string()),
         };
-        v_flex().id("setup").gap_3().p_3()
+        v_flex().id("setup").gap_2().p_3()
             .child(text("Connect your inbox").font_semibold())
             .child(text("Use the address of an Agention server you run or have access to.").text_sm().text_color(Token::Text2))
             .child(setting_field("server").id("server-field").placeholder("https://inbox.example.com"))
