@@ -50,7 +50,7 @@ impl Tile for Inbox {
         }
     }
     fn render(&mut self, _view: &str, cx: &mut Cx<Self>) -> impl IntoElement {
-        let mut left = v_flex().id("threads").gap_1().p_2().overflow_y_scroll().w(px(250.0));
+        let mut left = v_flex().id("threads").h_full().gap_1().p_2().overflow_y_scroll().w(px(250.0));
         let mut group = None;
         for thread in &self.threads {
             let key = thread.key.clone();
@@ -70,7 +70,7 @@ impl Tile for Inbox {
                 })));
         }
         if self.threads.is_empty() { left = left.child(text("Your inbox is clear").text_color(Token::Text3).p_3()); }
-        let mut right = v_flex().id("thread").flex_1().gap_3().p_3().overflow_y_scroll();
+        let mut right = v_flex().id("thread").h_full().flex_1().gap_3().p_3().overflow_y_scroll();
         if let Some(key) = self.selected.clone() {
             if let Some(detail) = self.details.get(&key).cloned() {
                 let read = key.clone(); let archive = key.clone();
@@ -126,7 +126,7 @@ impl Tile for Inbox {
             body = body.child(banner(Tone::Warn, "Your message was not confirmed. Retry keeps its original request ID.").id("failed-sends")
                 .action("Retry", cx.listener(|t: &mut Inbox, _, cx| { let failed = std::mem::take(&mut t.failed); for p in failed { t.post(p, cx); } })));
         }
-        body.child(h_flex().flex_1().child(left).child(vertical_divider()).child(right))
+        body.child(h_flex().items_start().flex_1().child(left).child(vertical_divider()).child(right))
     }
 }
 
