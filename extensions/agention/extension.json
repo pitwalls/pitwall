@@ -45,6 +45,12 @@
       "key": "apiKey",
       "type": "secret",
       "label": "Operator API key"
+    },
+    {
+      "key": "listen",
+      "type": "text",
+      "label": "Local listener",
+      "default": "127.0.0.1:8080"
     }
   ],
   "permissions": {
@@ -72,7 +78,7 @@
       ]
     },
     "programs": {
-      "reason": "To check, install the pinned Agention plugin, or remove it in the agent CLIs you choose; each exact line asks first",
+      "reason": "To install and keep your local server running and manage agent plugins, with each exact command confirmed",
       "commands": [
         {
           "command": "claude",
@@ -158,6 +164,56 @@
             "plugin",
             "remove",
             "agention@agention"
+          ]
+        },
+        {
+          "command": "node",
+          "args": [
+            "--version"
+          ]
+        },
+        {
+          "command": "node",
+          "args": [
+            "{data}/server/node_modules/@wayfarerlabs/agention/dist/agention.js",
+            "version"
+          ]
+        },
+        {
+          "command": "npm",
+          "args": [
+            "install",
+            "--prefix",
+            "{data}/server",
+            "--no-audit",
+            "--no-fund",
+            "@wayfarerlabs/agention@0.8.0"
+          ]
+        },
+        {
+          "command": "node",
+          "args": [
+            "{data}/server/node_modules/@wayfarerlabs/agention/dist/agention.js",
+            "serve",
+            "--data",
+            "{data}",
+            "--origin",
+            "{setting:server}",
+            "--listen",
+            "{setting:listen}"
+          ]
+        },
+        {
+          "command": "node",
+          "args": [
+            "{data}/server/node_modules/@wayfarerlabs/agention/dist/agention.js",
+            "passkey-link",
+            "--data",
+            "{data}",
+            "--origin",
+            "{setting:server}",
+            "--operator-name",
+            "operator"
           ]
         }
       ]

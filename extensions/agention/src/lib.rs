@@ -2,6 +2,7 @@
 mod model;
 mod setup;
 mod plugins;
+mod server;
 use setup::ServerState;
 use model::*;
 use model::Answer;
@@ -12,6 +13,7 @@ use std::{collections::BTreeMap, time::Duration};
 struct Inbox {
     plugins: plugins::Plugins,
     server: String,
+    local_server: server::LocalServer,
     server_state: ServerState,
     setup_notice: Option<String>,
     generation: u64,
@@ -39,12 +41,14 @@ impl Tile for Inbox {
         let mut t = Inbox::default();
         t.plugins.environment();
         t.restart(cx);
+        t.local_server_init(cx);
         t
     }
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
         self.plugins.event(event);
         if matches!(event, Event::ProgramFinished(_)) { cx.notify(); }
         if matches!(event, Event::SettingsChanged(_) | Event::GrantsChanged(_)) { self.plugins.environment(); }
+        if self.local_server_event(event, cx) { return; }
         match event {
             Event::SettingsChanged(_) | Event::SecretChanged { .. } | Event::GrantsChanged(_) => self.restart(cx),
             Event::AgentsChanged => self.publish(),

@@ -49,6 +49,7 @@ impl Inbox {
                 .child(button("Check connection").id("check-connection").small().disabled(matches!(self.server_state, ServerState::Checking))
                     .on_click(cx.listener(|t: &mut Inbox, _, cx| { t.restart(cx); cx.notify(); }))))
             .child(text(detail).id("connection-detail").text_sm().text_color(Token::Text2))
+            .child(self.render_local_server(cx))
             .child(self.render_plugins(cx))
             .into_any()
     }
