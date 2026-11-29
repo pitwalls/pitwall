@@ -165,6 +165,13 @@ pub fn set_value(ext: &str, conn: Option<&str>, key: &str, value: Option<String>
     Ok(())
 }
 
+/// Mirror an ordinary setting already saved by the component's host.
+/// Do not write its data file or notify it again: the worker did both.
+pub fn mirror_tile_setting(ext: &str, key: &str, value: Option<String>, cx: &mut App) -> Result<(), String> {
+    let c = ensure(ext, None, cx)?;
+    crate::accounts::model(cx).update(cx, |a, cx| a.set_connection_value(&c.id, key, value.as_deref(), cx))
+}
+
 /// [`set_value`] on the connection Settings shows.
 pub fn set_setting_value(ext: &str, key: &str, value: Option<String>, cx: &mut App) -> Result<(), String> {
     set_value(ext, None, key, value, cx)

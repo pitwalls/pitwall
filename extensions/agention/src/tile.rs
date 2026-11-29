@@ -240,7 +240,7 @@ impl Tile for Agention {
 
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
         match event {
-            Event::SettingsChanged => self.connect(cx),
+            Event::SettingsChanged(_) => self.connect(cx),
             Event::GrantsChanged(_) => {
                 self.read_agents();
                 if matches!(self.conn, Conn::Setup(_) | Conn::Down(_)) {

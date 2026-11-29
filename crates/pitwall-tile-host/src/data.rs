@@ -50,6 +50,11 @@ impl ExtensionData {
     /// default). Check the value first with `SettingDef::check_value`;
     /// never pass a secret.
     pub fn set_setting(&self, key: &str, value: Option<&str>) -> std::io::Result<()> {
+        // The UI's host-owned fields and a component's settings.set may
+        // write different keys concurrently. Keep their read-modify-write
+        // together so neither loses the other's value.
+        static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _write = WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let mut all = self.settings();
         match value {
             Some(v) => all.insert(key.to_string(), v.to_string()),
@@ -271,6 +276,20 @@ mod tests {
         let (empty, warning) = KvStore::open(&dir);
         assert!(warning.is_some() && empty.list("").is_empty());
         assert!(dir.join("kv.bin.bad").exists());
+    }
+
+    #[test]
+    fn concurrent_setting_writes_keep_each_key() {
+        let t = tempfile::tempdir().unwrap();
+        let data = ExtensionData::new(t.path(), "hello");
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let data = data.clone();
+                scope.spawn(move || for i in 0..20 { data.set_setting(&format!("key{n}"), Some(&i.to_string())).unwrap(); });
+            }
+        });
+        assert_eq!(data.settings().len(), 8);
+        assert!(data.settings().values().all(|v| v == "19"));
     }
 
     #[test]

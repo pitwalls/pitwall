@@ -243,6 +243,19 @@ pub mod settings {
         })
     }
 
+    /// Save an ordinary setting using its schema's type. Secrets and
+    /// grant-bearing settings are denied; place `setting_field` for
+    /// values which grant network or program access. Empty text restores
+    /// the schema default. Every view hears `SettingsChanged(Some(key))`.
+    pub fn set(key: &str, value: Value) -> Result<(), HostError> {
+        let value = match value {
+            Value::Text(s) => settings::SettingValue::Text(s),
+            Value::Number(n) => settings::SettingValue::Number(n),
+            Value::Flag(b) => settings::SettingValue::Flag(b),
+        };
+        settings::set(key, &value).map_err(HostError::from)
+    }
+
     /// A `text`, `url` or `choice` setting's value.
     pub fn text(key: &str) -> Option<String> {
         match get(key) {

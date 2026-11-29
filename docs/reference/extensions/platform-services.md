@@ -75,9 +75,9 @@ In tests, `stored(key)` and `stored_json(key)` read what the tile stored, and `H
 
 ## Settings
 
-An extension declares its settings in its manifest's `settings` list. Pitwall draws the form on the extension's card in Settings → Extensions, keeps the values, and tells the tile when they change.
+An extension declares its settings schema in the manifest's `settings` list. Its Setup view draws ordinary controls and places Pitwall's host-owned fields for values that grant access. Pitwall keeps the values and reports changes. Extensions without a Setup view retain the legacy generated form during this preview.
 
-Each setting has a `key`, a `type`, a `label`, and optionally a `default`, a `placeholder` and a `hint` (one line under it). The types:
+Each setting needs a `key` and `type`, with an optional `default`. Legacy `label`, `placeholder`, `hint` and `required` keys are still accepted for the generated form; host-owned fields use the schema key. The types:
 
 | Type | Read with | Drawn as |
 |---|---|---|
@@ -154,7 +154,31 @@ fn render(&mut self, view: &str, cx: &mut Cx<Self>) -> impl IntoElement {
 
 While an extension has a Setup view, Pitwall doesn't draw a form for its settings on its page. In tests, `Harness::setup()` starts it with its Setup view open, and `Session::open_setup()` opens it beside a tile's view.
 
-When the user changes a setting, the tile hears `Event::SettingsChanged` and, by default, renders again. The `form` template signs each note with its "Signed as" setting, read while rendering:
+### Saving settings from a Setup view
+
+The manifest may declare settings with just a key and type. Save ordinary
+settings with `settings::set("greeting", settings::Value::Text("Hi".into()))`.
+The type must match the schema; numbers and choices obey their bounds and
+options, URLs must parse as complete http(s) addresses, and unknown keys
+are refused. Empty text restores a default. Every open view receives
+`Event::SettingsChanged(Some(key))`; `None` means a bulk refresh.
+
+Secrets and settings used in `net` hosts or program patterns cannot be
+changed by the component. Place the host's field instead:
+
+```rust,ignore
+v_flex().child(setting_field("server").placeholder("https://example.com"))
+```
+
+Pitwall owns that field's value and saves it on Enter or blur. A valid URL
+updates the dynamic host of an already-granted network permission. An
+explicit network refusal stays refused. The field cannot edit secrets;
+unknown and secret keys show an error. Program execution is still planned.
+Test a field with `tile.enter_setting("server-field", "https://example.com")`;
+the harness validates and saves it without delivering an input event to
+the component.
+
+When the user changes a setting, the tile hears `Event::SettingsChanged(Some(key))` (`None` for a bulk refresh) and, by default, renders again. The `form` template signs each note with its "Signed as" setting, read while rendering:
 
 ```rust
 {{#include crates/pitwall-cli/templates/tile/form/lib.rs.tmpl#form-setting}}

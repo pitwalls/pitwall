@@ -509,3 +509,15 @@ so the host resolves it only for granted hosts, redirects included.
 `session.enter_secret(path, Some("fixture-key"))` exercises the host path
 in harness tests without sending a plaintext input event. Legacy
 `settings::secret` is retained only for the adapter migration.
+
+### Settings you can save
+
+`settings::set(key, settings::Value::{Text, Number, Flag})` saves an
+ordinary schema setting and emits `Event::SettingsChanged(Some(key))`;
+`None` is a bulk refresh. A type mismatch, invalid URL, choice or number
+is refused. Secrets and keys used in network/program grants are denied.
+Use `setting_field("server")` for a host-owned editor of a non-secret
+schema key: Pitwall reads and owns its value and saves on Enter/blur.
+Do not attach listeners or try to set its displayed value. The field
+updates granted dynamic network hosts while preserving explicit refusals.
+Harness: `enter_setting(path, text)`; assert errors and `saved_setting(key)`.

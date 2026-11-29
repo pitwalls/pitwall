@@ -187,6 +187,10 @@ jobs:
         working-directory: crates/pitwall-tile-host/tests/fixtures/hello-tile
         run: cargo build --target wasm32-wasip2 --release
 
+      - name: settings fixture builds with the SDK
+        working-directory: crates/pitwall-tile-host/tests/fixtures/settings-tile
+        run: cargo build --target wasm32-wasip2 --release
+
       - name: templates generate, build, pass check and their tests
         env:
           PITWALL_TEST_TEMPLATES: "1"

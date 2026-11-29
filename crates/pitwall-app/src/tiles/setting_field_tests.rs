@@ -1,0 +1,62 @@
+//! Headless host-owned setting fields: edits never become component input
+//! events, schema errors remain local, and a new URL updates live grants.
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use pitwall_core::testing::TempDir;
+use super::{TileView, setting_field};
+
+fn fixture() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../pitwall-tile-host/tests/fixtures/settings") }
+
+pub(super) fn put(root: &Path) {
+    let to = root.join("extensions/settings-test");
+    std::fs::create_dir_all(&to).unwrap();
+    for f in ["extension.json","tile.wasm"] { std::fs::copy(fixture().join(f),to.join(f)).unwrap(); }
+}
+
+fn until(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext)->bool) {
+    let end=Instant::now()+Duration::from_secs(60);
+    loop {
+        cx.update(|w,_|w.refresh());cx.run_until_parked();
+        if done(cx) { return; }
+        assert!(Instant::now()<end,"setting field did not settle");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn editor(tile: &Entity<TileView>, path: &str, cx: &mut VisualTestContext) -> Entity<setting_field::SettingEditor> {
+    tile.read_with(cx,|t,_|t.setting_editor(path)).unwrap()
+}
+
+#[gpui::test]
+fn only_the_host_field_changes_a_grant_bearing_value(cx: &mut TestAppContext) {
+    let t=TempDir::new("setting-field");let root=t.path().join("data");put(&root);
+    super::tests::init(&root,cx);
+    cx.update(|cx|crate::ui_state::update(cx,|u|*u=std::mem::take(u).set_extension("settings-test",true)));
+    let (tile,cx)=cx.add_window_view(|_,cx|TileView::new("settings-test","main",cx));
+    cx.simulate_resize(gpui::size(gpui::px(700.),gpui::px(1000.)));
+    until(cx,|cx|tile.read_with(cx,|t,_|t.setting_editor("server-field").is_some()));
+    assert!(tile.read_with(cx,|t,_|t.field_of("server-field")).is_none(),"not an input owned by the component");
+    for key in ["secret-as-setting","missing-field"] {
+        assert!(editor(&tile,key,cx).read_with(cx,|e,_|e.input()).is_none(),"a bad schema key is an error, never an editable field");
+    }
+    cx.update(|_,cx|crate::ui_state::update(cx,|u|*u=std::mem::take(u).with_extension("settings-test",|e|{
+        e.grants.insert("net".into(),pitwall_core::extensions::permissions::Decision::now(false));
+    })));
+    let edit=editor(&tile,"server-field",cx);
+    let input=edit.read_with(cx,|e,_|e.input()).unwrap();
+    input.update(cx,|i,cx|{i.replace_text("https://new.example.com",cx);cx.emit(crate::kit::InputEvent::Blur);});
+    until(cx,|cx|tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Server: https://new.example.com/"));
+    assert_eq!(cx.update(|_,cx|crate::extensions::connections::settings_values("settings-test",cx).get("server").cloned()).as_deref(),Some("https://new.example.com/"));
+    assert!(!cx.update(|_,cx|crate::ui_state::get(cx).extension("settings-test").grants["net"].granted),"editing the field keeps a refusal");
+    let error=cx.update(|_,cx|setting_field::save("settings-test","server","http://remote.example.com",cx)).unwrap_err();
+    assert!(error.contains("plain http"),"{error}");
+    assert!(cx.update(|_,cx|setting_field::save("settings-test","token","never",cx)).is_err());
+    assert!(cx.update(|_,cx|setting_field::save("settings-test","missing","never",cx)).is_err());
+    // Re-rendering the component cannot overwrite text while the user edits.
+    input.update(cx,|i,cx|i.replace_text("https://pending.example.com",cx));
+    tile.read_with(cx,|t,cx|t.click("set-greeting",pitwall_tile_host::ui::MouseButton::Left,pitwall_tile_host::ui::Modifiers::empty(),1,pitwall_tile_host::ui::Point{x:0.,y:0.},cx));
+    until(cx,|cx|tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Greeting: Hi"));
+    assert_eq!(input.read_with(cx,|i,_|i.text().to_string()),"https://pending.example.com");
+    assert_eq!(cx.update(|_,cx|crate::extensions::connections::settings_values("settings-test",cx).get("greeting").cloned()).as_deref(),Some("Hi"));
+}

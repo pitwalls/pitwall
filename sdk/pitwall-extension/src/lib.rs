@@ -107,7 +107,7 @@ pub use group::{agents, asks, badges};
 pub use report::status;
 pub use take_back::TakeBack;
 pub use events::{Blur, Dismissed, Event, Focused};
-pub use widgets::{avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
+pub use widgets::{setting_field, SettingField, avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
 pub use host::{log, settings, storage, ui, HostError, Tone};
 pub use services::{net, notify, service, show, sql, toolbar};
 pub use style::{px, relative, rems, Align, Length, Styled, Token};
@@ -144,7 +144,7 @@ pub mod prelude {
     pub use crate::group::badges::{self, Badge, Row};
     pub use crate::report::status;
     pub use crate::take_back::TakeBack;
-    pub use crate::widgets::{avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
+    pub use crate::widgets::{setting_field, SettingField, avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
     pub use crate::events::{Dismissed, Blur, Click, CodeSelection, Dropped, Event, Focused, Hover, InputChange, KeyPress, LineClick, Pointer, PointerKind, Side, Submit, Theme, ThemeMode};
     pub use crate::host::{log, settings, storage, ui, HostError, Tone};
     pub use crate::services::{net, notify, service, show, sql, toolbar};

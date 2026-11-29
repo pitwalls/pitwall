@@ -260,7 +260,7 @@ impl Tile for Notes {
                 self.agents = agents::list();
                 cx.notify();
             }
-            Event::SettingsChanged | Event::GrantsChanged(_) => {
+            Event::SettingsChanged(_) | Event::GrantsChanged(_) => {
                 self.read_projects();
                 cx.notify();
             }

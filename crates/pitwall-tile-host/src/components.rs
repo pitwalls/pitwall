@@ -13,6 +13,13 @@ use crate::ui::{Element, Frame, ImageSource, ListRow as Row, MenuEntry, Node, Vi
 /// anything.
 pub(crate) fn check(i: usize, n: &Node) -> Result<(), String> {
     match &n.element {
+        Element::SettingField(s) => {
+            if s.key.is_empty() || s.key.len() > 32 || s.placeholder.as_ref().is_some_and(|p| p.len() > 400) {
+                return Err("A setting field names a schema key (1–32 bytes) and at most 400 bytes of placeholder text.".into());
+            }
+            if !n.on.is_empty() { return Err("A setting field is owned by Pitwall and takes no component listeners.".into()); }
+            Ok(())
+        }
         Element::VirtualList(l) => list(l),
         Element::Tree(t) => list(&t.rows),
         Element::Table(t) => {
@@ -110,6 +117,7 @@ pub(crate) fn bytes(e: &Element) -> usize {
             .sum::<usize>()
     };
     match e {
+        Element::SettingField(s) => s.key.len() + s.placeholder.as_ref().map_or(0, String::len),
         Element::VirtualList(l) => list(l),
         Element::Tree(t) => list(&t.rows),
         Element::Table(t) => list(&t.rows) + t.columns.iter().map(|c| 24 + c.key.len() + c.title.len()).sum::<usize>(),

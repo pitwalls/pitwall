@@ -28,6 +28,7 @@ pub mod files;
 pub mod frame;
 mod group;
 mod host;
+mod settings_api;
 mod ignore;
 /// Key bindings and the keys Pitwall keeps (shared with the manifest's
 /// shortcuts, in `pitwall-core`).
@@ -457,6 +458,8 @@ pub struct LogLine {
 /// `cx.defer`, runtime.md §2.4).
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiRequest {
+    /// An ordinary setting saved by the component; mirror in app state.
+    SettingChanged { key: String, value: Option<String> },
     /// Show a toast, labelled with the extension's name.
     Toast { text: String, tone: ui::Tone },
     /// Open one of its tiles (a tile id from the manifest), or focus a

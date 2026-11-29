@@ -111,6 +111,12 @@ In `extension.json`, a permission's value is its reason, or an object with the r
 
 In the tile, `cx.is_granted("memory")` and `cx.granted()` say what the user granted. When it changes, the tile hears `Event::GrantsChanged`, and by default it renders again. A call that needs a permission the tile wasn't granted fails with `HostError::Denied`; the tile should carry on without it and say what is missing.
 
+A setting referenced by a network host or program permission pattern can
+only be changed through the host-owned setting field. The component's
+`settings::set` returns `Denied` for that key or a secret. A valid field
+edit updates a granted dynamic network host and preserves an explicit
+network refusal; it never regrants the other declared hosts.
+
 Test both cases with the harness: `Harness::build(…).grant("memory")` starts the tile with the grant.
 
 ## What comes later

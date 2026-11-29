@@ -704,6 +704,10 @@ interface types {
     fit: image-fit,
   }
 
+  /// A setting edited and saved by Pitwall. The component names only its
+  /// schema key, never its displayed value or the user's typed text.
+  record setting-field { key: string, placeholder: option<string> }
+
   /// What a node is.
   /// A host-owned field: its value never crosses into the component.
   record secret-field { key: string, placeholder: option<string> }
@@ -822,6 +826,9 @@ interface types {
     status-timeline(status-timeline),
     /// A secret kept by the host, never delivered as input text.
     secret-field(secret-field),
+
+    /// Host-owned setting editor (including keys which grant access).
+    setting-field(setting-field),
   }
 
   /// The events a node can ask for, each with the handler it should
@@ -1240,9 +1247,9 @@ interface types {
     theme(theme-info),
     /// A timer fired.
     timer(timer-id),
-    /// The user changed the tile's settings; read them again with
-    /// `settings.get`.
-    settings-changed,
+    /// A setting changed: its key, or none for a bulk refresh. Read its
+    /// value again with `settings.get`.
+    settings-changed(option<string>),
     /// The user granted or took back permissions; the list is what is
     /// granted now.
     grants-changed(list<string>),

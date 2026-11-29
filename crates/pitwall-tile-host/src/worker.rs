@@ -37,7 +37,7 @@ pub(crate) enum Msg {
     Visible(bool),
     Theme(ThemeInfo),
     Grants(Grants),
-    SettingsChanged,
+    SettingsChanged(Option<String>),
     SaveState,
     Advance(Duration),
     Stop,
@@ -127,8 +127,13 @@ impl TileHandle {
 
     /// The extension's settings changed on disk ([`ExtensionData::set_setting`]):
     /// the worker reads them again and the guest gets `settings-changed`.
+    /// One setting changed (a host field or settings.set).
+    pub fn setting_changed(&self, key: &str) -> bool {
+        self.post(Msg::SettingsChanged(Some(key.to_string())))
+    }
+
     pub fn settings_changed(&self) -> bool {
-        self.post(Msg::SettingsChanged)
+        self.post(Msg::SettingsChanged(None))
     }
 
     /// Ask for `save-state`; the bytes arrive as
@@ -320,6 +325,8 @@ impl<'a> Worker<'a> {
             extension: ext.id().to_string(),
             known_views: ext.tiles().iter().map(|t| t.id.clone()).collect(),
             setting_defs: manifest.settings.clone(),
+            grant_settings: manifest.grant_settings.iter().chain(&manifest.net_setting_hosts).cloned().collect(),
+            settings_data: data.clone(),
             settings: data.settings(),
             secret_data: data.clone(),
             secrets: inner.config.secrets.clone(),
@@ -395,6 +402,13 @@ impl<'a> Worker<'a> {
     /// wait for messages or the next timer, handle them as one batch.
     fn run(&mut self) -> Result<(), StopReason> {
         loop {
+            // A setting written in guest code is reported after that code
+            // returned, before drawing or answering the next barrier.
+            while !self.store.data().setting_changes.is_empty() {
+                for key in std::mem::take(&mut self.store.data_mut().setting_changes) {
+                    self.handle(Event::SettingsChanged(Some(key)))?;
+                }
+            }
             // Images put during the calls go out before the frames that
             // show them.
             self.flush();
@@ -482,9 +496,9 @@ impl<'a> Worker<'a> {
                 }
                 Ok(())
             }
-            Msg::SettingsChanged => {
+            Msg::SettingsChanged(key) => {
                 self.store.data_mut().settings = self.data.settings();
-                self.handle(Event::SettingsChanged)
+                self.handle(Event::SettingsChanged(key))
             }
             Msg::SaveState => {
                 arm(&mut self.store, SAVE_STATE_DEADLINE);

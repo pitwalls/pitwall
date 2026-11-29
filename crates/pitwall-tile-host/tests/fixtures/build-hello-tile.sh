@@ -37,6 +37,10 @@ else
   cargo build --release --target wasm32-wasip2
   cp target/wasm32-wasip2/release/services_tile.wasm "$here/services/tile.wasm"
   ls -l "$here/services/tile.wasm"
+  # Host-owned setting fields and schema writes.
+  cd "$here/settings-tile"
+  cargo build --release --target wasm32-wasip2
+  cp target/wasm32-wasip2/release/settings_tile.wasm "$here/settings/tile.wasm"
   # The files fixture (a project's files and its own folder).
   cd "$here/files-tile"
   cargo build --release --target wasm32-wasip2
