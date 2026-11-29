@@ -62,6 +62,105 @@
     },
     "show.browser": {
       "reason": "To open your server\u2019s sign-in and API key pages in your browser"
+    },
+    "agents.env": {
+      "reason": "So the plugin in newly started agents finds this server and uses its own project and session identity",
+      "names": [
+        "AGENTION_URL",
+        "AGENTWORKS_AGENT",
+        "AGENTWORKS_SESSION"
+      ]
+    },
+    "programs": {
+      "reason": "To check, install the pinned Agention plugin, or remove it in the agent CLIs you choose; each exact line asks first",
+      "commands": [
+        {
+          "command": "claude",
+          "args": [
+            "plugin",
+            "list",
+            "--json"
+          ]
+        },
+        {
+          "command": "claude",
+          "args": [
+            "plugin",
+            "marketplace",
+            "remove",
+            "agention"
+          ]
+        },
+        {
+          "command": "claude",
+          "args": [
+            "plugin",
+            "marketplace",
+            "add",
+            "WayfarerLabs/agention#v0.8.0"
+          ]
+        },
+        {
+          "command": "claude",
+          "args": [
+            "plugin",
+            "install",
+            "agention@agention"
+          ]
+        },
+        {
+          "command": "claude",
+          "args": [
+            "plugin",
+            "uninstall",
+            "agention@agention"
+          ]
+        },
+        {
+          "command": "codex",
+          "args": [
+            "plugin",
+            "list",
+            "--json"
+          ]
+        },
+        {
+          "command": "codex",
+          "args": [
+            "plugin",
+            "marketplace",
+            "remove",
+            "agention"
+          ]
+        },
+        {
+          "command": "codex",
+          "args": [
+            "plugin",
+            "marketplace",
+            "add",
+            "WayfarerLabs/agention",
+            "--ref",
+            "v0.8.0"
+          ]
+        },
+        {
+          "command": "codex",
+          "args": [
+            "plugin",
+            "add",
+            "agention@agention"
+          ]
+        },
+        {
+          "command": "codex",
+          "args": [
+            "plugin",
+            "remove",
+            "agention@agention"
+          ]
+        }
+      ]
     }
   }
 }

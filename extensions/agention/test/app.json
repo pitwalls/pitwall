@@ -140,10 +140,16 @@
       "steps": [
         {
           "see": [
-            "Your inbox is connected to this server."
+            "Your inbox is connected to this server.",
+            "Agent plugins"
           ],
           "shot": "setup-saved",
-          "status": "connected"
+          "status": "connected",
+          "agentEnv": {
+            "AGENTION_URL": "{url}",
+            "AGENTWORKS_AGENT": "{project}",
+            "AGENTWORKS_SESSION": "{agent_id}"
+          }
         }
       ]
     },

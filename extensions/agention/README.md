@@ -17,8 +17,8 @@ The toolbar count shows open asks. One long poll follows the server cursor;
 connection failures retry with backoff and rate limits respect `Retry-After`.
 Failed message sends keep their original request IDs when retried.
 
-The inbox and Setup view implement plan items 8b1–8b2. Server and plugin
-management and the bundled update follow in items 8b3–8b5. The server address
+The inbox, connection Setup and provider plugin controls implement plan items
+8b1, 8b2 and 8b4. Server lifecycle and the bundled update follow in 8b3 and 8b5. The server address
 and `apiKey` setting names remain stable for those integrations.
 
 ## Develop
@@ -57,9 +57,34 @@ a reason to fix, including an unsupported server or a missing/revoked key.
 
 Changing the address or replacing/removing the key invalidates old replies.
 Removing a key clears the inbox’s questions and counts. Server installation
-and agent plugin management follow separately.
+follows separately; agent plugin controls are described below.
 
 `test/app.json` uses independent Setup cases against a neutral loopback fake.
 The generic shipped-extension app test captures unset, saved and failing
 states in dark and light with `PITWALL_TILE_SHOTS=<output-folder>`; it never
 opens a visible app window or reads the real user’s server/keychain.
+
+### Agent plugins
+
+Setup checks Claude Code and Codex through their documented `plugin list --json`
+commands. Install pins Agention's marketplace to **v0.8.0**, then installs
+`agention@agention`. If the plugin is already detected, Install replaces that
+marketplace first. **Replace marketplace and install** also handles a marketplace
+left at another release without an installed plugin; it removes the marketplace's
+installed plugins before adding the pinned source. Remove uninstalls the plugin
+through its CLI. Every exact line needs Pitwall's Programs approval, and a denied
+or failed line stops the sequence. No shell or provider configuration-file editing
+is involved.
+
+The plugin commands follow [Agention 0.8.0's operator guide](https://github.com/WayfarerLabs/agention/blob/v0.8.0/docs/operator-guide.md),
+with plugin-list schemas from [Claude Code's command reference](https://code.claude.com/docs/en/plugins/cli-reference)
+and [Codex's CLI implementation](https://github.com/openai/codex/blob/main/codex-rs/cli/src/plugin_cmd.rs).
+An absent CLI or unsupported list format produces a useful state instead of
+claiming the plugin is installed.
+
+With **agent environment variables** allowed, newly started agents in enabled
+projects receive `AGENTION_URL` from the server setting, `AGENTWORKS_AGENT` from
+the project's folder name and `AGENTWORKS_SESSION` from their stable session ID.
+The operator API key is never part of this environment. Existing sessions keep
+their environment and loaded plugin until restarted. Plugin setup does not enable
+agent queues or send prompts to agents.

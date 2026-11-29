@@ -1,6 +1,7 @@
 //! Fresh operator-v1 inbox, generated from the public list template.
 mod model;
 mod setup;
+mod plugins;
 use setup::ServerState;
 use model::*;
 use model::Answer;
@@ -9,6 +10,7 @@ use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Default)]
 struct Inbox {
+    plugins: plugins::Plugins,
     server: String,
     server_state: ServerState,
     setup_notice: Option<String>,
@@ -35,10 +37,14 @@ fn sending(t: &mut Inbox) -> &mut TakeBack<Pending> { &mut t.sending }
 impl Tile for Inbox {
     fn new(cx: &mut Cx<Self>) -> Self {
         let mut t = Inbox::default();
+        t.plugins.environment();
         t.restart(cx);
         t
     }
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
+        self.plugins.event(event);
+        if matches!(event, Event::ProgramFinished(_)) { cx.notify(); }
+        if matches!(event, Event::SettingsChanged(_) | Event::GrantsChanged(_)) { self.plugins.environment(); }
         match event {
             Event::SettingsChanged(_) | Event::SecretChanged { .. } | Event::GrantsChanged(_) => self.restart(cx),
             Event::AgentsChanged => self.publish(),
