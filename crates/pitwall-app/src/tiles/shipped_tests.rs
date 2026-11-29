@@ -290,7 +290,16 @@ fn run_case(dir: &Path, fixture: &Value) {
     cx.run_until_parked();
     assert!(errors.lock().unwrap().is_empty(), "{id}: {:?}", errors.lock().unwrap());
     let i2 = id.clone();
-    cx.update(|cx| settings.update(cx, |v, cx| v.debug_permissions(&i2, cx)));
+    cx.update(|cx| {
+        // An explicit fake-launch assertion opts this fixture into the
+        // off-by-default environment permission; product defaults stay intact.
+        if agents.is_some() {
+            crate::ui_state::update(cx, |u| *u = u.clone().with_extension(&i2, |e| {
+                e.grants.insert("agents.env".into(), pitwall_core::extensions::permissions::Decision {granted:true, at:1});
+            }));
+        }
+        settings.update(cx, |v, cx| v.debug_permissions(&i2, cx));
+    });
     cx.run_until_parked();
     cx.update(|cx| {
         settings.update(cx, |v, cx| v.debug_permissions_on(cx));
