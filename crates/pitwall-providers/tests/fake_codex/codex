@@ -22,7 +22,9 @@ if [ "${1:-}" = app-server ]; then
   printf '%s\n' '{"id":4,"result":{"thread":{"id":"fixture-codex-thread"}}}'
   read -r request || exit 0
 else
-  [ "${1:-}" = resume ] && [ "${2:-}" = "$session" ]
+  if [ "${PW_CODEX_LEGACY:-}" != yes ]; then
+    [ "${1:-}" = resume ] && [ "${2:-}" = "$session" ]
+  fi
   printf '%s\n' "$@" "$CODEX_HOME" > "$PW_CODEX_LAUNCH_LOG"
   exec sleep 30
 fi

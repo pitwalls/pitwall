@@ -308,7 +308,14 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
     agent.facts = core.facts(&loc, &agent.rec);
     agent.watch = wt.map(|(_, w)| w);
     let view = agent.view();
-    core.agents().push(agent);
+    if agent.rec.kind == "codex" && agent.rec.session_id.is_some() {
+        if let Err((error, agent)) = core.insert_persisted(agent) {
+            end(Some(&provider), &loc, agent.host.as_ref());
+            return Err(format!("Could not save Codex's conversation; its new process was stopped: {error}"));
+        }
+    } else {
+        core.agents().push(agent);
+    }
     core.changed(true);
     Ok(view)
 }
@@ -603,6 +610,15 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
     };
     let mut started = provider.start(&loc, &launch)?;
     let host = host_of(core, &*provider, &mut started, size)?;
+    if rec.kind == "codex" {
+        if let Some(session_id) = started.conversation_id.clone() {
+            let has_conversation = started.resumed && rec.has_conversation;
+            if let Err(error) = core.persist_session(id, session_id, has_conversation) {
+                end(Some(&provider), &started.locator, Some(&host));
+                return Err(format!("Could not save Codex's conversation; its new process was stopped: {error}"));
+            }
+        }
+    }
     let now = core.now();
     let facts = core.facts(&started.locator, &rec);
     let attached = core.with(id, |a| {
@@ -1185,6 +1201,91 @@ mod tests {
         assert!(h.provider.launched().is_empty());
         assert!(stop(&h.engine, "ghost").is_err());
         assert!(remove(&h.engine, "ghost", false).is_err());
+    }
+
+    #[test]
+    fn codex_identity_is_saved_before_creation_returns() {
+        use crate::store::Store;
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let mut request = req("codex", &dir, false);
+        request.resume_session_id = Some("recorded-codex".into());
+        let created = create(&h.engine, request).unwrap();
+        // No emitter runs in this harness: asynchronous saving cannot
+        // satisfy this assertion. The returned agent is already durable.
+        let snapshot = h.store.load();
+        assert_eq!(snapshot.agents.len(), 1);
+        assert_eq!(snapshot.agents[0].id, created.id);
+        assert_eq!(snapshot.agents[0].session_id.as_deref(), Some("recorded-codex"));
+        assert!(created.caps.input);
+    }
+
+    #[test]
+    fn codex_creation_stops_the_process_when_its_identity_cannot_be_saved() {
+        use crate::store::{Snapshot, Store};
+        struct RefusingStore;
+        impl Store for RefusingStore {
+            fn load(&self) -> Snapshot { Snapshot::default() }
+            fn save(&self, _: &Snapshot) -> Result<(), String> { Err("fixture disk is full".into()) }
+        }
+        let h = Harness::new(vec![]);
+        let engine = Engine::open(crate::engine::Deps {
+            paths:h.engine.paths().clone(), events:h.events.clone(), clock:h.clock.clone(),
+            store:Arc::new(RefusingStore), providers:vec![h.provider.clone()],
+        });
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let mut request = req("codex", &dir, false);
+        request.resume_session_id = Some("recorded-codex".into());
+        let error = create(&engine, request).unwrap_err();
+        assert!(error.contains("fixture disk is full"), "{error}");
+        assert!(engine.views().is_empty(), "input is never exposed for an unsaved agent");
+        let launched = h.provider.launched().pop().unwrap();
+        assert_eq!(h.provider.state(&launched.locator).unwrap(), NativeState::Stopped);
+    }
+
+    #[test]
+    fn codex_replacement_identity_is_saved_before_the_new_terminal_accepts_input() {
+        use crate::store::Store;
+        let h = Harness::new(vec![]);
+        // A provider that allocates an ID up front, like local Codex's API.
+        let mut kind = h.engine.kinds().find("codex").unwrap();
+        kind.assign_session_id = true;
+        std::fs::create_dir_all(h.engine.paths().user_agents_dir()).unwrap();
+        std::fs::write(h.engine.paths().user_agents_dir().join("codex.toml"), toml::to_string(&kind).unwrap()).unwrap();
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let created = create(&h.engine, req("codex", &dir, false)).unwrap();
+        let first = created.session_id.clone().unwrap();
+        let restarted = restart(&h.engine, &created.id, None).unwrap();
+        assert_ne!(restarted.session_id.as_deref(), Some(first.as_str()), "an empty conversation is still a fresh restart");
+        assert_eq!(h.store.load().agents[0].session_id, restarted.session_id);
+        assert!(restarted.caps.input);
+    }
+
+    #[test]
+    fn codex_restart_stops_its_new_process_if_the_identity_save_fails() {
+        use crate::store::{Snapshot, Store};
+        struct RefusingStore(Snapshot);
+        impl Store for RefusingStore {
+            fn load(&self) -> Snapshot { self.0.clone() }
+            fn save(&self, _: &Snapshot) -> Result<(), String> { Err("fixture disk is full".into()) }
+        }
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let mut record = crate::testing::record("saved", &dir);
+        record.kind = "codex".into();
+        record.session_id = Some("recorded-codex".into());
+        record.has_conversation = true;
+        let engine = Engine::open(crate::engine::Deps {
+            paths:h.engine.paths().clone(), events:h.events.clone(), clock:h.clock.clone(),
+            store:Arc::new(RefusingStore(Snapshot { agents:vec![record] })), providers:vec![h.provider.clone()],
+        });
+        assert!(engine.wait_connected(Duration::from_secs(10)));
+        let error = restart(&engine, "saved", None).unwrap_err();
+        assert!(error.contains("fixture disk is full"), "{error}");
+        assert_eq!(engine.records()[0].session_id.as_deref(), Some("recorded-codex"));
+        let launched = h.provider.launched().pop().unwrap();
+        assert_eq!(h.provider.state(&launched.locator).unwrap(), NativeState::Stopped);
+        assert!(!engine.views()[0].caps.input);
     }
 
     #[test]

@@ -94,7 +94,7 @@ impl LocalProvider {
         let capture = pitwall_core::usage::capture::for_launch(spec.kind, std::path::Path::new(spec.cwd), spec.env);
         // Codex allocates its own ID. Obtain a durable empty conversation
         // before launching the TUI, rather than waiting for optional hooks.
-        let created = if spec.kind.id == "codex" && !resume { Some(codex::create(&self.exec, spec)?) } else { None };
+        let created = if spec.kind.id == "codex" && !resume && codex::supports(spec) { Some(codex::create(&self.exec, spec)?) } else { None };
         let plan = match created {
             Some(id) => codex::seeded_plan(spec, id, hook, capture),
             None => launch::plan_with_statusline(spec.kind, session_id, resume, hook, spec.mcp.as_ref(), spec.worktree, capture),

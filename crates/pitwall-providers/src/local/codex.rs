@@ -15,6 +15,15 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_LINE: u64 = 1024 * 1024;
 const MAX_MESSAGES: usize = 256;
 
+/// TUI-only modes retain their native launch rather than losing options or
+/// changing workspaces. Their identity still arrives through SessionStart;
+/// the engine's restart guard protects records whose hook never arrived.
+pub(super) fn supports(spec: &LaunchSpec) -> bool {
+    let program = spec.kind.command.trim();
+    spec.worktree.is_none() && !program.is_empty() && !program.chars().any(char::is_whitespace)
+        && arguments(&spec.kind.new_args).is_ok()
+}
+
 /// The app-server accepts config overrides, while some TUI flags are parsed
 /// but ignored before a subcommand. Translate the documented equivalents
 /// so the initial thread and the TUI use the same model and permissions.
@@ -194,7 +203,17 @@ mod tests {
         assert_eq!(plan.session_id.as_deref(), Some("exact-id"));
         assert!(plan.command_line.ends_with("resume exact-id"), "{}", plan.command_line);
         assert!(plan.command_line.contains("chosen-model"));
+        assert!(supports(&spec));
         let worktree = LaunchSpec { worktree:Some("new-worktree"), ..spec };
-        assert!(create(&LocalExec, &worktree).unwrap_err().contains("--worktree"), "reject before invoking Codex or allocating a thread");
+        assert!(!supports(&worktree), "Codex-managed worktrees retain their native startup");
+        let mut profile_kind = kind.clone();
+        profile_kind.new_args = vec!["--profile".into(), "work".into()];
+        let profile = LaunchSpec { kind:&profile_kind, worktree:None, ..worktree };
+        assert!(!supports(&profile), "named CLI profiles retain their native startup");
+        let mut wrapper_kind = kind.clone();
+        wrapper_kind.new_args.clear();
+        wrapper_kind.command = "wrapper codex".into();
+        let wrapper = LaunchSpec { kind:&wrapper_kind, ..profile };
+        assert!(!supports(&wrapper), "custom wrappers retain their native startup");
     }
 }

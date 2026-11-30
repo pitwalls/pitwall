@@ -66,6 +66,9 @@ pub struct Engine {
     events: Arc<dyn EventSink>,
     clock: Arc<dyn Clock>,
     store: Arc<dyn Store>,
+    /// Serialize snapshotting and writes, including a new conversation's
+    /// save-before-publication barrier (FileStore uses one temporary path).
+    saving: Mutex<()>,
     providers: Providers,
     kinds: Arc<KindCatalog>,
     projects: ProjectList,
@@ -151,6 +154,7 @@ impl Engine {
             events,
             clock,
             store,
+            saving: Mutex::new(()),
         });
         let now = engine.now();
         let agents: Vec<Agent> = engine
@@ -624,7 +628,37 @@ impl Engine {
 
     /// Write the agents' records to the store now.
     pub fn save(&self) -> Result<(), String> {
+        let _saving = lock(&self.saving);
         self.store.save(&Snapshot { agents: self.records() })
+    }
+
+    /// Persist a new conversation before exposing it to input or the UI.
+    /// The registry lock is never held over I/O. Other saves take `saving`
+    /// before snapshotting, so none can overwrite this with an older list.
+    fn insert_persisted(&self, agent: Agent) -> Result<(), (String, Box<Agent>)> {
+        let _saving = lock(&self.saving);
+        let mut records = self.records();
+        records.push(agent.rec.clone());
+        if let Err(error) = self.store.save(&Snapshot { agents: records }) {
+            return Err((error, Box::new(agent)));
+        }
+        self.agents().push(agent);
+        Ok(())
+    }
+
+    /// Save a replacement conversation before its new terminal accepts
+    /// input. Save failure leaves the original in-memory identity intact.
+    fn persist_session(&self, id: &str, session_id: String, has_conversation: bool) -> Result<(), String> {
+        let _saving = lock(&self.saving);
+        let mut records = self.records();
+        let record = records.iter_mut().find(|r| r.id == id).ok_or_else(|| format!("no agent {id}"))?;
+        record.session_id = Some(session_id.clone());
+        record.has_conversation = has_conversation;
+        self.store.save(&Snapshot { agents: records })?;
+        self.with(id, |a| {
+            a.rec.session_id = Some(session_id);
+            a.rec.has_conversation = has_conversation;
+        })
     }
 
     // ------------------------------------------------------------ queue & seen
