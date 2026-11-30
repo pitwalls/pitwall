@@ -7,7 +7,7 @@ description = "Places agents run, as pitwall-core Providers (architecture.md §1
 [features]
 default = ["local", "agw"]
 # This Mac: agents in `pitwall-hold` terminal holders, LocalExec, lsof.
-local = ["dep:pitwall-hold"]
+local = ["dep:pitwall-hold", "dep:serde_json"]
 # agw VMs: adopt existing sessions (`agw session attach` in a holder,
 # screen status, agw stop/start, screen capture over agw's ssh alias).
 agw = ["dep:pitwall-hold", "dep:serde_json"]

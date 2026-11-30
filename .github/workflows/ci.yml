@@ -265,6 +265,14 @@ jobs:
       - name: cargo test (file watcher)
         run: 'cargo test -p pitwall-core --lib exec::watch::'
 
+      # Conversation tracking must also work without optional global hooks.
+      # These new portable tests are required, not part of the older groups
+      # below whose Windows port is still informational.
+      - name: cargo test (conversation tracking)
+        run: |
+          cargo test -p pitwall-core --lib -- engine::lifecycle::tests::restart_ exec::local::tests::interactive_
+          cargo test -p pitwall-providers --lib local::codex::tests::
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon

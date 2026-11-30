@@ -17,6 +17,47 @@ opencode (`opencode`), Aider (`aider`), Amp (`amp`), Cursor CLI
   interactive sessions or answer dialogs while testing, and never accept an
   update prompt (that updates the CLI).
 
+## Restarting a conversation
+
+Claude Code accepts a session ID at launch, so Pitwall generates and records
+one as it starts it. On this computer, Codex gets a durable empty conversation
+through a short app-server exchange before its TUI launches. Pitwall records
+the returned ID and launches `codex resume <id>`; this is still a fresh start
+with no user prompt yet. Identity no longer depends on optional global hooks.
+
+The exchange calls `initialize`, `thread/start`, `thread/archive`, and
+`thread/unarchive`. Archive/unarchive persists Codex's otherwise lazy empty
+thread without adding messages, starting a model turn or pinning an automatic
+title. It uses the same account folder, working directory and startup config;
+the helper and its process group are stopped after the exchange, on failure,
+or after 30 seconds. Startup fails if Codex's API cannot confirm the exact
+durable ID, rather than launching an untracked conversation. This runs off
+the UI thread. Existing conversations use their recorded IDs directly.
+
+Codex's command must be a single executable. Startup `-c`/`--config`,
+`--enable`/`--disable`, model, sandbox and approval flags are carried to the
+bootstrap; unsupported custom startup options fail with an explanation.
+Codex's app-server does not support the TUI's named `--profile` config files;
+use the selected account's default config file or `-c key=value` instead.
+
+Codex currently refuses `resume <id> --worktree`, even for an empty thread.
+A fresh local Codex launch requesting its own new worktree is therefore
+refused before allocation; create/open that worktree first and start Codex
+in it. Existing worktrees and ordinary conversation resumes are supported.
+
+Remote providers still use the kind's own session reporting. Codex's
+`SessionStart` hook reports identity there and updates status where installed.
+Installing the hook and trusting it in Codex (`/hooks`) are separate steps.
+Older records can lack an ID when hooks were absent or replaced by another
+integration.
+
+Restart refuses that state before stopping the existing process. It never
+silently substitutes a fresh conversation, and `agent status` explains the
+missing ID. Resume the intended saved conversation from the conversation
+list; do not infer its identity from the newest transcript in a shared
+working folder. A restart before the first conversation starts is allowed,
+as is an ordinary restart with a known session ID.
+
 ## Names from the agent's own session
 
 An agent's name follows its conversation's title, as the agent itself

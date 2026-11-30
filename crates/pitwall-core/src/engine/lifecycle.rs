@@ -527,6 +527,18 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
         (a.rec.locator(), a.host.clone())
     })?;
     let provider = core.providers().for_locator(&loc)?;
+    // Validate before ending the process: a missing conversation id must
+    // never turn Restart into a fresh conversation and lose its context.
+    let rec = core.with(id, |a| a.rec.clone())?;
+    let kind = kind_for(core, &rec.kind, rec.custom_command.as_deref())?;
+    if provider.caps().resume && !kind.resume_args.is_empty() && rec.has_conversation
+        && rec.session_id.as_deref().is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(format!(
+            "Cannot restart \"{}\": its conversation ID was not recorded. No new conversation was started. Resume the saved conversation from the conversation list. For Codex, enable Pitwall's hooks in Settings and trust them in Codex /hooks so future conversation IDs are recorded.",
+            rec.name
+        ));
+    }
     if old.as_ref().is_some_and(|h| !h.ended()) {
         end(Some(&provider), &loc, old.as_ref());
     }
@@ -1173,6 +1185,48 @@ mod tests {
         assert!(h.provider.launched().is_empty());
         assert!(stop(&h.engine, "ghost").is_err());
         assert!(remove(&h.engine, "ghost", false).is_err());
+    }
+
+    #[test]
+    fn restart_preserves_a_conversation_whose_id_was_not_reported() {
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let v = create(&h.engine, req("codex", &dir, false)).unwrap();
+        let ctl = h.provider.ctl(&v.id).unwrap();
+        h.engine.with(&v.id, |a| a.rec.has_conversation = true).unwrap();
+        let starts = h.provider.launched().len();
+
+        for missing in [None, Some(String::new()), Some("  ".to_string())] {
+            h.engine.with(&v.id, |a| a.rec.session_id = missing).unwrap();
+            let error = restart(&h.engine, &v.id, None).unwrap_err();
+            assert!(error.contains("conversation ID was not recorded"), "{error}");
+            assert!(ctl.running(), "a refused restart must leave the original process alive");
+            assert_eq!(h.provider.launched().len(), starts, "no fresh conversation");
+            assert!(h.engine.records()[0].has_conversation);
+            let diagnosis = super::super::diagnose::diagnose(&h.engine, &v.id).unwrap();
+            assert!(diagnosis.explanation[0].contains("conversation ID was not recorded"));
+        }
+
+        stop(&h.engine, &v.id).unwrap();
+        assert!(wait_until(|| !ctl.running()));
+        assert!(restart(&h.engine, &v.id, None).is_err(), "a stopped conversation is preserved too");
+        assert_eq!(h.provider.launched().len(), starts);
+
+        // Once the session ID arrives, the same agent can resume normally.
+        h.engine.ingest_hook(&v.id, &serde_json::json!({"hook_event_name":"SessionStart", "session_id":"saved-codex"}));
+        restart(&h.engine, &v.id, None).unwrap();
+        let launched = h.provider.launched().pop().unwrap();
+        assert!(launched.resumed && launched.command_line.starts_with("codex resume saved-codex"));
+    }
+
+    #[test]
+    fn restart_before_a_codex_conversation_starts_is_still_allowed() {
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let v = create(&h.engine, req("codex", &dir, false)).unwrap();
+        restart(&h.engine, &v.id, None).unwrap();
+        assert_eq!(h.provider.launched().len(), 2);
+        assert!(!h.provider.launched().pop().unwrap().resumed);
     }
 
     #[test]
