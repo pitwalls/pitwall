@@ -329,8 +329,14 @@ impl SettingsView {
             let _ = me.update(cx, |v, cx| {
                 match o {
                     catalog::Outcome::Done => {
+                        let from_browse = v.exts.add_file.as_ref().and_then(|a| a.path.as_ref())
+                            .is_some_and(|path| v.exts.page.browse.downloaded.get(&id) == Some(path))
+                            && v.exts.page.browse.detail.as_deref() == Some(id.as_str());
                         v.exts.add_file = None;
                         v.exts.open.insert(id.clone(), true);
+                        if from_browse {
+                            v.show_extension_detail(Some(&id), cx);
+                        }
                     }
                     catalog::Outcome::Failed(why) => {
                         if let Some(add) = v.exts.add_file.as_mut() {

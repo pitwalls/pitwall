@@ -221,6 +221,7 @@ fn page_shots() {
 fn permission_words_shots() {
     let (Ok(out), Ok(snapshot)) = (std::env::var("PITWALL_PAGE_SHOTS"), std::env::var("PITWALL_CATALOG_SNAPSHOT")) else { return };
     let out = PathBuf::from(out);
+    let review = std::env::var("PITWALL_PAGE_SHOTS_REVIEW").ok();
     std::fs::create_dir_all(&out).unwrap();
     let temp = TempDir::new("permission-words-shots");
     let root = temp.path().join("data");
@@ -259,6 +260,20 @@ fn permission_words_shots() {
             v.set_browse_query(None, false, true, cx);
             v.show_listing(Some("agention"), cx);
         }));
+        if let Some(id) = &review {
+            cx.update(|cx| view.update(cx, |v, cx| v.install_listing(id, cx)));
+            let end = Instant::now() + WAIT;
+            loop {
+                cx.run_until_parked();
+                let ready = cx.update(|cx| view.read(cx).add_file_state().is_some_and(|(busy, note, prepared)| {
+                    assert!(note.is_none(), "review refused: {note:?}");
+                    !busy && prepared.as_deref() == Some(id.as_str())
+                }));
+                if ready { break; }
+                assert!(Instant::now() < end, "installation review was not prepared");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         for (mode, theme) in [("dark", crate::theme::Theme::dark()), ("light", crate::theme::Theme::light())] {
             cx.update(|cx| cx.set_global(theme));
             for _ in 0..12 {

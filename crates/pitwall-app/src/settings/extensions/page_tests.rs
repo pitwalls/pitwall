@@ -458,10 +458,14 @@ fn installing_from_the_index_goes_through_the_trust_screen(cx: &mut TestAppConte
     until(cx, "the trust screen", |cx| view.read_with(cx, |v, _| v.listing_trust_shown("ci-status")) && cx.debug_bounds("extension-add-file-install").is_some());
     assert_eq!(state(&view, cx).1.as_deref(), Some("ci-status"));
     assert!(drawn(cx, "extension-listing-key"));
+    assert!(drawn(cx, "extension-listing-install-review"), "the download must transition to a dedicated review screen");
+    assert!(!drawn(cx, "extension-listing-page-ci-status"), "the original Install header must not compete with confirmation");
     assert!(!root.join("extensions/ci-status").exists(), "not installed before Install");
     click(cx, "extension-add-file-install");
     until(cx, "the install", |cx| view.read_with(cx, |v, _| v.add_file_state().is_none()));
     assert!(root.join("extensions/ci-status/extension.json").exists());
+    assert_eq!(state(&view, cx).0, Tab::Installed, "successful confirmation opens the installed extension");
+    assert_eq!(state(&view, cx).1.as_deref(), Some("ci-status"));
     assert_eq!(view.read_with(cx, |v, cx| v.offer_of(&v.listing_of("ci-status").unwrap(), cx)), super::browse::Offer::Installed);
     // Recorded as from the index: its updates come from there.
     match pitwall_core::extensions::install::origin(&root.join("extensions/ci-status")) {
@@ -488,6 +492,42 @@ fn installing_from_the_index_goes_through_the_trust_screen(cx: &mut TestAppConte
     click(cx, "extension-browse-install-db-browser");
     until(cx, "the refusal", |cx| cx.debug_bounds("extension-listing-note").is_some());
     assert!(!root.join("extensions/db-browser").exists());
+}
+
+#[gpui::test]
+fn install_review_can_be_reopened_and_cancelled_without_restarting_download(cx: &mut TestAppContext) {
+    let t = TempDir::new("browse-review-reopen");
+    let root = t.path().join("data");
+    std::fs::create_dir_all(root.join("extensions")).unwrap();
+    init(&root, cx);
+    let f = fixture_index();
+    cx.update(|cx| index::set_setup(Some(setup_of(&f)), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::extensions_surface(cx));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(900.)));
+    view.update(cx, |v, cx| v.set_extensions_tab(Tab::Browse, cx));
+    until(cx, "catalog", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    click(cx, "extension-browse-install-ci-status");
+    until(cx, "prepared review", |cx| view.read_with(cx, |v, _| v.add_file_state().is_some_and(|(busy, _, id)| !busy && id.as_deref() == Some("ci-status"))));
+    assert!(drawn(cx, "extension-listing-install-review"));
+    assert!(!drawn(cx, "extension-listing-page-ci-status"));
+    // The list's Review button reopens this exact checked package. A new
+    // download would now fail its catalog hash check.
+    let url = format!("{}/releases/download/v1.0.0/ci-status-1.0.0.pwtile", IndexFixture::repository("ci-status"));
+    f.http.put(&url, b"changed download".to_vec());
+    click(cx, "extension-browse-install-ci-status");
+    assert!(view.read_with(cx, |v, _| v.add_file_state().is_some_and(|(busy, note, id)| !busy && note.is_none() && id.as_deref() == Some("ci-status"))));
+    assert!(drawn(cx, "extension-listing-install-review"));
+    assert!(!root.join("extensions/ci-status").exists());
+    // The confirmation footer is reached by scrolling the review itself,
+    // without passing screenshots, README or other listing sections.
+    view.update(cx, |v, _| v.scroll_to_end());
+    frame(cx);
+    // Cancelling restores the listing and leaves nothing installed.
+    click(cx, "extension-add-file-cancel");
+    assert!(view.read_with(cx, |v, _| v.add_file_state().is_none()));
+    assert!(drawn(cx, "extension-listing-page-ci-status"));
+    assert!(!drawn(cx, "extension-listing-install-review"));
+    assert!(!root.join("extensions/ci-status").exists());
 }
 
 #[gpui::test]

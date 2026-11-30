@@ -310,6 +310,8 @@ jobs:
         run: >-
           cargo test -p pitwall-app --lib -- extensions::index::tests::
           settings::extensions::page_tests::listing_permission_summary_wraps_within_the_detail_header
+          settings::extensions::page_tests::installing_from_the_index_goes_through_the_trust_screen
+          settings::extensions::page_tests::install_review_can_be_reopened_and_cancelled_without_restarting_download
 
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
