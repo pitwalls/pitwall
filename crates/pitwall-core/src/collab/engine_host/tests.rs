@@ -122,7 +122,7 @@ fn a_codex_turn_ends_with_the_reply_in_its_session_file() {
     host.launch(&l).unwrap();
 
     let real = std::fs::canonicalize(&work).unwrap();
-    let rollout = include_str!("../fixtures/codex-rollout.jsonl").replace("/pw/collab/shares/api-expert/s/c_1/work", &real.to_string_lossy());
+    let rollout = crate::collab::session_file::rollout_fixture(&real);
     let all: Vec<&str> = rollout.lines().collect();
     let end = all.iter().position(|x| x.contains("task_complete")).unwrap();
     let day = account.join("sessions/2026/10/16");
