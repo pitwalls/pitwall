@@ -110,6 +110,12 @@ its own `<title>`, description and `<!-- markdown:extensions-<page> -->` marker.
   Wide screens show a heading outline, while smaller screens keep the inline
   table of contents. PNG screenshots include intrinsic dimensions before their
   lazy load, preventing layout shifts and broken history scroll restoration.
+- **Tables.** Reference tables measure whole words and code identifiers. Three-
+  and four-column tables retain room for descriptions and short status values;
+  narrow screens scroll the table instead of crushing its cells. A visible cue
+  appears when scrolling is needed. Every table has a focusable scroll region,
+  and generated column headers have explicit scope. Long prose URLs can still
+  wrap outside tables.
 - **Child pages.** A docs page can have child pages, with breadcrumbs and Previous /
   Next through the family. The Extensions overview's family is the other Extensions
   pages even though their sidebar entries are grouped by task.
@@ -159,11 +165,16 @@ its own `<title>`, description and `<!-- markdown:extensions-<page> -->` marker.
 After a build, run `pnpm test:browser`. It starts a disposable static server and
 headless Chrome through the existing CDP helper, checks navigation/history/hash
 behavior, mobile keyboard/menu behavior, stale/failed requests and no-JavaScript
-fallbacks, then removes its browser profile. Set `CHROME_BIN` if Chrome/Chromium
+fallbacks, then removes its browser profile. It also checks the exact Permissions
+Grants table and renders every built docs table at desktop/phone widths in both
+themes, checking words, code identifiers, contained overflow and keyboard/touch
+scrolling. Set `CHROME_BIN` if Chrome/Chromium
 is not installed in a usual location. Setting `DOCS_SCREENSHOTS=/tmp/docs-review`
 when running `pnpm test:browser` also saves desktop dark/light and mobile screenshots. No browser
 package or project dependency is added. The script detects the built base path,
 so run it after both a root build and a `/pitwall/` build when changing routing.
+`DOCS_DIST=/path/to/another/dist` checks another built artifact, useful for proving
+a regression against the previous revision.
 
 ## Features carousel
 

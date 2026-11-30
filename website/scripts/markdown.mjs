@@ -78,7 +78,7 @@ export function render(md, { link, idPrefix = "", ids = new Set() } = {}) {
       const rows = [];
       for (n += 2; n < lines.length && /^\|/.test(lines[n]); n++) rows.push(cells(lines[n]));
       n--;
-      const tr = (row, tag) => `<tr>${row.map((c) => `<${tag}>${inline(c, link)}</${tag}>`).join("")}</tr>`;
+      const tr = (row, tag) => `<tr>${row.map((c) => `<${tag}${tag === "th" ? ' scope="col"' : ""}>${inline(c, link)}</${tag}>`).join("")}</tr>`;
       out.push(
         `<div class="table-scroll" tabindex="0" role="region" aria-label="Table (scrolls horizontally)"><table class="ref">`,
         `<thead>${tr(head, "th")}</thead>`,

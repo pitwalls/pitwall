@@ -280,3 +280,10 @@ test("lazy documentation screenshots reserve their intrinsic geometry before loa
   assert.equal(reserveDocImageSpace(out), out, "dimensions are not added twice");
   assert.equal(reserveDocImageSpace('<img class="shot" src="/docs/extensions/images/../../secret.png">'), '<img class="shot" src="/docs/extensions/images/../../secret.png">');
 });
+
+test("documentation tables expose column headers and a keyboard-reachable scroll region", () => {
+  const out = renderPage("extensions-permissions", { repoUrl: "https://github.com/o/r" });
+  assert.match(out, /<th scope="col">Permission<\/th>/);
+  assert.match(out, /<th scope="col">Starts<\/th>/);
+  assert.match(out, /class="table-scroll" tabindex="0" role="region" aria-label="Table \(scrolls horizontally\)"/);
+});

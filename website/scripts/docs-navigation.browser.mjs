@@ -9,9 +9,10 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { open } from "./cdp.mjs";
+import { verifyDocsTables } from "./browser-docs-tables.mjs";
 
 const site = resolve(import.meta.dirname, "..");
-const dist = join(site, "dist");
+const dist = process.env.DOCS_DIST ? resolve(process.env.DOCS_DIST) : join(site, "dist");
 const home = readFileSync(join(dist, "docs/index.html"), "utf8");
 assert.equal(typeof WebSocket, "function", "Browser checks require Node's global WebSocket; use the Node version from CI");
 const base = home.match(/src="([^"<>]*?)assets\/[^"<>]+\.js"/)?.[1];
@@ -269,6 +270,8 @@ try {
   await until(`location.href===${JSON.stringify(origin + base)} && document.readyState==="complete" && document.querySelector("[data-carousel]")`);
   assert.equal(await b.ev('document.querySelector(".docs-outline")'), null);
   passed("leaving docs uses native navigation and keeps the marketing page functional");
+
+  await verifyDocsTables({ b, dist, base, origin, until, passed, screenshots });
 
   await b.s("Emulation.setScriptExecutionDisabled", { value: true });
   await b.s("Page.navigate", { url: url("quick-start/") });

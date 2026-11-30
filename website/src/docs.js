@@ -32,6 +32,7 @@ export function setupDocsNavigation(base) {
   let controller;
   let sequence = 0;
   let headingFrame = 0;
+  let tableObserver;
 
   const status = document.createElement("div");
   status.className = "docs-status";
@@ -127,6 +128,28 @@ export function setupDocsNavigation(base) {
     }
     outline.append(label, links);
     markHeading();
+  }
+  function updateTables() {
+    tableObserver?.disconnect();
+    for (const old of wrap.querySelectorAll(".docs-table-hint")) old.remove();
+    const tables = [...wrap.querySelectorAll("article .table-scroll")].map((region) => {
+      const hint = document.createElement("p");
+      hint.className = "docs-table-hint";
+      // The focusable region already announces horizontal scrolling to AT.
+      hint.setAttribute("aria-hidden", "true");
+      hint.textContent = "Scroll horizontally to see all columns.";
+      region.before(hint);
+      return { region, hint };
+    });
+    const measure = () => {
+      for (const { region, hint } of tables) hint.hidden = region.scrollWidth <= region.clientWidth + 1;
+    };
+    tableObserver = new ResizeObserver(measure);
+    for (const { region } of tables) {
+      tableObserver.observe(region);
+      if (region.querySelector("table")) tableObserver.observe(region.querySelector("table"));
+    }
+    measure();
   }
   function markHeading() {
     headingFrame = 0;
@@ -234,6 +257,7 @@ export function setupDocsNavigation(base) {
       renderedURL = url;
       updateNavigation(url);
       updateOutline();
+      updateTables();
       nav.scrollTop = navScroll;
       if (mobile.matches) menu.open = false;
       scrollToTarget(url, restore);
@@ -294,6 +318,7 @@ export function setupDocsNavigation(base) {
   });
   updateNavigation(renderedURL);
   updateOutline();
+  updateTables();
   const moved = movedTarget(document, renderedURL);
   if (moved) void navigate(moved, { replace: true });
   else {
