@@ -332,12 +332,14 @@ jobs:
       # on Windows (docs/spec/gpui/packaging.md "CI").
       - name: cargo test (pitwall-app) — not yet verified
         continue-on-error: true
-        run: cargo test -p pitwall-app -- --skip bars::cli::tests:: --skip settings::backend::tests::cli_bars_
+        run: |
+          cargo test -p pitwall-app -- --skip bars::cli::tests:: --skip settings::backend::tests::cli_bars_
 
       # TODO(windows): the CLI's tests.
       - name: cargo test (cli) — not yet ported
         continue-on-error: true
-        run: cargo test -p pitwall-cli -- --skip bars::tests:: --skip args::tests::bar_commands_
+        run: |
+          cargo test -p pitwall-cli -- --skip bars::tests:: --skip args::tests::bar_commands_
 
   web:
     # The React UI is the website's live demo (src/README.md): type-check,
