@@ -52,7 +52,7 @@ pub(crate) fn spawn_grouped_env(program: &Path, args: &[String], dir: &Path, env
 
 /// Spawn `cmd` in a group (a job) of its own; a pipe it has none of is
 /// one to nothing.
-fn spawn_in_group(mut cmd: Command) -> io::Result<(Grouped, Option<ChildStdin>, ChildStdout, ChildStderr)> {
+pub(crate) fn spawn_in_group(mut cmd: Command) -> io::Result<(Grouped, Option<ChildStdin>, ChildStdout, ChildStderr)> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

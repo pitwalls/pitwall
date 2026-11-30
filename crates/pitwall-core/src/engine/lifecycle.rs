@@ -308,7 +308,14 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
     agent.facts = core.facts(&loc, &agent.rec);
     agent.watch = wt.map(|(_, w)| w);
     let view = agent.view();
-    core.agents().push(agent);
+    if agent.rec.kind == "codex" && agent.rec.session_id.is_some() {
+        if let Err((error, agent)) = core.insert_persisted(agent) {
+            end(Some(&provider), &loc, agent.host.as_ref());
+            return Err(format!("Could not save Codex's conversation; its new process was stopped: {error}"));
+        }
+    } else {
+        core.agents().push(agent);
+    }
     core.changed(true);
     Ok(view)
 }
@@ -527,6 +534,18 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
         (a.rec.locator(), a.host.clone())
     })?;
     let provider = core.providers().for_locator(&loc)?;
+    // Validate before ending the process: a missing conversation id must
+    // never turn Restart into a fresh conversation and lose its context.
+    let rec = core.with(id, |a| a.rec.clone())?;
+    let kind = kind_for(core, &rec.kind, rec.custom_command.as_deref())?;
+    if provider.caps().resume && !kind.resume_args.is_empty() && rec.has_conversation
+        && rec.session_id.as_deref().is_none_or(|s| s.trim().is_empty())
+    {
+        return Err(format!(
+            "Cannot restart \"{}\": its conversation ID was not recorded. No new conversation was started. Resume the saved conversation from the conversation list. For Codex, enable Pitwall's hooks in Settings and trust them in Codex /hooks so future conversation IDs are recorded.",
+            rec.name
+        ));
+    }
     if old.as_ref().is_some_and(|h| !h.ended()) {
         end(Some(&provider), &loc, old.as_ref());
     }
@@ -591,6 +610,15 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
     };
     let mut started = provider.start(&loc, &launch)?;
     let host = host_of(core, &*provider, &mut started, size)?;
+    if rec.kind == "codex" {
+        if let Some(session_id) = started.conversation_id.clone() {
+            let has_conversation = started.resumed && rec.has_conversation;
+            if let Err(error) = core.persist_session(id, session_id, has_conversation) {
+                end(Some(&provider), &started.locator, Some(&host));
+                return Err(format!("Could not save Codex's conversation; its new process was stopped: {error}"));
+            }
+        }
+    }
     let now = core.now();
     let facts = core.facts(&started.locator, &rec);
     let attached = core.with(id, |a| {
@@ -1173,6 +1201,133 @@ mod tests {
         assert!(h.provider.launched().is_empty());
         assert!(stop(&h.engine, "ghost").is_err());
         assert!(remove(&h.engine, "ghost", false).is_err());
+    }
+
+    #[test]
+    fn codex_identity_is_saved_before_creation_returns() {
+        use crate::store::Store;
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let mut request = req("codex", &dir, false);
+        request.resume_session_id = Some("recorded-codex".into());
+        let created = create(&h.engine, request).unwrap();
+        // No emitter runs in this harness: asynchronous saving cannot
+        // satisfy this assertion. The returned agent is already durable.
+        let snapshot = h.store.load();
+        assert_eq!(snapshot.agents.len(), 1);
+        assert_eq!(snapshot.agents[0].id, created.id);
+        assert_eq!(snapshot.agents[0].session_id.as_deref(), Some("recorded-codex"));
+        assert!(created.caps.input);
+    }
+
+    #[test]
+    fn codex_creation_stops_the_process_when_its_identity_cannot_be_saved() {
+        use crate::store::{Snapshot, Store};
+        struct RefusingStore;
+        impl Store for RefusingStore {
+            fn load(&self) -> Snapshot { Snapshot::default() }
+            fn save(&self, _: &Snapshot) -> Result<(), String> { Err("fixture disk is full".into()) }
+        }
+        let h = Harness::new(vec![]);
+        let engine = Engine::open(crate::engine::Deps {
+            paths:h.engine.paths().clone(), events:h.events.clone(), clock:h.clock.clone(),
+            store:Arc::new(RefusingStore), providers:vec![h.provider.clone()],
+        });
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let mut request = req("codex", &dir, false);
+        request.resume_session_id = Some("recorded-codex".into());
+        let error = create(&engine, request).unwrap_err();
+        assert!(error.contains("fixture disk is full"), "{error}");
+        assert!(engine.views().is_empty(), "input is never exposed for an unsaved agent");
+        let launched = h.provider.launched().pop().unwrap();
+        assert_eq!(h.provider.state(&launched.locator).unwrap(), NativeState::Stopped);
+    }
+
+    #[test]
+    fn codex_replacement_identity_is_saved_before_the_new_terminal_accepts_input() {
+        use crate::store::Store;
+        let h = Harness::new(vec![]);
+        // A provider that allocates an ID up front, like local Codex's API.
+        let mut kind = h.engine.kinds().find("codex").unwrap();
+        kind.assign_session_id = true;
+        std::fs::create_dir_all(h.engine.paths().user_agents_dir()).unwrap();
+        std::fs::write(h.engine.paths().user_agents_dir().join("codex.toml"), toml::to_string(&kind).unwrap()).unwrap();
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let created = create(&h.engine, req("codex", &dir, false)).unwrap();
+        let first = created.session_id.clone().unwrap();
+        let restarted = restart(&h.engine, &created.id, None).unwrap();
+        assert_ne!(restarted.session_id.as_deref(), Some(first.as_str()), "an empty conversation is still a fresh restart");
+        assert_eq!(h.store.load().agents[0].session_id, restarted.session_id);
+        assert!(restarted.caps.input);
+    }
+
+    #[test]
+    fn codex_restart_stops_its_new_process_if_the_identity_save_fails() {
+        use crate::store::{Snapshot, Store};
+        struct RefusingStore(Snapshot);
+        impl Store for RefusingStore {
+            fn load(&self) -> Snapshot { self.0.clone() }
+            fn save(&self, _: &Snapshot) -> Result<(), String> { Err("fixture disk is full".into()) }
+        }
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let mut record = crate::testing::record("saved", &dir);
+        record.kind = "codex".into();
+        record.session_id = Some("recorded-codex".into());
+        record.has_conversation = true;
+        let engine = Engine::open(crate::engine::Deps {
+            paths:h.engine.paths().clone(), events:h.events.clone(), clock:h.clock.clone(),
+            store:Arc::new(RefusingStore(Snapshot { agents:vec![record] })), providers:vec![h.provider.clone()],
+        });
+        assert!(engine.wait_connected(Duration::from_secs(10)));
+        let error = restart(&engine, "saved", None).unwrap_err();
+        assert!(error.contains("fixture disk is full"), "{error}");
+        assert_eq!(engine.records()[0].session_id.as_deref(), Some("recorded-codex"));
+        let launched = h.provider.launched().pop().unwrap();
+        assert_eq!(h.provider.state(&launched.locator).unwrap(), NativeState::Stopped);
+        assert!(!engine.views()[0].caps.input);
+    }
+
+    #[test]
+    fn restart_preserves_a_conversation_whose_id_was_not_reported() {
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let v = create(&h.engine, req("codex", &dir, false)).unwrap();
+        let ctl = h.provider.ctl(&v.id).unwrap();
+        h.engine.with(&v.id, |a| a.rec.has_conversation = true).unwrap();
+        let starts = h.provider.launched().len();
+
+        for missing in [None, Some(String::new()), Some("  ".to_string())] {
+            h.engine.with(&v.id, |a| a.rec.session_id = missing).unwrap();
+            let error = restart(&h.engine, &v.id, None).unwrap_err();
+            assert!(error.contains("conversation ID was not recorded"), "{error}");
+            assert!(ctl.running(), "a refused restart must leave the original process alive");
+            assert_eq!(h.provider.launched().len(), starts, "no fresh conversation");
+            assert!(h.engine.records()[0].has_conversation);
+            let diagnosis = super::super::diagnose::diagnose(&h.engine, &v.id).unwrap();
+            assert!(diagnosis.explanation[0].contains("conversation ID was not recorded"));
+        }
+
+        stop(&h.engine, &v.id).unwrap();
+        assert!(wait_until(|| !ctl.running()));
+        assert!(restart(&h.engine, &v.id, None).is_err(), "a stopped conversation is preserved too");
+        assert_eq!(h.provider.launched().len(), starts);
+
+        // Once the session ID arrives, the same agent can resume normally.
+        h.engine.ingest_hook(&v.id, &serde_json::json!({"hook_event_name":"SessionStart", "session_id":"saved-codex"}));
+        restart(&h.engine, &v.id, None).unwrap();
+        let launched = h.provider.launched().pop().unwrap();
+        assert!(launched.resumed && launched.command_line.starts_with("codex resume saved-codex"));
+    }
+
+    #[test]
+    fn restart_before_a_codex_conversation_starts_is_still_allowed() {
+        let h = Harness::new(vec![]);
+        let dir = h.dir.path().to_string_lossy().into_owned();
+        let v = create(&h.engine, req("codex", &dir, false)).unwrap();
+        restart(&h.engine, &v.id, None).unwrap();
+        assert_eq!(h.provider.launched().len(), 2);
+        assert!(!h.provider.launched().pop().unwrap().resumed);
     }
 
     #[test]

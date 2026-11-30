@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+session=fixture-codex-thread
+if [ "${1:-}" = app-server ]; then
+  read -r request
+  printf '%s\n' "$request" >> "$PW_CODEX_PROTOCOL_LOG"
+  printf '%s\n' '{"id":1,"result":{}}'
+  read -r request
+  printf '%s\n' "$request" >> "$PW_CODEX_PROTOCOL_LOG"
+  read -r request
+  printf '%s\n' "$request" >> "$PW_CODEX_PROTOCOL_LOG"
+  printf '%s\n' '{"id":2,"result":{"thread":{"id":"fixture-codex-thread","ephemeral":false}}}'
+  read -r request
+  printf '%s\n' "$request" >> "$PW_CODEX_PROTOCOL_LOG"
+  if [ "${PW_CODEX_REFUSE:-}" = yes ]; then
+    printf '%s\n' '{"id":3,"error":{"code":-32601,"message":"fixture refusal"}}'
+    exit 0
+  fi
+  printf '%s\n' '{"id":3,"result":{}}'
+  read -r request
+  printf '%s\n' "$request" >> "$PW_CODEX_PROTOCOL_LOG"
+  printf '%s\n' '{"id":4,"result":{"thread":{"id":"fixture-codex-thread"}}}'
+  read -r request || exit 0
+else
+  if [ "${PW_CODEX_LEGACY:-}" != yes ]; then
+    [ "${1:-}" = resume ] && [ "${2:-}" = "$session" ]
+  fi
+  printf '%s\n' "$@" "$CODEX_HOME" > "$PW_CODEX_LAUNCH_LOG"
+  exec sleep 30
+fi
