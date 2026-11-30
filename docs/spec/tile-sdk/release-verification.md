@@ -63,7 +63,7 @@ Three actual package archives pass ZIP CRC, manifest/layout, license and member
 hash checks; their extracted components pass cold and cached host startup. With
 disposable test identities, independent OpenSSL verification accepts three valid
 signatures and rejects nine payload/domain/key controls. Test private identities
-were deleted. No production private key was created, read or used.
+were deleted. Those fixture checks used no production private material.
 
 Thirteen isolated native lifecycle checks cover Agention Setup, 2.0-to-3.0 permission
 review and retained data/API key, install approval, publisher-key changes, rollback,
@@ -159,12 +159,80 @@ payloads, public SDK ABI and production catalog keys are unchanged.
 
 ## Remaining operator checkpoints
 
-- Generate production identities using `pitwall catalog setup`, share public halves,
-  pin catalog/review roots, and configure the protected publishing environment.
-- Sign the final package assets and verify the official catalog through Browse on a
+- Build and exercise a matching 0.9 host containing the merged trust roots. Production identities and the protected index environment are provisioned;
+  the first empty signed catalog deployment is verified as recorded below.
+- Publish the verified signed package assets after the catalog metadata fix and
+  matching host are ready, then verify the official catalog through Browse on a
   clean machine/profile, including real OS secret storage and recovery.
 - Complete interactive attention checks across windows and displays.
 - Ship Agention 3.0 before the subsequent legacy adapter/service/settings migration.
 
 Follow [the catalog signing handoff](catalog-signing-handoff.md). The authoring skill
 requires: “Only the user signs: never create, read or commit a secret key.”
+
+## Catalog activation evidence (2026-11-30)
+
+The operator generated replacement production identities through the local
+interactive setup, entered their password privately and configured the protected
+`index` environment. The first keyset was never published. Only the replacement
+publisher and review public identities were added to the catalog repository in
+[PR #3](https://github.com/pitwalls/pitwall-extensions/pull/3), merged at
+`9d072d640d666f41f2bcefc1a5a09a866b0adb14`. Publisher, current catalog,
+next catalog and review roles have distinct public keys. The four fingerprints
+are in [the signing handoff](catalog-signing-handoff.md).
+
+[The first signed deployment](https://github.com/pitwalls/pitwall-extensions/actions/runs/46396923269)
+succeeded from that exact catalog commit. All four public artifacts were downloaded
+from the official Pages address. The runtime's real signature verifier accepted
+both signatures against the provisioned current catalog root, and the strict
+index and blocked-list parsers accepted both payloads. The downloaded index has
+zero extensions and generation time `2026-11-30T10:11:56Z`. This is evidence of
+signing and deployment, separate from a released-host Browse/install check.
+
+| Published artifact | SHA-256 |
+| --- | --- |
+| `index.json` | `ef466ccbee13119029be3edb0acd2ad9b1ed57a2b0d023cdc3f7103730175e06` |
+| `index.json.pwsig` | `3225ee90f4f7776813aff586086b0e19bc99d5eb1e66182e3674d667514df8cd` |
+| `blocked.json` | `e62061218665228055cdedf3acf743824554b7c5527dd9babcb60c916b4475b1` |
+| `blocked.json.pwsig` | `bfffee914cbce639c96f1c7b7ce29bc487cd8d71b2f3f273686426b8f716aa25` |
+
+The verifier was compiled from host candidate commit
+`226adcd880dbdd028bc207baca64013173f6bdbd` in
+[PR #180](https://github.com/pitwalls/pitwall/pull/180). Its local core suite reports
+642 passed and six ignored; core all-target/all-feature clippy passes with warnings
+denied. This candidate pins the two catalog roots and the independent review
+root. [Exact-head native CI](https://github.com/pitwalls/pitwall/actions/runs/46395897279)
+passes all seven jobs. Required Windows groups include 21 catalog tests, eight
+supervisor tests, nine conversation/persistence tests and five Codex protocol
+tests. The 47 informational failure names exactly match the session-recovery
+baseline. PR #180 merged at `d40b453c74ad14d9b45e5bdd697e96d53124419d`;
+this is not yet a released-host check. The installed user app remains 0.8.0.
+
+The three extension archives were downloaded from successful builds at their
+exact source commits, and passed package structure, component and SHA-256 checks.
+The operator subsequently signed all three archives. Each detached signature
+verifies against the provisioned publisher, and the unchanged package hashes match
+their build receipts. Private draft releases at the exact source commits contain
+the packages, signatures and source/SDK/SHA-256 receipts. They are not public
+first-party listings and carry no Verified maintainer review. Real OS secret-store
+recovery, clean-profile Browse/install and interactive attention focus/IME/display
+checks remain open.
+
+
+The signed archives also exposed two catalog metadata mismatches, addressed in
+[PR #182](https://github.com/pitwalls/pitwall/pull/182): preserve `>=0.9.0` in
+catalog entries while the manifest keeps its normalized minimum, and preserve
+`{setting:server}` host patterns instead of permission-screen prose. With that
+candidate, the fixed CLI creates valid entries from all three signed archives,
+and the complete offline catalog build accepts their pinned publisher signatures,
+package metadata and Browse media against staged draft assets. Full local core
+reports 644 passed / six ignored; catalog 23/23, publication 5/5 and core/CLI
+all-target/all-feature clippy pass. Native CI and the catalog workflow pin update
+remain required before public listing validation. This is offline staging evidence,
+separate from downloading a public release through a clean installed host.
+
+| Signed package | Package SHA-256 | Signature SHA-256 |
+| --- | --- | --- |
+| `agention-3.0.0.pwtile` | `a4802561d855d27ac878da88b8504d7da86477019a58dece6472d4800f3c25ce` | `9d24a85d4747c3c39cd942f01c4eeab194101df644812f5b8d083c4df5098184` |
+| `c4-0.1.0.pwtile` | `299b2ecfe9b7308d310f914c520a13fb295624811b63e9d16c661b6d665a3615` | `45100e0b985970d083e5438a24308a2966eb3cfc9415e753d690094088a8296f` |
+| `notes-0.1.0.pwtile` | `f151d9172f8fcf8c4d306038a0033cbc03429ab917c9f1cc7cb70b6e68a6c4cf` | `aabf12ac237930930398f24fa3a15f8a817417f1b7416852d4f0c24fa64f3e5b` |
