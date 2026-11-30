@@ -67,10 +67,16 @@ impl ApprovalDialog {
                     .child(kit::label_t("Review details", t.text_3, 11., 0.04))
                     .children(a.details.iter().enumerate().map(|(i, line)| div()
                         .id(SharedString::from(format!("extension-approval-detail-{i}")))
+                        .debug_selector(move || format!("extension-approval-detail-{i}"))
                         .px(px(12.)).py(px(9.)).rounded(px(6.)).border_1().border_color(t.line).bg(t.surface_2)
                         .text_size(px(13.)).line_height(px(20.)).child(line.clone())))))
             .when(a.rememberable, |d| d.child(self.checkbox(a, &t, cx)))
             .when_some(self.error.clone(), |d, error| d.child(div().text_size(px(12.)).text_color(t.red).child(error)));
+        // A visible gutter makes the rest of a long review discoverable.
+        // A new request starts at the top, not at the prior one's offset.
+        let review = kit::scroll_area(SharedString::from(format!("extension-review-{}", a.id)), &t,
+            move |handle| review.track_scroll(handle).into_any_element())
+            .min_h_0().flex_1().max_h(px((height - 174.).max(80.)));
         let footer = div().flex_none().px(px(20.)).py(px(14.)).border_t_1().border_color(t.line)
             .flex().flex_col().gap(px(10.))
             .child(div().text_size(px(12.)).line_height(px(18.)).text_color(t.text_2)
@@ -111,7 +117,7 @@ mod tests {
         a.action = "extension.act:install".into();
         a.summary = "install Notes 0.1.0 from a signed package".into();
         a.details = vec![
-            "Publisher signature checked. The package's full publisher fingerprint is shown here before installation.".into(),
+            "Installs the signed package files. The extension stays off until you separately enable it.".into(),
             "Read files in your projects (files.read): To list and read notes in the projects you choose".into(),
             "Change files in your projects (files.write): To save notes in the notes/ folder of the projects you choose".into(),
             "Send text to your agents (agents.queue): Notes wait in Next up for your Send".into(),
@@ -200,6 +206,30 @@ mod tests {
         cx.simulate_keystrokes("escape");
         draw(cx);
         assert_eq!(answers.lock().unwrap()[1], ApprovalAnswer { id:"next-install".into(), allow:false, remember:false });
+    }
+
+    #[gpui::test]
+    fn extension_review_scrolls_to_every_detail_without_moving_the_actions(cx: &mut TestAppContext) {
+        let (_store, answers) = setup(cx);
+        let (_, cx) = cx.add_window_view(|_, _| Host);
+        cx.simulate_resize(gpui::size(px(420.), px(480.)));
+        draw(cx);
+        let before = cx.debug_bounds("approval-allow").unwrap();
+        let area = cx.debug_bounds("extension-approval-review").unwrap();
+        cx.simulate_event(gpui::ScrollEvent {
+            position: area.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-3000.))),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        draw(cx);
+        let last = cx.debug_bounds("extension-approval-detail-4");
+        // The last full detail is reachable within the review area.
+        let last = last.expect("last review detail");
+        assert!(last.origin.y >= area.origin.y && last.bottom() <= area.bottom(), "{last:?} outside {area:?}");
+        assert_eq!(cx.debug_bounds("approval-allow").unwrap(), before);
+        assert!(answers.lock().unwrap().is_empty());
     }
 
     #[test]

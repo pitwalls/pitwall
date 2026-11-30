@@ -297,6 +297,14 @@ jobs:
           cargo test -p pitwall-app --lib bars::cli::tests::
           cargo test -p pitwall-app --lib settings::backend::tests::cli_bars_
 
+      # The extension review and floating card must also work on Windows;
+      # require these even while the older app suite is informational.
+      - name: cargo test (extension approval review)
+        run: >-
+          cargo test -p pitwall-app --lib -- approvals::
+          float::tests::extension_management_approval_is_visible_but_requires_full_review
+          float::tests::a_tiles_approval_is_a_card_answered_here_or_in_the_dialog
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon

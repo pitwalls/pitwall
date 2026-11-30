@@ -766,8 +766,8 @@ fn asks(cx: &App) -> Vec<AskItem> {
     }
     // Tiles' questions, after the inboxes' (platform-services.md §14.2).
     out.extend(crate::tiles::group::float_asks(agents, cx));
-    // Approvals of agents' read and act calls in tiles (agent-tools.md
-    // §11.5), answered here as in the dialog.
+    // Tile tool approvals (agent-tools.md §11.5), answered here as in
+    // the dialog, and extension management requests opened for full review.
     let ext_of = |id: &str| match crate::extensions::manifest_of(id, cx) {
         Some(m) => {
             let icon = m.contributes.tiles.first().and_then(|t| t.icon.clone()).unwrap_or_else(|| crate::extensions::icon_of(&m).to_string());
