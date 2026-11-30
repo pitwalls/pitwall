@@ -85,9 +85,11 @@ Use an independent Ed25519 reference vector alongside round-trip tests.
 Remove Minisign dependencies from the extension path, regenerate CLI
 reference docs, and pass public website builds/link checks.
 
-Production activation still requires the operator's keys and signed
-packages, pinned public keys in the released runtime, and a protected
-catalog publishing workflow pinned to a matching index-tool commit.
+The operator's identities and protected publishing environment are provisioned,
+and the first empty signed catalog deployment passes runtime signature and parser
+checks; see [release verification](release-verification.md#catalog-activation-evidence-2026-11-30).
+Production activation still requires public signed packages, pinned public keys in a
+matching released runtime and a clean-profile Browse/install check.
 
 ## Implementation references
 

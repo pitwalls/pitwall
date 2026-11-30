@@ -1,10 +1,11 @@
 # Catalog signing handoff
 
-The 0.9 candidate has unsigned extension packages. Publishing is a separate
-step: the catalog needs trusted public keys in Pitwall and a signing key in
+The 0.9 candidate has publisher-signed first-party packages staged in draft
+releases. Publishing is a separate step: the catalog needs trusted public keys in Pitwall and a signing key in
 its protected publishing environment. The operator has provisioned the public
-identities below; activation still requires the protected environment and a
-verified signed deployment with a matching released host.
+identities below. The protected environment is configured and the first empty
+signed catalog deployment is verified; activation still requires public package
+releases and a matching released host exercised through Browse.
 
 ## Provisioned public identities
 
@@ -88,3 +89,19 @@ Return the `.pwsig` files with their matching packages. Release URLs and
 index entries can then be prepared and checked. Do not announce a production
 catalog install until the real signed deployment and matching released host
 have been exercised. Local fixtures and unsigned installs are separate evidence.
+
+## First deployment receipt
+
+[Catalog identities PR #3](https://github.com/pitwalls/pitwall-extensions/pull/3)
+merged at `9d072d640d666f41f2bcefc1a5a09a866b0adb14`.
+[Publishing run 46396923269](https://github.com/pitwalls/pitwall-extensions/actions/runs/46396923269)
+succeeded using the current catalog identity in the protected, main-only `index`
+environment. The downloaded `index.json` and `blocked.json` both pass the runtime's
+signature verification against current fingerprint
+`d16133079ce1d5d184268472edab68bac79685fe01c15f177d9746e3483ce00b`.
+The strict parsers accept both payloads; the index contains zero extensions.
+[Release verification](release-verification.md#catalog-activation-evidence-2026-11-30)
+records all four downloaded public-artifact hashes and the exact verifier source.
+The operator has since signed all three first-party packages; their signatures
+and staged draft assets pass the publisher and SHA-256 checks. This receipt does
+not claim a released-host Browse/install check or public first-party listings.
