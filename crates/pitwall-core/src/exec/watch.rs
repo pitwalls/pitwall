@@ -65,7 +65,9 @@ struct Root {
     ignored: Mutex<HashSet<PathBuf>>,
     on_change: OnChange,
     /// What this checkout asked the OS watcher for.
-    paths: Mutex<Vec<PathBuf>>,
+    paths: Mutex<HashSet<PathBuf>>,
+    /// Registration and removal check this while holding the hub's state.
+    active: AtomicBool,
     /// A folder that appeared couldn't be watched: changes may be missed.
     broken: AtomicBool,
     /// Skip [`NOISE_DIRS`] even where git doesn't ignore them (folder-by-
@@ -133,59 +135,42 @@ impl Root {
         Class::Relevant
     }
 
-    /// Folders to watch one by one under `dir` (itself included): skips
-    /// noise, ignored folders and symlinks; a `.git` folder contributes
-    /// itself and its `refs`. `None` past `budget`.
-    fn dirs_under(&self, dir: &Path, budget: usize) -> Option<Vec<PathBuf>> {
+    /// Only immediate eligible children. Call after installing `dir`'s watch:
+    /// a child created before activation is found here, later ones emit events.
+    fn child_dirs(&self, dir: &Path) -> Vec<PathBuf> {
+        let git = self.git_dirs.iter().find(|g| dir.starts_with(g)).cloned().or_else(|| {
+            let mut at = self.tree.clone();
+            for part in dir.strip_prefix(&self.tree).ok()?.iter() {
+                at.push(part);
+                if part == ".git" { return Some(at); }
+            }
+            None
+        });
+        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
         let mut out = Vec::new();
-        let mut todo = vec![dir.to_path_buf()];
-        while let Some(d) = todo.pop() {
-            out.push(d.clone());
-            if out.len() > budget {
-                return None;
-            }
-            let Ok(entries) = std::fs::read_dir(&d) else {
-                continue;
+        for e in entries.flatten() {
+            if !e.file_type().is_ok_and(|t| t.is_dir()) { continue; }
+            let path = e.path();
+            let eligible = match &git {
+                Some(g) if dir == g => e.file_name() == "refs",
+                Some(g) => dir.starts_with(g.join("refs")),
+                None => e.file_name() == ".git" || self.classify(&path) == Class::Relevant,
             };
-            for e in entries.flatten() {
-                if !e.file_type().is_ok_and(|t| t.is_dir()) {
-                    continue;
-                }
-                let path = e.path();
-                if e.file_name() == ".git" {
-                    out.push(path.clone());
-                    todo.extend(all_dirs(&path.join("refs")));
-                } else if self.classify(&path) == Class::Relevant {
-                    todo.push(path);
-                }
-            }
+            if eligible { out.push(path); }
         }
-        Some(out)
+        out
     }
 }
 
-/// `dir` and every folder below it (git refs), none when it doesn't exist.
-fn all_dirs(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut todo = vec![dir.to_path_buf()];
-    while let Some(d) = todo.pop() {
-        let Ok(entries) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        out.push(d);
-        for e in entries.flatten() {
-            if e.file_type().is_ok_and(|t| t.is_dir()) {
-                todo.push(e.path());
-            }
-        }
-    }
-    out
-}
+#[cfg(test)]
+type BeforeWatch = Box<dyn FnMut(&Path) + Send>;
 
 struct State {
     watcher: RecommendedWatcher,
     /// Paths given to the OS watcher, with how many checkouts asked.
     paths: HashMap<PathBuf, usize>,
+    #[cfg(test)]
+    before_watch: Option<BeforeWatch>,
 }
 
 impl State {
@@ -194,6 +179,8 @@ impl State {
             *n += 1;
             return Ok(());
         }
+        #[cfg(test)]
+        if let Some(before) = &mut self.before_watch { before(path); }
         self.watcher
             .watch(path, mode)
             .map_err(|e| PwError::other(format!("watch {}: {e}", path.display())))?;
@@ -248,6 +235,8 @@ impl Hub {
             state: Mutex::new(State {
                 watcher,
                 paths: HashMap::new(),
+                #[cfg(test)]
+                before_watch: None,
             }),
             roots: Mutex::default(),
             per_dir: per_dir.unwrap_or(matches!(kind, WatcherKind::Inotify | WatcherKind::Kqueue)),
@@ -285,54 +274,40 @@ impl Hub {
             ignored,
             on_change,
             paths: Mutex::default(),
+            active: AtomicBool::new(true),
             broken: AtomicBool::new(false),
             skip_noise: self.per_dir,
         });
 
-        let mut wanted: Vec<(PathBuf, RecursiveMode)> = Vec::new();
-        let budget = self.max_dirs.saturating_sub(lock(&self.state).paths.len());
-        if self.per_dir {
-            let dirs = root
-                .dirs_under(&tree, budget)
-                .ok_or_else(|| PwError::other("too many folders to watch"))?;
-            wanted.extend(dirs.into_iter().map(|d| (d, RecursiveMode::NonRecursive)));
+        // Dispatch must not consume events while this root is still absent.
+        // Lock order: roots (when needed), state, then root.paths.
+        let mut roots = lock(&self.roots);
+        let registered = if self.per_dir {
+            self.register_dirs(&root, std::iter::once(tree).chain(git_dirs), true)
         } else {
-            wanted.push((tree, RecursiveMode::Recursive));
-        }
-        for g in &git_dirs {
-            wanted.push((g.clone(), RecursiveMode::NonRecursive));
-            let refs = g.join("refs");
-            if self.per_dir {
-                wanted.extend(
-                    all_dirs(&refs)
-                        .into_iter()
-                        .map(|d| (d, RecursiveMode::NonRecursive)),
-                );
-            } else if refs.is_dir() {
-                wanted.push((refs, RecursiveMode::Recursive));
+            let mut wanted = vec![(tree, RecursiveMode::Recursive)];
+            for g in git_dirs {
+                let refs = g.join("refs");
+                wanted.push((g, RecursiveMode::NonRecursive));
+                if refs.is_dir() { wanted.push((refs, RecursiveMode::Recursive)); }
             }
-        }
-        if self.per_dir && wanted.len() > budget {
-            return Err(PwError::other("too many folders to watch"));
-        }
-        {
             let mut st = lock(&self.state);
-            for (i, (path, mode)) in wanted.iter().enumerate() {
-                if let Err(e) = st.add(path, *mode) {
-                    for (done, _) in &wanted[..i] {
-                        st.remove(done);
-                    }
-                    return Err(e);
+            let mut owned = lock(&root.paths);
+            wanted.into_iter().try_for_each(|(path, mode)| {
+                if !owned.contains(&path) {
+                    st.add(&path, mode)?;
+                    owned.insert(path);
                 }
-            }
-        }
-        *lock(&root.paths) = wanted.into_iter().map(|(p, _)| p).collect();
-        let others = {
-            let mut roots = lock(&self.roots);
-            let others = roots.clone();
-            roots.push(root.clone());
-            others
+                Ok(())
+            })
         };
+        if let Err(e) = registered {
+            self.release_paths(&root);
+            return Err(e);
+        }
+        let others = roots.clone();
+        roots.push(root.clone());
+        drop(roots);
         if self.restarts {
             for r in others {
                 (r.on_change)();
@@ -346,40 +321,59 @@ impl Hub {
 
     fn drop_root(&self, root: &Arc<Root>) {
         lock(&self.roots).retain(|r| !Arc::ptr_eq(r, root));
-        let paths = std::mem::take(&mut *lock(&root.paths));
-        let mut st = lock(&self.state);
-        for p in &paths {
-            st.remove(p);
-        }
-        drop(st);
+        self.release_paths(root);
         if self.restarts {
-            for r in lock(&self.roots).clone() {
+            let others = lock(&self.roots).clone();
+            for r in others {
                 (r.on_change)();
             }
         }
     }
 
-    /// Watch a folder that just appeared in `root` (one-by-one backends).
-    fn add_dir(&self, root: &Root, dir: &Path) {
-        if !dir.is_dir() || lock(&self.state).paths.contains_key(dir) {
-            return;
-        }
+    fn release_paths(&self, root: &Root) {
         let mut st = lock(&self.state);
-        let budget = self.max_dirs.saturating_sub(st.paths.len());
-        let Some(dirs) = root.dirs_under(dir, budget) else {
-            root.broken.store(true, Ordering::Relaxed);
-            return;
-        };
-        let mut added = Vec::new();
-        for d in dirs {
-            if st.add(&d, RecursiveMode::NonRecursive).is_err() {
-                root.broken.store(true, Ordering::Relaxed);
-                break;
-            }
-            added.push(d);
+        root.active.store(false, Ordering::Relaxed);
+        let paths = std::mem::take(&mut *lock(&root.paths));
+        for p in &paths {
+            st.remove(p);
         }
-        drop(st);
-        lock(&root.paths).extend(added);
+    }
+
+    /// Register before enumerating, for both initial trees and later folders.
+    /// The state lock makes ownership, the unique OS-watch cap and removal
+    /// atomic, even when dispatch retained a root that has since been dropped.
+    fn register_dirs(&self, root: &Root, starts: impl IntoIterator<Item = PathBuf>, required_starts: bool) -> Result<()> {
+        let mut st = lock(&self.state);
+        if !root.active.load(Ordering::Relaxed) { return Ok(()); }
+        let mut owned = lock(&root.paths);
+        let mut todo: Vec<PathBuf> = starts.into_iter().collect();
+        let required: HashSet<PathBuf> = if required_starts { todo.iter().cloned().collect() } else { HashSet::new() };
+        todo.reverse();
+        let mut seen = HashSet::new();
+        while let Some(dir) = todo.pop() {
+            if !seen.insert(dir.clone()) { continue; }
+            if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                if required.contains(&dir) { return Err(PwError::other(format!("required watch folder disappeared or is not a directory: {}", dir.display()))); }
+                continue;
+            }
+            if !owned.contains(&dir) {
+                if !st.paths.contains_key(&dir) && st.paths.len() >= self.max_dirs {
+                    return Err(PwError::other("too many folders to watch"));
+                }
+                st.add(&dir, RecursiveMode::NonRecursive)?;
+                owned.insert(dir.clone());
+            }
+            todo.extend(root.child_dirs(&dir));
+        }
+        Ok(())
+    }
+
+    /// Reconcile even an already owned directory: a duplicate parent event
+    /// can reveal descendants without acquiring another reference to it.
+    fn add_dir(&self, root: &Root, dir: &Path) {
+        if self.register_dirs(root, [dir.to_path_buf()], false).is_err() {
+            root.broken.store(true, Ordering::Relaxed);
+        }
     }
 
     fn dispatch(&self, ev: notify::Result<Event>) {
@@ -412,6 +406,7 @@ impl Hub {
                     ))
             );
         for r in &roots {
+            if !r.active.load(Ordering::Relaxed) { continue; }
             let mut hit = rescan;
             for p in &ev.paths {
                 if r.classify(p) == Class::Relevant {
@@ -421,7 +416,7 @@ impl Hub {
                     }
                 }
             }
-            if hit {
+            if hit && r.active.load(Ordering::Relaxed) {
                 (r.on_change)();
             }
         }
@@ -504,6 +499,7 @@ mod tests {
             ignored: Mutex::new(ignored.iter().map(|i| Path::new(tree).join(i)).collect()),
             on_change: Arc::new(|| {}),
             paths: Mutex::default(),
+            active: AtomicBool::new(true),
             broken: AtomicBool::new(false),
             skip_noise: true,
         }
@@ -641,6 +637,179 @@ mod tests {
     #[test]
     fn folder_by_folder_watches_report_the_same() {
         exercise(&Hub::new(Some(true), MAX_DIRS).unwrap());
+    }
+
+    // Drop backend events so this proves registration ordering, independent
+    // of whether a recursive backend happens to rescue a missed child event.
+    fn quiet_hub(max_dirs: usize) -> Arc<Hub> {
+        Arc::new(Hub {
+            state: Mutex::new(State {
+                watcher: notify::recommended_watcher(|_| {}).unwrap(),
+                paths: HashMap::new(),
+                before_watch: None,
+            }),
+            roots: Mutex::default(),
+            per_dir: true,
+            restarts: false,
+            max_dirs,
+        })
+    }
+
+    #[test]
+    fn directories_created_during_watch_registration_are_watched() {
+        for initial in [false, true] {
+            let dir = TempDir::new("watch-registration-gap");
+            let tree = platform::canonicalize(dir.path()).unwrap();
+            let parent = if initial { tree.clone() } else { tree.join("new") };
+            let deeper = parent.join("deeper");
+            let deepest = deeper.join("deepest");
+            let hub = quiet_hub(MAX_DIRS);
+            let inject = |hub: &Hub| {
+                let (parent, deeper, deepest) = (parent.clone(), deeper.clone(), deepest.clone());
+                lock(&hub.state).before_watch = Some(Box::new(move |path| {
+                    if path == parent { std::fs::create_dir_all(&deeper).unwrap(); }
+                    if path == deeper { std::fs::create_dir_all(&deepest).unwrap(); }
+                }));
+            };
+            let spec = WatchSpec { tree: tree.to_string_lossy().into_owned(), ..Default::default() };
+            if initial { inject(&hub); }
+            let guard = hub.add(&spec, Arc::new(|| {})).unwrap();
+            if !initial {
+                std::fs::create_dir(&parent).unwrap();
+                inject(&hub);
+                hub.add_dir(&lock(&hub.roots)[0], &parent);
+            }
+            assert!(guard.healthy());
+            assert!(lock(&hub.state).paths.contains_key(&deeper), "initial={initial}: child created before parent watch activation must be discovered");
+            assert!(lock(&hub.state).paths.contains_key(&deepest), "the same ordering holds at every depth");
+            drop(guard);
+            assert!(lock(&hub.state).paths.is_empty(), "all injected directory watches released");
+        }
+    }
+
+    #[test]
+    fn overlapping_roots_share_watches_without_spending_budget_twice() {
+        let dir = TempDir::new("watch-overlap");
+        let tree = platform::canonicalize(dir.path()).unwrap();
+        let nested = tree.join("nested");
+        let inner = nested.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        let hub = quiet_hub(4);
+        let spec = |p: &Path| WatchSpec { tree: p.to_string_lossy().into_owned(), ..Default::default() };
+        let first = hub.add(&spec(&tree), Arc::new(|| {})).unwrap();
+        let stale = lock(&hub.roots)[0].clone();
+        let second = hub.add(&spec(&nested), Arc::new(|| {})).unwrap();
+        let second_root = lock(&hub.roots)[1].clone();
+        let added = inner.join("added");
+        std::fs::create_dir(&added).unwrap();
+        hub.add_dir(&stale, &inner); // Reconcile an already owned parent.
+        hub.add_dir(&second_root, &added); // OS budget is already full.
+        hub.add_dir(&second_root, &inner); // Duplicate parent owns no extra ref.
+        assert!(first.healthy() && second.healthy());
+        assert_eq!(lock(&hub.state).paths.len(), 4);
+        assert_eq!(lock(&hub.state).paths[&added], 2);
+        drop(first);
+        assert_eq!(lock(&hub.state).paths[&added], 1, "the second root retains coverage");
+        let late = tree.join("late");
+        std::fs::create_dir(&late).unwrap();
+        hub.add_dir(&stale, &late);
+        assert!(!lock(&hub.state).paths.contains_key(&late), "a stale dispatch cannot resurrect a removed root");
+        drop(second);
+        assert!(lock(&hub.state).paths.is_empty());
+    }
+
+    #[test]
+    fn metadata_watches_preserve_internal_and_linked_worktree_refs() {
+        let dir = TempDir::new("watch-git-policy");
+        let base = platform::canonicalize(dir.path()).unwrap();
+        let tree = base.join("work");
+        let common = base.join("common.git");
+        let linked = common.join("worktrees/linked");
+        for path in [tree.join("src"), tree.join("ignored/deep"), tree.join("node_modules/pkg"), tree.join(".git/refs/ignored/deep"), tree.join(".git/refs/target/deep"), tree.join(".git/objects/no"), tree.join(".git/logs/no"), common.join("refs/node_modules/deep"), common.join("objects/no"), common.join("logs/no"), linked.join("logs/no")] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let hub = quiet_hub(MAX_DIRS);
+        let spec = WatchSpec {
+            tree: tree.to_string_lossy().into_owned(),
+            git_dirs: vec![common.to_string_lossy().into_owned(), linked.to_string_lossy().into_owned()],
+            ignored: vec!["ignored/".into(), ".git/refs/ignored/".into()],
+        };
+        let guard = hub.add(&spec, Arc::new(|| {})).unwrap();
+        {
+            let st = lock(&hub.state);
+            for p in [tree.join("src"), tree.join(".git"), tree.join(".git/refs/ignored/deep"), tree.join(".git/refs/target/deep"), common.clone(), common.join("refs/node_modules/deep"), linked.clone()] {
+                assert_eq!(st.paths.get(&p), Some(&1), "exactly one watch for {}", p.display());
+            }
+            for p in [tree.join("ignored"), tree.join("node_modules"), tree.join(".git/objects"), tree.join(".git/logs"), common.join("objects"), common.join("logs"), linked.join("logs")] {
+                assert!(!st.paths.contains_key(&p), "excluded {}", p.display());
+            }
+        }
+        drop(guard);
+        assert!(lock(&hub.state).paths.is_empty());
+    }
+
+    #[test]
+    fn dynamic_metadata_budget_exhaustion_is_unhealthy_and_releases_every_watch() {
+        let dir = TempDir::new("watch-dynamic-limit");
+        let tree = platform::canonicalize(dir.path()).unwrap();
+        let hub = quiet_hub(2);
+        let spec = WatchSpec { tree: tree.to_string_lossy().into_owned(), ..Default::default() };
+        let guard = hub.add(&spec, Arc::new(|| {})).unwrap();
+        std::fs::create_dir_all(tree.join(".git/refs/heads")).unwrap();
+        let root = lock(&hub.roots)[0].clone();
+        hub.add_dir(&root, &tree.join(".git"));
+        assert!(!guard.healthy(), "the caller must fall back to polling");
+        assert_eq!(lock(&hub.state).paths.len(), 2, "metadata never bypasses the unique OS-watch cap");
+        drop(guard);
+        assert!(lock(&hub.state).paths.is_empty());
+    }
+
+    #[test]
+    fn failed_registration_rolls_back_only_its_own_shared_references() {
+        let dir = TempDir::new("watch-register-failure");
+        let tree = platform::canonicalize(dir.path()).unwrap();
+        let nested = tree.join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        let hub = quiet_hub(MAX_DIRS);
+        let spec = |p: &Path| WatchSpec { tree: p.to_string_lossy().into_owned(), ..Default::default() };
+        let first = hub.add(&spec(&tree), Arc::new(|| {})).unwrap();
+        let vanished = nested.join("vanished");
+        std::fs::create_dir(&vanished).unwrap();
+        lock(&hub.state).before_watch = Some(Box::new(move |path| {
+            if path == vanished { std::fs::remove_dir(&vanished).unwrap(); }
+        }));
+        assert!(hub.add(&spec(&nested), Arc::new(|| {})).is_err());
+        assert!(first.healthy());
+        assert_eq!(lock(&hub.state).paths.len(), 2);
+        assert!(lock(&hub.state).paths.values().all(|n| *n == 1));
+        drop(first);
+        assert!(lock(&hub.state).paths.is_empty());
+    }
+
+    #[test]
+    fn missing_required_initial_folders_fail_without_partial_coverage() {
+        let dir = TempDir::new("watch-required-folders");
+        let base = platform::canonicalize(dir.path()).unwrap();
+        let tree = base.join("work");
+        let git = base.join("admin");
+        std::fs::create_dir(&tree).unwrap();
+        std::fs::create_dir(&git).unwrap();
+        let hub = quiet_hub(MAX_DIRS);
+        let missing = git.clone();
+        let registered_tree = tree.clone();
+        lock(&hub.state).before_watch = Some(Box::new(move |path| {
+            if path == registered_tree { std::fs::remove_dir(&missing).unwrap(); }
+        }));
+        let spec = WatchSpec { tree: tree.to_string_lossy().into_owned(), git_dirs: vec![git.to_string_lossy().into_owned()], ..Default::default() };
+        assert!(hub.add(&spec, Arc::new(|| {})).is_err(), "a required git folder disappeared after canonicalization");
+        assert!(lock(&hub.state).paths.is_empty());
+        assert!(lock(&hub.roots).is_empty());
+        lock(&hub.state).before_watch = None;
+        let file = base.join("file");
+        std::fs::write(&file, "not a checkout folder").unwrap();
+        let spec = WatchSpec { tree: file.to_string_lossy().into_owned(), ..Default::default() };
+        assert!(hub.add(&spec, Arc::new(|| {})).is_err());
+        assert!(lock(&hub.state).paths.is_empty());
     }
 
     #[test]

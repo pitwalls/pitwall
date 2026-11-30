@@ -128,9 +128,34 @@ test process with a temporary Pitwall root. Nine launch tests, five SDK-boundary
 tests and core clippy pass locally. The watcher fixture now asserts that the
 nested watch is registered and healthy before its only edit; missing registration
 still fails explicitly, and the event deadline is unchanged. Five watcher tests
-and core clippy pass locally. The historical Windows watcher cause remains
-unconfirmed; no production watcher fix is claimed. Fresh platform CI records the
-follow-up's actual Windows outcomes.
+and core clippy pass locally. The readiness assertion then failed on native Windows: the parent was watched,
+but its existing deeper child was not registered after ten seconds. The capture
+regression passed. This test-only change exposed the gap; it did not fix the
+production watcher. The production follow-up below addresses that gap.
+
+## Production watcher follow-up
+
+[Code change `f9b3ccea`](https://github.com/pitwalls/pitwall/commit/f9b3ccea6d39d38b5d4373b423316e42518a4bcd)
+registers each directory before enumerating immediate eligible children. Initial
+root enrollment stays serialized until publication, so queued events cannot be
+consumed before their root is visible. Per-root ownership is deduplicated, shared
+OS watches count once against the limit, and registration/removal coordinate
+inactive roots and rollback. Ignored/noise paths, symlink rejection and internal
+and external Git metadata/ref coverage are preserved.
+
+Deterministic initial and dynamic regressions create descendants just before
+parent watch activation while discarding backend events; both fail on the old
+scan-before-watch ordering and pass on the fix. All eleven watcher tests, five
+SDK-boundary tests and core all-feature/all-target clippy pass locally. Regressions
+also cover overlapping roots, duplicate events, unique-path limits, rollback,
+stale-root cleanup, Git metadata and required-start disappearance. Independent
+source review found no blockers.
+
+The entire watcher module is promoted to a required Windows CI step and removed
+only from the duplicate informational invocation. Native Windows results and
+fresh build-only app packages are required before merging this production fix;
+local macOS success alone is not a Windows verification claim. Extension runtime
+payloads, public SDK ABI and production catalog keys are unchanged.
 
 ## Remaining operator checkpoints
 
