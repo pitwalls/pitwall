@@ -150,10 +150,16 @@ pub(super) fn alive(t: &TempDir, file: &str) -> bool {
 pub(super) fn gone(t: &TempDir, cx: &mut VisualTestContext) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while alive(t, "pid") || alive(t, "child") {
-        assert!(Instant::now() < deadline, "the service's group is still running");
+        assert!(Instant::now() < deadline, "the service's group is still running: state={:?}; parent={}; child={}", state(cx), process_row(t, "pid"), process_row(t, "child"));
         std::thread::sleep(Duration::from_millis(50));
         cx.run_until_parked();
     }
+}
+
+fn process_row(t: &TempDir, file: &str) -> String {
+    let pid = std::fs::read_to_string(t.path().join("bin").join(file)).unwrap();
+    let out = std::process::Command::new("/bin/ps").args(["-o", "pid=,ppid=,pgid=,stat=,command=", "-p", pid.trim()]).output().unwrap();
+    format!("recorded pid {}; ps: {}{}", pid.trim(), String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim())
 }
 
 pub(super) fn starts(t: &TempDir) -> usize {
@@ -247,7 +253,8 @@ fn a_crashing_service_is_retried_then_given_up(cx: &mut TestAppContext) {
     click(&view, cx, "extension-service-start-kit");
     wait(cx, Duration::from_millis(100), "running", running);
     cx.update(|_, cx| crate::ui_state::update(cx, |s| *s = s.clone().set_extension("kit", false)));
-    cx.run_until_parked();
+    // Assert the disable was reconciled before checking the real processes.
+    wait(cx, Duration::from_millis(100), "extension off", |s| matches!(s, State::Off));
     gone(&t, cx);
 }
 
