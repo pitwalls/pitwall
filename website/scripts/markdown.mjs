@@ -66,6 +66,12 @@ export function render(md, { link, idPrefix = "", ids = new Set() } = {}) {
       const code = [];
       while (++n < lines.length && !/^```/.test(lines[n])) code.push(lines[n]);
       out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+    } else if (/^> ?/.test(line)) {
+      flush();
+      const quote = [];
+      for (; n < lines.length && /^> ?/.test(lines[n]); n++) quote.push(lines[n].replace(/^> ?/, ""));
+      n--;
+      out.push(`<blockquote>${render(quote.join("\n"), { link, idPrefix, ids })}</blockquote>`);
     } else if (/^\|/.test(line) && /^\|[\s:|-]+\|\s*$/.test(lines[n + 1] ?? "")) {
       flush();
       const head = cells(line);

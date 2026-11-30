@@ -1,6 +1,6 @@
 # Pitwall website
 
-Static marketing site for Pitwall: a one-screen landing page built around a demo,
+Static marketing site and documentation for Pitwall: a one-screen landing page built around a demo,
 `/download/`, `/docs/how-it-works/`, `/docs/quick-start/`, `/changelog/`, `/roadmap/` and a 404.
 
 `/changelog/` and `/roadmap/` are rendered at build time from the repository's
@@ -91,12 +91,28 @@ feeds the sidebar, the sources, the Vite input and `llms.txt`), and copy
 `docs/extensions/quick-start/index.html` to `docs/extensions/<page>/index.html` with
 its own `<title>`, description and `<!-- markdown:extensions-<page> -->` marker.
 
-- **Child pages.** A docs page can have child pages: in the sidebar they are a sub-list
-  under it (open on the family's own pages, closed elsewhere; on phones a second row of
-  pills), and each child page gets breadcrumbs in place of its eyebrow and Previous /
-  Next through the family. The Extensions overview's children are the other Extensions
-  pages (listed flat in their group). Families are built in `docsNav()` in
-  `scripts/pages.mjs`.
+- **Navigation.** `docsNav()` groups pages by task: start here, use Pitwall,
+  reference, use extensions, build extensions, and distribution. CLI commands and
+  UI components are expandable families; page order/breadcrumbs remain independent
+  of these sidebar groups. `src/docs.js` progressively enhances docs-to-docs links:
+  it fetches the complete static HTML and replaces only the article, keeping the
+  sidebar, its scroll position, expanded families, page finder and header controls.
+  New articles start at the top (or the requested anchor); Back/Forward restores
+  both article and sidebar positions. A bounded session checkpoint stores only
+  scroll coordinates across reloads. Modified clicks, external links and links
+  outside `/docs/` keep normal browser navigation. Failed fetches fall back to the
+  full static page. Titles, descriptions and canonical/social metadata follow the
+  article. No client-side server fallback or URL rewrite is needed.
+- **Finding a page.** The sidebar's finder filters page names locally (`/` focuses
+  it); it is not a full-text search. On narrow screens a native contents menu
+  replaces horizontal link rows. It closes after selection or Escape. Without
+  JavaScript, real links, page content and the native menu remain available.
+  Wide screens show a heading outline, while smaller screens keep the inline
+  table of contents. PNG screenshots include intrinsic dimensions before their
+  lazy load, preventing layout shifts and broken history scroll restoration.
+- **Child pages.** A docs page can have child pages, with breadcrumbs and Previous /
+  Next through the family. The Extensions overview's family is the other Extensions
+  pages even though their sidebar entries are grouped by task.
 - **Split pages.** `SPLIT` in `scripts/pages.mjs` turns a long Markdown file into a
   parent and one child page per `## ` section at build time, so the source stays one
   file. The CLI reference is split: Install, How it works, Exit status, Recipes, Global
@@ -104,7 +120,7 @@ its own `<title>`, description and `<!-- markdown:extensions-<page> -->` marker.
   with its `### ` headings moved up a level. The child pages' HTML is generated from the
   parent's page (`writeChildPages`, ignored by git). Links to the old anchors
   (`cli.md#agent-new`, `#agent` in the file itself) are rewritten to the child page, and
-  the parent page carries a moved-anchors map and a small script that sends an old
+  the parent page carries a moved-anchors map that the docs navigator uses to send an old
   `/docs/cli/#agent-new` on to `/docs/cli/agent/#agent-new`; the link check reads the
   same map. Settings, Agent definitions and Detection rules are short enough to stay
   whole.
@@ -138,6 +154,16 @@ its own `<title>`, description and `<!-- markdown:extensions-<page> -->` marker.
 - **Tests.** `pnpm test` (`node --test`) covers includes, the WIT parser, the link check
   and the Extensions pages. CI runs it and the build in the "Web demo (build + test) and
   website" job.
+### Browser navigation checks
+
+After a build, run `pnpm test:browser`. It starts a disposable static server and
+headless Chrome through the existing CDP helper, checks navigation/history/hash
+behavior, mobile keyboard/menu behavior, stale/failed requests and no-JavaScript
+fallbacks, then removes its browser profile. Set `CHROME_BIN` if Chrome/Chromium
+is not installed in a usual location. Setting `DOCS_SCREENSHOTS=/tmp/docs-review`
+when running `pnpm test:browser` also saves desktop dark/light and mobile screenshots. No browser
+package or project dependency is added. The script detects the built base path,
+so run it after both a root build and a `/pitwall/` build when changing routing.
 
 ## Features carousel
 

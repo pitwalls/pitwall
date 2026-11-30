@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { REPO_URL, PAGES_URL, RELEASES_URL, RELEASE_API_URL, COMMUNITY_URL, NEW_LABEL } from "./site.config.js";
-import { renderPage, docsNavHtml, watchedFiles, llmsTxt, writeChildPages, EXTENSION_PAGES, SKILL, ROOT, IMAGE_ROOTS, docImages } from "./scripts/pages.mjs";
+import { renderPage, docsNavHtml, watchedFiles, llmsTxt, writeChildPages, EXTENSION_PAGES, SKILL, ROOT, IMAGE_ROOTS, docImages, reserveDocImageSpace } from "./scripts/pages.mjs";
 
 // Pages are written with root-absolute links (`/docs/quick-start/`, `/download/`).
 // Vite already prefixes the base on the assets it handles (scripts, styles, icons,
@@ -84,11 +84,12 @@ function markdownPages() {
       order: "pre",
       handler(html, ctx) {
         html = html.replace("<!-- docs-nav -->", () => docsNavHtml(ctx.path));
+        if (ctx.path.startsWith("/docs/")) html = html.replace("<body", '<body class="docs-page"');
         if (!html.includes("<!-- markdown:")) return html;
         const appVersion = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")).version;
         return html.replace(/<!-- markdown:([\w/-]+) -->/g, (_, name) => {
           try {
-            return renderPage(name, { repoUrl: REPO_URL, appVersion, onFiles: watch });
+            return reserveDocImageSpace(renderPage(name, { repoUrl: REPO_URL, appVersion, onFiles: watch }));
           } catch (e) {
             throw new Error(`${ctx.path}: ${e.message}`);
           }
