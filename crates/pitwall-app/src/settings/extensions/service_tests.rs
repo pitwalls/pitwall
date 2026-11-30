@@ -20,7 +20,7 @@ use pitwall_core::testing::TempDir;
 use pitwall_proto::settings::Page;
 
 use super::super::view::SettingsView;
-use super::accounts_tests::{click, drawn, frame};
+use super::accounts_tests::{click, click_after_hover, drawn, frame};
 use crate::extensions::actions;
 use crate::extensions::service::{self, FirstRun, OpenLink, State};
 
@@ -76,7 +76,7 @@ while :; do /bin/sleep 1; done
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
     };
     write(&bin.join("server"), &server);
-    write(&path.join("fake-install"), &format!("#!/bin/sh\n/bin/cp '{b}/server' '{b}/path/fake-srv'\n/bin/rm -f '{b}/version'\necho installed\n"));
+    write(&path.join("fake-install"), &format!("#!/bin/sh\n/bin/cp '{b}/server' '{b}/path/fake-srv'\nwhile [ -f '{b}/pause-install' ]; do /bin/sleep 0.01; done\n/bin/rm -f '{b}/version'\necho installed\n"));
     if installed {
         write(&path.join("fake-srv"), &server);
     }
@@ -172,6 +172,11 @@ pub(super) fn starts(t: &TempDir) -> usize {
 #[gpui::test]
 fn installed_confirmed_started_and_stopped_with_its_group(cx: &mut TestAppContext) {
     let t = TempDir::new("ext-svc-install");
+    // The file becomes visible before the worker and its UI completion.
+    // Hold precisely that interval, then finish while the pointer hovers.
+    let pause = t.path().join("bin/pause-install");
+    std::fs::create_dir_all(pause.parent().unwrap()).unwrap();
+    std::fs::write(&pause, "").unwrap();
     let (view, cx) = open(cx, &t, &kit(None, "a"), false);
     assert!(drawn(cx, "extension-service-install-kit"), "Install is offered");
     click(&view, cx, "extension-service-install-kit");
@@ -188,7 +193,24 @@ fn installed_confirmed_started_and_stopped_with_its_group(cx: &mut TestAppContex
         pitwall_core::extensions::service::lines(&m, m.service.as_ref().unwrap(), &Default::default(), &service::shown(&data))
     });
     assert!(lines[0].1[0].starts_with("fake-srv --data ") && lines[0].1[0].ends_with("extension-data/kit --tag a"), "{lines:?}");
-    click(&view, cx, "extension-service-confirm-yes-kit");
+    click_after_hover(&view, cx, "extension-service-confirm-yes-kit", |cx| {
+        let before = cx.debug_bounds("extension-service-confirm-yes-kit").unwrap();
+        assert!(cx.update(|_, cx| actions::runs(cx).read(cx).running("kit", "install")));
+        std::fs::remove_file(&pause).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !cx.update(|_, cx| crate::ui_state::get(cx).extension("kit").actions_done.iter().any(|a| a == "install")) {
+            assert!(Instant::now() < deadline, "install completion wasn't recorded");
+            std::thread::sleep(Duration::from_millis(20));
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+        frame(cx);
+        let after = cx.debug_bounds("extension-service-confirm-yes-kit").unwrap();
+        assert_ne!(before.center(), after.center(), "install completion must move the confirmation button");
+        assert_eq!(starts(&t), 0, "completion must not bypass service confirmation");
+        assert!(cx.update(|_, cx| crate::ui_state::get(cx).extension("kit").service.confirmed.is_none()));
+    });
+    assert!(cx.update(|_, cx| crate::ui_state::get(cx).extension("kit").service.confirmed.is_some()), "the real confirmation click must reach the button after install reflow");
     wait(cx, Duration::from_millis(100), "running", running);
     assert_eq!(starts(&t), 1);
     assert!(drawn(cx, "extension-service-stop-kit") && drawn(cx, "extension-service-restart-kit"));
