@@ -1139,3 +1139,101 @@ fn a_tiles_approval_is_a_card_answered_here_or_in_the_dialog(cx: &mut TestAppCon
     assert!(!up(cx));
     assert!(calls.answers.lock().unwrap().is_empty() && calls.typed.lock().unwrap().is_empty(), "nothing typed into an agent");
 }
+
+/// Independent drafts belong to requests, including while another card or
+/// the compact control is shown. Enter must route only the selected draft.
+#[gpui::test]
+fn queued_question_drafts_survive_navigation_and_collapse(cx: &mut TestAppContext) {
+    let (_store, calls, h) = setup_inbox(vec![agent("runner", "blocked", Some((BASH, true, true))), agent("api", "working", None), agent("web", "working", None)], true, cx);
+    connect(&h, cx);
+    say(&h, thread_t1(true), cx);
+    say(&h, json!({"type":"threads","threads":[
+        {"id":"t1","title":"First database","from":{"agent":"p","session":"api"},"openAsks":1,"blocking":true,"lastActivity":"2026-01-02T10:00:00Z"},
+        {"id":"t2","title":"Second database","from":{"agent":"p","session":"web"},"openAsks":1,"blocking":true,"lastActivity":"2026-01-03T10:00:00Z"}
+    ]}), cx);
+    let mut second = thread_t1(true);
+    second["thread"]["id"] = json!("t2");
+    second["thread"]["title"] = json!("Second database");
+    second["thread"]["from"]["session"] = json!("web");
+    second["thread"]["messages"][0]["id"] = json!("m2");
+    second["thread"]["messages"][0]["asks"][0]["question"] = json!("Which second database?");
+    say(&h, second, cx);
+    let _ = said(&h, cx);
+    cx.update(|cx| {
+        let requests = asks(cx);
+        assert_eq!(requests.iter().find(|a| a.thread == "t1").unwrap().who(), "api");
+        assert_eq!(requests.iter().find(|a| a.thread == "t2").unwrap().who(), "web");
+        assert_ne!(requests[0].key(), requests[1].key());
+    });
+    fn select_field(cx: &mut TestAppContext, field: &'static str) {
+        for _ in 0..4 {
+            if window(cx).debug_bounds(field).is_some() { return; }
+            click(&mut window(cx), "float-next");
+        }
+        panic!("{field} is an open request; current {}", current(cx));
+    }
+    click(&mut window(cx), "float-puck");
+    select_field(cx, "float-own-t1-1");
+    click(&mut window(cx), "float-own-t1-1");
+    window(cx).simulate_input("First draft only");
+    select_field(cx, "float-own-t2-1");
+    window(cx).simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(answers(&said(&h, cx)).is_empty(), "Enter cannot submit the previous hidden request's focused field");
+    click(&mut window(cx), "float-own-t2-1");
+    window(cx).simulate_input("Second draft only");
+    click(&mut window(cx), "float-collapse");
+    assert_eq!(dims(cx), PILL);
+    // Platforms which cannot resize an anchored popup recreate its window.
+    // Exercise that lifecycle headlessly on every host, including macOS.
+    cx.update(|cx| {
+        let old = cx.global_mut::<Float>().window.take().unwrap();
+        old.update(cx, |_, window, _| window.remove_window()).unwrap();
+        sync(cx);
+    });
+    cx.run_until_parked();
+    click(&mut window(cx), "float-puck");
+    select_field(cx, "float-own-t1-1");
+    click(&mut window(cx), "float-own-t1-1");
+    window(cx).simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let first = answers(&said(&h, cx));
+    assert_eq!(first.len(), 1, "the first draft still exists after visiting another card and collapsing");
+    assert_eq!((&first[0]["thread"], &first[0]["text"]), (&json!("t1"), &json!("First draft only")));
+    select_field(cx, "float-own-t2-1");
+    click(&mut window(cx), "float-own-t2-1");
+    window(cx).simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let second = answers(&said(&h, cx));
+    assert_eq!(second.len(), 1);
+    assert_eq!((&second[0]["thread"], &second[0]["text"]), (&json!("t2"), &json!("Second draft only")));
+    assert!(calls.typed.lock().unwrap().is_empty(), "draft keystrokes never enter an agent terminal");
+    assert!(calls.answers.lock().unwrap().is_empty(), "no native approval was answered");
+    cx.update(|cx| assert!(cx.global::<Float>().drafts.is_empty(), "submitted drafts are removed from runtime memory"));
+}
+
+#[gpui::test]
+fn withdrawn_question_drafts_are_discarded_before_the_same_id_reappears(cx: &mut TestAppContext) {
+    let (_store, calls, h) = setup_inbox(vec![agent("api", "working", None)], true, cx);
+    connect(&h, cx);
+    say(&h, thread_t1(true), cx);
+    click(&mut window(cx), "float-puck");
+    click(&mut window(cx), "float-own-t1-1");
+    window(cx).simulate_input("Private unsent fixture draft");
+    cx.run_until_parked();
+    let key = cx.update(|cx| asks(cx)[0].key());
+    cx.update(|cx| assert_eq!(cx.global::<Float>().drafts.get(&key).map(String::as_str), Some("Private unsent fixture draft")));
+    say(&h, thread_t1(false), cx);
+    assert!(!up(cx));
+    cx.update(|cx| assert!(cx.global::<Float>().drafts.is_empty(), "withdrawn requests keep no cached reply text"));
+    say(&h, thread_t1(true), cx);
+    click(&mut window(cx), "float-puck");
+    click(&mut window(cx), "float-own-t1-1");
+    cx.update(|cx| {
+        let handle = cx.global::<Float>().window.unwrap();
+        let input = &handle.read(cx).unwrap().others[&key].0;
+        assert!(input.read(cx).text().is_empty(), "a reused request id cannot resurrect the old draft");
+    });
+    assert!(calls.typed.lock().unwrap().is_empty());
+    assert!(answers(&said(&h, cx)).is_empty());
+}

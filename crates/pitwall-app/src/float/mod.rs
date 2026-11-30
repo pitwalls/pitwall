@@ -196,6 +196,9 @@ pub struct Float {
     ask_heights: HashMap<String, (f32, f32)>,
     /// The suggestions picked so far of a question that takes several.
     picks: HashMap<String, Vec<u32>>,
+    /// Unsaved replies for live requests. Kept only in memory so popup
+    /// recreation does not discard a draft; never written by save_place.
+    drafts: HashMap<String, String>,
     /// Questions answered here: the request, until their thread says they
     /// are answered (or it failed: the thread's note says why).
     sent: HashMap<String, u64>,
@@ -377,6 +380,7 @@ pub fn init(store: &Entity<AgentStore>, answer: Answerer, typer: Typer, open: Op
         grab: false,
         ask_heights: HashMap::new(),
         picks: HashMap::new(),
+        drafts: HashMap::new(),
         sent: HashMap::new(),
         opened: HashSet::new(),
         shift: (0., 0.),
@@ -911,6 +915,7 @@ pub fn sync(cx: &mut App) {
     let open: HashSet<String> = questions.iter().map(AskItem::key).collect();
     f.sent.retain(|k, _| open.contains(k) && !failed.contains(k));
     f.picks.retain(|k, _| open.contains(k));
+    f.drafts.retain(|k, _| open.contains(k));
     f.ask_heights.retain(|k, _| open.contains(k));
     // When each agent began to ask: the cards go oldest first.
     f.since.retain(|id, _| asks(id).is_some());
@@ -1350,6 +1355,7 @@ fn send_ask(a: &AskItem, picks: Vec<u32>, text: Option<String>, declined: bool, 
         let f = cx.global_mut::<Float>();
         f.sent.insert(key.clone(), req);
         f.picks.remove(&key);
+        f.drafts.remove(&key);
     }
     sync_later(cx);
     req.is_some()
@@ -2252,11 +2258,19 @@ impl FloatView {
         if let Some((i, _)) = self.others.get(&key) {
             return i.clone();
         }
-        let input = cx.new(|cx| TextInput::new(cx, "", "Or write your own answer…").max_len(pitwall_core::extensions::protocol::MAX_REPLY));
+        let draft = cx.global::<Float>().drafts.get(&key).cloned().unwrap_or_default();
+        let input = cx.new(|cx| TextInput::new(cx, &draft, "Or write your own answer…").max_len(pitwall_core::extensions::protocol::MAX_REPLY));
         let k = key.clone();
         let sub = cx.subscribe(&input, move |_, input, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Submit) {
-                submit_own(&k, &input, cx);
+            match e {
+                InputEvent::Changed => {
+                    let text = input.read(cx).text().to_string();
+                    let drafts = &mut cx.global_mut::<Float>().drafts;
+                    if text.is_empty() { drafts.remove(&k); }
+                    else { drafts.insert(k.clone(), text); }
+                }
+                InputEvent::Submit => submit_own(&k, &input, cx),
+                _ => {}
             }
         });
         self.others.insert(key, (input.clone(), sub));
@@ -2546,7 +2560,11 @@ impl Render for FloatView {
             Some(model::Entry::Ask(a)) => Some(a.clone()),
             _ => None,
         };
-        self.others.retain(|k, _| ask.as_ref().is_some_and(|a| a.key() == *k));
+        // A draft belongs to an open request, including while another card
+        // or the compact indicator is shown. Drop it only when that request
+        // leaves the queue, rather than when it is temporarily out of view.
+        let open: HashSet<String> = questions.iter().map(AskItem::key).collect();
+        self.others.retain(|k, _| open.contains(k));
         let input = ask.as_ref().map(|a| self.other_input(a, cx));
         let Some(f) = cx.try_global::<Float>() else { return root };
         if count == 0 {
