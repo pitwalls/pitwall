@@ -205,7 +205,10 @@ mod terminal_tests {
         use pitwall_core::testing::Harness;
         use pitwall_daemon::{Approvals, Config, ProcessIdentity};
         let h = Harness::new(vec![]);
-        let socket = std::env::temp_dir().join(format!("pwt-old-{}.sock", std::process::id()));
+        // The daemon makes its socket's parent private. Never use /tmp
+        // itself (root-owned on Linux); keep the path short for macOS.
+        let socket_dir = tempfile::Builder::new().prefix("pwt-").tempdir().unwrap();
+        let socket = socket_dir.path().join("d.sock");
         let _server = pitwall_daemon::serve(h.engine.clone(), Approvals::new(Duration::from_secs(1)), ProcessIdentity::new(h.engine.clone()), Config {
             socket: socket.clone(), version: "old-test".into(), settings: None, workspace: None, viewer: None, events: None, extensions: None, ext_backend: None,
         }).unwrap();
