@@ -54,7 +54,8 @@ SDK/templates and website checks. The previously failing macOS service case pass
 its app suite reports 963 passed, zero failed and 28 ignored. Existing Windows
 informational groups remain subject to the qualification below.
 [Follow-up packaging](https://github.com/pitwalls/pitwall/actions/runs/46332790410)
-has passed Linux and Windows; macOS is still running.
+also passes on all three platforms. PR #174 merged into main at
+`b1cde29681e7e46f988c6eb700b144101d3043f2` after those exact-head gates passed.
 
 ## Release lifecycle evidence
 
@@ -97,7 +98,8 @@ independently unpacked. Nothing was installed or launched.
 The follow-up changes only a test file. Its production/resource source matches
 `9935a910`, but separately built binaries are not assumed byte-identical. Fresh
 producer checks and artifact IDs are separate from the downloaded-byte receipts
-above.
+above. The follow-up artifact IDs are Linux `15338988835`, macOS `15340325041`
+and Windows `15338949247`; all corresponding producer checks passed.
 
 Existing Windows test groups marked not yet ported remain informational. Native
 signing/ACL, catalog setup and package signing tests have passed on Windows;
