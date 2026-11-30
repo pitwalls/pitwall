@@ -607,7 +607,21 @@ mod tests {
         assert!(wait_for(&n, base + 1), "a branch switch counts");
         // A folder that appears later is watched too.
         let base = settle(&n);
-        std::fs::create_dir_all(tree.join("src/new/deeper")).unwrap();
+        let deeper = tree.join("src/new/deeper");
+        std::fs::create_dir_all(&deeper).unwrap();
+        if hub.per_dir {
+            // Registration is asynchronous. A fixed sleep before the only
+            // write cannot distinguish a late watch from a lost file event.
+            // Keep missing nested watches visible as a separate failure.
+            let deeper = platform::canonicalize(&deeper).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !lock(&hub.state).paths.contains_key(&deeper) {
+                assert!(guard.healthy(), "new folder watches stay healthy");
+                assert!(Instant::now() < deadline, "new nested folder watch not registered before edit: {} (watched: {:?})", deeper.display(), lock(&hub.state).paths.keys().collect::<Vec<_>>());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        assert!(guard.healthy(), "new folder watches stay healthy before the edit");
         let base = settle(&n).max(base);
         std::fs::write(tree.join("src/new/deeper/b.rs"), "x").unwrap();
         assert!(wait_for(&n, base + 1), "an edit in a new folder counts");
