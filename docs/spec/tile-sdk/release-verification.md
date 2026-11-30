@@ -3,6 +3,8 @@
 Candidate: Pitwall 0.9.0, consolidated commit
 `9935a9100d6db3cc6693d97eda41a93bb874e770` ([PR #174](https://github.com/pitwalls/pitwall/pull/174)).
 This records implementation evidence separately from production activation.
+The test-only follow-up is `9d32f47ee8da43f22e29b047e5275d5ba0409bf4`;
+production code and retained runtime bytes are unchanged.
 
 ## Source and runtime handoff
 
@@ -40,8 +42,15 @@ so their result counts are not summed as distinct tests.
 
 [Final platform CI](https://github.com/pitwalls/pitwall/actions/runs/46328956129)
 and [build-only packaging](https://github.com/pitwalls/pitwall/actions/runs/46328956109)
-are the authoritative remote candidate checks. Their final results and packaged
-artifact inspection are recorded below when complete.
+record the original candidate. All three packaging jobs passed. Original macOS
+native tests had one service teardown failure (962 app tests passed, one failed);
+this did not reproduce in six parallel service tests across 100 scheduler seeds
+each. The follow-up asserts the disabled lifecycle state before checking actual
+process death and improves timeout diagnostics, preserving the ten-second deadline
+and parent/child checks. Focused tests and app clippy pass. This is not a proven
+production fix. Fresh [follow-up CI](https://github.com/pitwalls/pitwall/actions/runs/46332790432)
+and [packaging](https://github.com/pitwalls/pitwall/actions/runs/46332790410)
+are required before merge; final results are recorded when complete.
 
 ## Release lifecycle evidence
 
