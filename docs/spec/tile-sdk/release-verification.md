@@ -67,11 +67,33 @@ are not a claim about real OS keychains. Package byte verification and generic
 installer UI seams are recorded separately; this is not yet a clean-machine
 production catalog end-to-end result.
 
-The cutover Linux `.deb` was inspected statically: its eleven bundled runtime
-resources match the reviewed source bytes, and it excludes authoring source and
-host fixtures. Its AppImage checksum and ELF/type-2 header pass; internal SquashFS
-contents were not inspected with the available tooling. Final consolidated
-platform artifacts remain a separate inspection checkpoint.
+Actual downloaded `9935a910` packaging artifacts pass ZIP CRC and included
+SHA-256 checks. The `.deb`, macOS app tar and Windows MSI each contain the eleven
+expected extension resources and two skills, all matching the candidate. No
+extension authoring source or host fixtures appear in those inspected payloads.
+
+| Platform / artifact | Downloaded ZIP SHA-256 |
+| --- | --- |
+| [Linux 15337763705](https://github.com/pitwalls/pitwall/actions/runs/46328956109/artifacts/15337763705) | `d0c7449586dc8ca80d7792fbd2c3422e09691988e53c6ceff9eb5f9c1eaa801a` |
+| [macOS 15337624701](https://github.com/pitwalls/pitwall/actions/runs/46328956109/artifacts/15337624701) | `756d454a404b616c32047f552c8c64c253e143cb82d6983f225ba42fa668b23f` |
+| [Windows 15337993844](https://github.com/pitwalls/pitwall/actions/runs/46328956109/artifacts/15337993844) | `05632dba16224eac14fdd0938c56a3588279cf09fd72b4df392681c1738971cb` |
+
+The macOS app identifies version 0.9.0 and `dev.pitwall.app`. Its four binaries are
+universal arm64/x86_64; local deep/strict codesign verification passes for ad-hoc
+signatures, without TeamIdentifier or runtime flags. This is not Developer ID,
+notarization or packaged hardened-runtime evidence. The DMG checksum and UDIF
+marker pass; it was not mounted.
+
+The MSI's embedded cabinet has seventeen classified payloads: eleven runtime
+resources, two skills and four x64 PE executables. Its signatures and those of the
+NSIS bootstrap/extracted executables are absent; it is unsigned. The AppImage
+header and checksum pass. AppImage SquashFS and NSIS internal payloads were not
+independently unpacked. Nothing was installed or launched.
+
+The follow-up changes only a test file. Its production/resource source matches
+`9935a910`, but separately built binaries are not assumed byte-identical. Fresh
+producer checks and artifact IDs are separate from the downloaded-byte receipts
+above.
 
 Existing Windows test groups marked not yet ported remain informational. Native
 signing/ACL, catalog setup and package signing tests have passed on Windows;
