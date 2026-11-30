@@ -260,6 +260,11 @@ jobs:
           cargo test -p pitwall-core --test boundaries
           cargo test -p pitwall-core --lib -- platform:: procs:: shell:: host:: hooks:: kind::catalog
 
+      # Required on Windows: includes the real backend integration check and
+      # deterministic initial/dynamic directory-registration race coverage.
+      - name: cargo test (file watcher)
+        run: cargo test -p pitwall-core --lib exec::watch::
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon
@@ -283,7 +288,7 @@ jobs:
       - name: cargo test (core, rest) — not yet ported
         continue-on-error: true
         run: |
-          cargo test -p pitwall-core --lib -- --skip platform:: --skip procs:: --skip shell:: --skip host:: --skip hooks:: --skip kind::catalog
+          cargo test -p pitwall-core --lib -- --skip platform:: --skip procs:: --skip shell:: --skip host:: --skip hooks:: --skip kind::catalog --skip exec::watch::
 
       # TODO(windows): provider contract + fake agw (shell scripts).
       - name: cargo test (providers) — not yet ported
