@@ -1140,6 +1140,40 @@ fn a_tiles_approval_is_a_card_answered_here_or_in_the_dialog(cx: &mut TestAppCon
     assert!(calls.answers.lock().unwrap().is_empty() && calls.typed.lock().unwrap().is_empty(), "nothing typed into an agent");
 }
 
+#[gpui::test]
+fn extension_management_approval_is_visible_but_requires_full_review(cx: &mut TestAppContext) {
+    let (store, calls) = setup(vec![agent("api", "working", None)], None, cx);
+    let approvals = pitwall_daemon::Approvals::new(std::time::Duration::from_secs(30));
+    cx.update(|cx| crate::approvals::init(&store, approvals.clone(), cx));
+    let mut request = crate::approvals::text::tests::view("install-notes", pitwall_proto::RequesterKind::Agent);
+    request.action = "extension.act:install".into();
+    request.summary = "install Notes 0.1.0".into();
+    request.requester.agent_id = Some("api".into());
+    store.update(cx, |s, cx| { s.approvals = vec![request]; cx.notify(); });
+    cx.run_until_parked();
+    assert!(up(cx), "extension management must appear in Needs you");
+    let q = cx.update(|cx| asks(cx));
+    assert_eq!(q.len(), 1);
+    assert_eq!(q[0].ext_name, "Extension approval");
+    assert!(q[0].ask.suggestions.is_empty());
+    assert!(q[0].approval.as_ref().unwrap().answers.is_empty());
+    assert!(cx.update(|cx| !model::accept_all(&model::entries(&items(cx), &asks(cx)), &|_| false)));
+    // Neither a stale suggestion event nor a text answer may authorize it.
+    cx.update(|cx| {
+        pick_ask(&q[0].key(), 0, cx);
+        assert!(!send_ask(&q[0], vec![0], Some("yes".into()), false, cx));
+    });
+    assert!(calls.opened.lock().unwrap().is_empty());
+    click(&mut window(cx), "float-puck");
+    let selector = sel("float-review-install-notes-0".into());
+    click(&mut window(cx), selector);
+    assert_eq!(*calls.opened.lock().unwrap(), ["api"]);
+    assert_eq!(cx.update(|cx| asks(cx)).len(), 1, "reviewing does not answer the request");
+    assert!(calls.answers.lock().unwrap().is_empty());
+    assert!(calls.typed.lock().unwrap().is_empty());
+    assert!(calls.inboxes.lock().unwrap().is_empty(), "host approvals never route to an extension inbox");
+}
+
 /// Independent drafts belong to requests, including while another card or
 /// the compact control is shown. Enter must route only the selected draft.
 #[gpui::test]

@@ -425,19 +425,48 @@ pub struct AskItem {
 pub struct Approval {
     pub id: String,
     pub details: Vec<String>,
-    /// Each suggestion's answer: (allow, always).
+    /// Each suggestion's answer: (allow, always). Empty means review-only:
+    /// open the complete request in Pitwall, with no inline answers.
     pub answers: Vec<(bool, bool)>,
     pub agent: Option<String>,
 }
 
-/// The approvals of tiles' `read` and `act` calls in `list` (the others
-/// are the dialog's alone) as cards, each named by its extension
+/// Tile tool approvals and extension management requests as cards.
+/// Extension management is review-only here: its complete details and
+/// explicit operation buttons stay in Pitwall's dialog. Tile calls are named by their extension
 /// (`ext_of`: its name and icon): "<agent> wants to <what>.", the
 /// details, and Allow once, "Always for <agent>" when offered, Deny.
 pub fn approvals(list: &[pitwall_proto::ApprovalView], ext_of: &dyn Fn(&str) -> (String, String)) -> Vec<AskItem> {
     use pitwall_core::extensions::protocol::Suggestion;
     list.iter()
         .filter_map(|a| {
+            if let Some((title, _)) = crate::approvals::extension::labels(&a.action) {
+                return Some(AskItem {
+                    // A host-owned card, not an extension identity. No
+                    // inbox routing or grant is inferred from this key.
+                    ext: "@pitwall-approval".into(),
+                    ext_name: "Extension approval".into(),
+                    icon: "extension".into(),
+                    conn: None,
+                    thread: a.id.clone(),
+                    title: title.into(),
+                    from: Some(a.requester.name.clone()),
+                    ask: Ask {
+                        number: 0,
+                        question: format!("{} wants to {}.", a.requester.name, a.summary),
+                        multiple: false,
+                        open: true,
+                        suggestions: vec![],
+                        answer: None,
+                        withdrawn: None,
+                        blocking: true,
+                    },
+                    busy: false,
+                    note: None,
+                    tile: None,
+                    approval: Some(Approval { id: a.id.clone(), details: vec![], answers: vec![], agent: a.requester.agent_id.clone() }),
+                });
+            }
             let (ext, kind) = pitwall_proto::tile_tools::approval_extension(&a.action)?;
             let (ext_name, icon) = ext_of(ext);
             let mut options = vec![("Allow once".to_string(), (true, false))];
