@@ -21,7 +21,7 @@ use pitwall_proto::settings::Page;
 use pitwall_proto::{code, ErrorBody, SettingsShow, SettingsShown};
 
 use super::files_tile::TileDrag;
-use super::tree::{Content, Surface, SETTINGS_KEY};
+use super::tree::{Content, Node, Surface, SETTINGS_KEY};
 use super::workspace::FilesSpot;
 use super::MainScreen;
 use crate::explorer::dock::FilesPlace;
@@ -30,6 +30,53 @@ use crate::settings::view::{SettingsEvent, SettingsView};
 use crate::theme::{theme, Theme};
 
 type PlaceMenu = (Point<Pixels>, Vec<(String, String)>);
+
+const RETURN_SLOT: &str = "settingsReturnSlot";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ReturnSlot { space: String, original: Node }
+
+fn replace_leaf(node: &Node, id: &str, replacement: &Node) -> Node {
+    match node {
+        Node::Pane { id: pane, .. } if pane == id => replacement.clone(),
+        Node::Split { id: split, dir, children, sizes } => Node::Split {
+            id: split.clone(), dir: *dir, sizes: sizes.clone(),
+            children: children.iter().map(|n| replace_leaf(n, id, replacement)).collect(),
+        },
+        _ => node.clone(),
+    }
+}
+
+fn return_slot(ui: &super::workspace::UiState) -> Option<ReturnSlot> {
+    let saved: ReturnSlot = serde_json::from_value(ui.rest.get(RETURN_SLOT)?.clone()).ok()?;
+    if !matches!(&saved.original, Node::Pane { .. }) { return None; }
+    ui.space(&saved.space)?.layout.find_pane(saved.original.id()).filter(|p| p.settings)?;
+    Some(saved)
+}
+
+fn restore_return(mut ui: super::workspace::UiState) -> super::workspace::UiState {
+    let saved = return_slot(&ui);
+    ui.rest.remove(RETURN_SLOT);
+    let Some(saved) = saved else { return ui };
+    let pane = &saved.original.leaves()[0];
+    // An agent or view the user reopened elsewhere is never duplicated.
+    let already_shown = pane.agent_id.as_ref().is_some_and(|agent| ui.spaces.iter().any(|s| s.layout.find_by_agent(agent).is_some()))
+        || pane.content().is_some_and(|content| ui.tile_of(&content).is_some());
+    if already_shown { return ui; }
+    if let Some(space) = ui.spaces.iter_mut().find(|s| s.id == saved.space) {
+        space.layout = replace_leaf(&space.layout, saved.original.id(), &saved.original);
+        space.focused_pane_id = Some(saved.original.id().into());
+    }
+    ui
+}
+
+fn back_label(cx: &App) -> Option<&'static str> {
+    let ui = crate::ui_state::get(cx);
+    let saved = return_slot(&ui)?;
+    let pane = &saved.original.leaves()[0];
+    Some(if pane.agent_id.is_some() { "Back to terminal" } else { "Back to previous tile" })
+}
+
 
 /// The setting that lets agents show Settings.
 pub const SETTING: &str = "agents.showSettings";
@@ -160,6 +207,12 @@ impl SettingsTile {
                     })
                     .child(kit::icon("grip", 13., t.text_4)),
             )
+            .children(back_label(cx).map(|label| {
+                kit::text_button("settings-tile-back", label, kit::BtnKind::GhostSm, false, t)
+                    .debug_selector(|| "settings-tile-back".into())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|_, _, _, cx| cx.defer(close)))
+            }))
             .child(kit::icon("gear", 15., t.text_2))
             .child(div().flex_1().min_w_0().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(t.text).child(kit::one_line("Settings".to_string())))
             .child(
@@ -191,6 +244,7 @@ impl SettingsTile {
                     })))
                     .child(btn("undock", "window", "Open in a window of its own".into(), None).on_click(cx.listener(|_, _, _, cx| {
                         cx.defer(|cx| {
+                            crate::ui_state::update(cx, |ui| *ui = restore_return(ui.clone()));
                             if let Err(e) = super::inbox_window::pop_out(SETTINGS_KEY, None, true, cx) {
                                 eprintln!("pitwall: could not open Settings' window: {e}");
                             }
@@ -211,6 +265,7 @@ impl SettingsTile {
             });
             if let Some((place, of)) = p {
                 cx.defer(move |cx| {
+                    crate::ui_state::update(cx, |ui| *ui = restore_return(ui.clone()));
                     if let Err(e) = super::inbox_window::place(SETTINGS_KEY, place, of.as_deref(), cx) {
                         eprintln!("pitwall: could not move Settings: {e}");
                     }
@@ -295,7 +350,7 @@ pub fn placed(cx: &App) -> bool {
 /// The Settings tile closed: out of every layout, its window (if it is in
 /// one) closed, its view let go (the page shown is kept for next time).
 pub fn close(cx: &mut App) {
-    crate::ui_state::update(cx, |ui| *ui = ui.clone().close_surface(&Surface::Settings));
+    crate::ui_state::update(cx, |ui| *ui = restore_return(ui.clone()).close_surface(&Surface::Settings));
     super::inbox_window::close_for_move(SETTINGS_KEY, cx);
     if cx.has_global::<Tile>() {
         cx.global_mut::<Tile>().0 = None;
@@ -436,6 +491,44 @@ fn page_ids() -> String {
 }
 
 impl MainScreen {
+    /// User-opened Settings belongs to the slot they are currently using.
+    /// Other slots, split sizes and the replaced agent's process are kept.
+    pub fn open_settings_here(&mut self, handed: Entity<SettingsView>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(space) = self.active_space().cloned() else { return };
+        let target = space.maximized_pane_id.as_ref().or(space.focused_pane_id.as_ref())
+            .and_then(|id| space.layout.find_node(id)).cloned()
+            .or_else(|| space.layout.leaves().first().and_then(|p| space.layout.find_node(&p.id)).cloned());
+        let Some(original) = target.filter(|n| matches!(n, Node::Pane { .. })) else { return };
+        let v = view_with(Some(handed), cx);
+        let focus = v.read(cx).focus_handle(cx);
+        if original.leaves()[0].settings {
+            window.focus(&focus, cx);
+            return;
+        }
+        let saved = ReturnSlot { space: space.id.clone(), original: original.clone() };
+        let settings = original.clone().showing(&Content::Settings);
+        self.update_ui(|ui| {
+            let mut ui = restore_return(ui).close_surface(&Surface::Settings);
+            if let Some(target) = ui.spaces.iter_mut().find(|s| s.id == space.id) {
+                // Replacement keeps this leaf's id, the split proportions
+                // and maximisation. It makes no engine lifecycle request.
+                target.layout = replace_leaf(&target.layout, original.id(), &settings);
+                target.focused_pane_id = Some(original.id().into());
+                if let Some(agent) = original.leaves()[0].agent_id.as_ref() {
+                    if target.kind == super::workspace::SpaceKind::Custom && !target.members.contains(agent) { target.members.push(agent.clone()); }
+                }
+                ui.rest.insert(RETURN_SLOT.into(), serde_json::to_value(&saved).expect("Settings return slot"));
+            }
+            ui
+        }, cx);
+        super::inbox_window::close_for_move(SETTINGS_KEY, cx);
+        v.update(cx, |v, cx| v.held(false, cx));
+        self.set_route(super::Route::Space, cx);
+        self.toast(super::strip::Toast::info("Settings opened here", Some("Use Back to return to your previous tile.".into())), cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
     /// "Open as a tile" in the dialog (`handed`: its view), "Open Settings
     /// as a tile" in the palette: the Settings tile focused where it is
     /// (its window brought forward when it is in one), else placed as an

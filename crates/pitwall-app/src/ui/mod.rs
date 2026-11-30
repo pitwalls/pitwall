@@ -187,27 +187,26 @@ impl MainView {
         }
     }
 
-    /// Settings' shortcut opens a window, or focuses Settings where the
-    /// user already placed it. The dialog remains for non-workspace views.
+    /// Settings replaces the focused slot in this workspace. Its view
+    /// and the displaced tile are kept; Back restores the previous tile.
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
-        if self.screen.is_some() && crate::main_screen::settings_tile::placed(cx) {
-            cx.defer(|cx| {
-                crate::main_screen::settings_tile::reveal(cx);
-            });
-            return;
-        }
         self.layer.update(cx, |l, cx| l.open_settings(cx));
-        if self.screen.is_some() {
-            cx.defer(|cx| {
-                // Take the dialog's own view so its page and unsaved fields
-                // survive. No window is opened when onboarding blocked it.
-                let Some(settings) = crate::main_screen::settings_tile::take_dialogs(cx) else { return };
-                crate::main_screen::settings_tile::view_with(Some(settings), cx);
-                if let Err(why) = crate::main_screen::inbox_window::pop_out(crate::main_screen::tree::SETTINGS_KEY, None, true, cx) {
-                    eprintln!("pitwall: could not open Settings window: {why}");
-                }
-            });
-        }
+        let Some(screen) = self.screen.clone() else { return };
+        let screen_id = screen.entity_id();
+        cx.defer(move |cx| {
+            // Retain the dialog's page and unsaved inputs. Onboarding can
+            // refuse opening Settings, in which case there is no handover.
+            let Some(settings) = crate::main_screen::settings_tile::take_dialogs(cx) else { return };
+            for handle in crate::windows::main_windows(cx) {
+                let settings = settings.clone();
+                let opened = handle.update(cx, |view, window, cx| {
+                    let Some(screen) = view.screen.clone().filter(|s| s.entity_id() == screen_id) else { return false };
+                    screen.update(cx, |s, cx| s.open_settings_here(settings, window, cx));
+                    true
+                }).unwrap_or(false);
+                if opened { break; }
+            }
+        });
     }
 
     /// Exercise the legacy dialog's handover to a tile in headless tests.
