@@ -66,8 +66,9 @@ restrict key-directory/file access through platform helpers.
 
 ## Transition and verification
 
-The official catalog has no listings or pinned production keys at this
-transition. Switch all package readers/writers, catalog downloads,
+The official catalog's public roots are provisioned in the runtime and the
+[signing handoff](catalog-signing-handoff.md). This alone does not activate
+the catalog or verify a production installation. Switch all package readers/writers, catalog downloads,
 fixtures, workflows and docs together. Old preview `.minisig` files and
 Minisign public keys are not the new format; authors sign their packages
 again with Pitwall. Do not silently downgrade to unsigned installation.

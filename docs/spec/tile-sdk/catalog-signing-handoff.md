@@ -2,7 +2,23 @@
 
 The 0.9 candidate has unsigned extension packages. Publishing is a separate
 step: the catalog needs trusted public keys in Pitwall and a signing key in
-its protected publishing environment. At this checkpoint neither is configured.
+its protected publishing environment. The operator has provisioned the public
+identities below; activation still requires the protected environment and a
+verified signed deployment with a matching released host.
+
+## Provisioned public identities
+
+These are SHA-256 fingerprints of the 32-byte public keys, provisioned on
+2026-11-30. Only public material is recorded here. The runtime pins the two
+catalog roots and the independent review root; the catalog repository records
+the publisher and review identities under the `pitwalls` handle.
+
+| Role | Public-key fingerprint |
+| --- | --- |
+| Publisher | `79f13a6936a890901c662abe9a8f5645e988e3f387aeb5ad3d6b2c7018035748` |
+| Catalog current | `d16133079ce1d5d184268472edab68bac79685fe01c15f177d9746e3483ce00b` |
+| Catalog next | `9e29fd99272049b3123793b6ae85d6434cbdd88cad5498a33adac4fe7be31843` |
+| Review | `97f20024f98623936887e49840af997d52407b2a5e63e1912fb4d7ccd2a7b4d4` |
 
 These commands are for the operator to run. The
 [extension-authoring skill](../../../sdk/pitwall-extension/skills/pitwall-extension-authoring/SKILL.md)
