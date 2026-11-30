@@ -173,6 +173,20 @@ impl SessionFileReader {
     }
 }
 
+/// Bind the recorded fixture through JSON serialization: native Windows
+/// paths can contain backslashes and quotes, so raw text replacement would
+/// turn valid JSON Lines into malformed or differently escaped metadata.
+#[cfg(test)]
+pub(crate) fn rollout_fixture(cwd: &Path) -> String {
+    include_str!("fixtures/codex-rollout.jsonl").lines().map(|line| {
+        let mut value: Value = serde_json::from_str(line).unwrap();
+        if value["type"] == "session_meta" {
+            value["payload"]["cwd"] = Value::String(cwd.to_string_lossy().into_owned());
+        }
+        format!("{value}\n")
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +208,18 @@ mod tests {
     }
 
     #[test]
+    fn rollout_fixture_preserves_windows_paths_as_json_strings() {
+        // A verbatim Windows path, with a quote to exercise JSON escaping
+        // even when this regression runs on Unix.
+        let cwd = Path::new(r#"\\?\C:\work\quoted"project"#);
+        let rollout = rollout_fixture(cwd);
+        let values: Vec<Value> = rollout.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(values[0]["payload"]["cwd"].as_str(), Some(cwd.to_string_lossy().as_ref()));
+        assert_eq!(values[0]["payload"]["id"], "01a1460f-dcd9-7cd2-9dcc-336889d84012");
+        assert!(values.iter().any(|value| value["payload"]["type"] == "task_complete"));
+    }
+
+    #[test]
     fn a_codex_rollout_gives_the_session_id_and_each_turns_reply() {
         let dir = TempDir::new("codex-home");
         let work = dir.path().join("pw/collab/shares/api-expert/s/c_1/work");
@@ -203,7 +229,7 @@ mod tests {
         // Another conversation in the same account, in another folder.
         let other = ROLLOUT.lines().next().unwrap().replace("/pw/collab/shares/api-expert/s/c_1/work", "/elsewhere");
         std::fs::write(day.join("rollout-2026-10-16T22-50-00-other.jsonl"), format!("{other}\n")).unwrap();
-        let rollout = ROLLOUT.replace("/pw/collab/shares/api-expert/s/c_1/work", &work.to_string_lossy());
+        let rollout = rollout_fixture(&work);
         let path = day.join("rollout-2026-10-16T22-53-27-01a1460f-dcd9-7cd2-9dcc-336889d84012.jsonl");
         let all = lines(&rollout);
         // The first turn, written in two pieces (a line cut in the middle).
