@@ -57,6 +57,7 @@ pub mod log;
 pub mod media;
 pub mod net;
 pub mod npm;
+pub mod signing;
 pub mod package;
 pub mod permissions;
 pub mod plan;

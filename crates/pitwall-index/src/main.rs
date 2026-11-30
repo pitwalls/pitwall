@@ -43,14 +43,14 @@ enum Cmd {
         output: Option<PathBuf>,
     },
     /// Build dist/v1/ from the repository and sign index.json and
-    /// blocked.json with the index key (its password, if any, from
-    /// PITWALL_INDEX_KEY_PASSWORD).
+    /// blocked.json with the index key (password prompted, or from PITWALL_INDEX_KEY_PASSWORD
+    /// with PITWALL_SIGN_PASSWORD as fallback).
     Build {
         repo: PathBuf,
         /// Where to write (default: <repo>/dist/v1).
         #[arg(long)]
         out: Option<PathBuf>,
-        /// The index's minisign secret key.
+        /// The index’s encrypted Pitwall secret key.
         #[arg(long)]
         key: PathBuf,
         /// Skip the headless run.
@@ -59,7 +59,8 @@ enum Cmd {
     },
     /// Record a maintainer's review of one version (Verified): signs the
     /// review statement with the maintainer's review key (its password
-    /// from PITWALL_REVIEW_KEY_PASSWORD) and writes it into the entry.
+    /// prompted, or from PITWALL_REVIEW_KEY_PASSWORD with
+    /// PITWALL_SIGN_PASSWORD as fallback) and writes it into the entry.
     Review {
         repo: PathBuf,
         id: String,

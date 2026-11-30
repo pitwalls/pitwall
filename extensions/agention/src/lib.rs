@@ -77,7 +77,7 @@ impl Tile for Inbox {
                 group = Some(pair);
             }
             let selected = self.selected.as_ref() == Some(&key);
-            left = left.child(button(format!("{}  · {} asks · {} unread", thread.title, thread.open_asks.count, thread.unread)).id(key.id())
+            left = left.child(button(format!("{}  · {} {} · {} unread", thread.title, thread.open_asks.count, if thread.open_asks.count == 1 { "ask" } else { "asks" }, thread.unread)).id(key.id())
                 .when(selected, |b| b.primary()).on_click(cx.listener(move |t: &mut Inbox, _, cx| {
                     t.selected = Some(key.clone());
                     t.load_detail(key.clone(), false, cx);

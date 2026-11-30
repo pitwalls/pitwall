@@ -1,6 +1,6 @@
-# C4 diagrams and Notes
+# C4 diagrams, Notes and Agention
 
-**Preview.** Two tiles built on the public Tile SDK alone, as any author would build them: their source is in the repository ([`tiles/c4`](../../../tiles/c4/README.md), [`tiles/notes`](../../../tiles/notes/README.md)). Install either from its folder with Settings → Extensions → Install from folder… or `pitwall extension install tiles/c4`.
+**Preview.** Three extensions built on the public Tile SDK, as any author would build them: their source is in the repository ([`tiles/c4`](../../../tiles/c4/README.md), [`tiles/notes`](../../../tiles/notes/README.md), [`extensions/agention`](../../../extensions/agention/README.md)). They require Pitwall 0.9.0 or later. Install from a folder with Settings → Extensions → Install from folder… or `pitwall extension install tiles/c4`. The public catalog is not activated yet.
 
 ## C4 diagrams: ask an agent to draw it
 
@@ -23,7 +23,8 @@ Ask an agent Pitwall started to draw something: "draw the containers of this rep
 
 ![A call with a problem on line 4, dark](images/seed-tiles/c4-error-line-dark.png) ![The same, light](images/seed-tiles/c4-error-line-light.png)
 
-Diagrams in your project's Markdown files come later, once tiles can read files.
+With file access allowed, C4 also discovers Mermaid diagrams in matching project
+Markdown files, follows edits and opens a diagram's source at its line.
 
 ## Notes: send a note to an agent
 
@@ -36,3 +37,34 @@ With text selected, Send offers the selection first.
 ![Send with a selection, dark](images/seed-tiles/notes-send-selection-dark.png) ![The same, light](images/seed-tiles/notes-send-selection-light.png)
 
 A note longer than 4 000 characters is too long to send whole: select a part or pick a section. ⌘/ switches a note between Edit and Preview.
+
+## Agention: answer your agents in one inbox
+
+Agention 3.0.0 groups threads by agent and session. Pick a suggested answer,
+write your own words, decline, or reply to a thread. Sends have a five-second
+Undo window. Questions also appear in Pitwall's floating attention control;
+the toolbar shows their count.
+
+![Agention inbox, dark](images/seed-tiles/agention-inbox-dark.png)
+![Agention inbox, light](images/seed-tiles/agention-inbox-light.png)
+
+Open **Set up**, enter your server address, and save an operator API key with
+`threads:read`, `threads:write` and `sessions:read`. The fields are host-owned:
+Pitwall keeps the key in its secure store and adds it to granted requests by
+reference. The extension never reads its value. Setup explains missing,
+expired or revoked keys and network refusals.
+
+![Agention Setup, dark](images/seed-tiles/agention-setup-dark.png)
+![Agention Setup, light](images/seed-tiles/agention-setup-light.png)
+
+Optionally install and supervise a local Agention 0.8.0 server using Node.js 24
+or later and npm. Configure its public HTTPS origin and a reverse proxy or
+Tailscale Serve for the loopback listener. Each native command needs approval.
+First sign-in opens its one-time link privately in the browser.
+
+Setup can also check, install or remove the pinned Agention plugins for Claude
+Code and Codex's default profiles, and publish server/project/session environment variables to
+new agents when allowed. Restart existing agents to load changed plugins or
+environment. Named Pitwall accounts need their own plugin setup. See [Agention's README](../../../extensions/agention/README.md)
+for setup, permissions and upgrading from 2.0.0 while retaining data and the
+saved API key.

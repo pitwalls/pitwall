@@ -11,14 +11,13 @@ use pitwall_proto::{AgentView, AskView, Status};
 /// Clear space around what is drawn, inside the window: room for its
 /// shadow.
 pub const PAD: f32 = 14.;
-/// Collapsed: a pill that says who waits, what it wants and how many wait,
-/// with Accept and Reject for a plain yes/no.
-pub const PILL_W: f32 = 420.;
-pub const PILL_H: f32 = 60.;
+/// Collapsed: a compact attention indicator; actions live in its expanded card.
+pub const PILL_W: f32 = 184.;
+pub const PILL_H: f32 = 40.;
 /// The panel's width with a card open, until the user drags its edge
 /// (then [`Shape::width`], between [`MIN_WIDTH`] and [`MAX_WIDTH`]).
-pub const WIDTH: f32 = 520.;
-pub const MIN_WIDTH: f32 = 400.;
+pub const WIDTH: f32 = 640.;
+pub const MIN_WIDTH: f32 = 480.;
 pub const MAX_WIDTH: f32 = 1100.;
 /// The header: who asks, "1 of 3" with the arrows, Accept all, and the
 /// button back to the pill.
@@ -30,15 +29,15 @@ pub const SUMMARY_LABEL_H: f32 = 18.;
 pub const SUMMARY_LINE: f32 = 20.;
 pub const SUMMARY_LINES: usize = 3;
 /// The row over the terminal's rows when a summary is above them: its
-/// label and "Show all".
+/// label and "More context".
 pub const RAW_HEAD_H: f32 = 24.;
-/// Rows of the terminal shown under a summary until "Show all".
-pub const RAW_FEW: usize = 5;
+/// Rows of the terminal shown under a summary until "More context".
+pub const RAW_FEW: usize = 6;
 /// The prompt's font size (JetBrains Mono), and the height of one of its
 /// lines: a terminal row's at that size (`wall::paint::cell_height`,
 /// checked by a test).
-pub const TERM_FONT: f32 = 10.5;
-pub const LINE_H: f32 = 16.;
+pub const TERM_FONT: f32 = 13.;
+pub const LINE_H: f32 = 20.;
 /// The prompt box's own padding, top and bottom together.
 pub const BOX_PAD: f32 = 16.;
 /// The buttons under the prompt.
@@ -68,7 +67,7 @@ pub const ANSWER_H: f32 = 30.;
 /// (a wider or narrower panel scales it, [`wrap_cols`]).
 pub const WRAP_COLS: usize = 74;
 /// Rows of the prompt shown with nothing above it to summarise it (or
-/// after "Show all"); a longer prompt keeps its top. The user can drag
+/// after "More context"); a longer prompt keeps its top. The user can drag
 /// that between [`MIN_ROWS`] and [`MAX_ROWS`].
 pub const LINES_ALONE: usize = 16;
 pub const MIN_ROWS: usize = 3;
@@ -124,7 +123,7 @@ impl Preset {
     /// them (`None`: the default's).
     pub fn size(self) -> (Option<f32>, Option<usize>) {
         match self {
-            Preset::Small => (Some(460.), Some(8)),
+            Preset::Small => (Some(520.), Some(8)),
             Preset::Medium => (None, None),
             Preset::Large => (Some(860.), Some(28)),
         }
@@ -371,13 +370,6 @@ pub fn gist(item: &Item) -> String {
             .or_else(|| item.ask.text.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string))
             .unwrap_or_default(),
     }
-}
-
-/// The pill can answer it in one click: a yes/no on this machine whose
-/// summary says all it does (else the user looks first: the pill offers
-/// to show it).
-pub fn pill_answers(item: &Item) -> bool {
-    item.can_accept() && summary(item).is_some_and(|s| !s.partial)
 }
 
 /// The summary's target as drawn in a panel `width` wide: lines of at
@@ -642,7 +634,7 @@ pub struct Look {
 }
 
 /// How `item`'s card looks in `shape`: `term` where its prompt is on its
-/// screen (when the card has it), `all` after "Show all", `note` a line
+/// screen (when the card has it), `all` after "More context", `note` a line
 /// under the buttons.
 pub fn look(item: &Item, shape: Shape, term: Option<TermRows>, all: bool, note: bool) -> Look {
     let summary = summary(item).map(|s| summary_lines(&s, shape.width).len());
@@ -784,7 +776,6 @@ pub(crate) mod tests {
         far.machine.link = Some(pitwall_proto::peer::LinkView { peer: "studio".into(), state: pitwall_proto::peer::LinkState::Connected, since: 0, last_seen: Some(1) });
         let list = items(&[far]);
         assert!(!list[0].local && !list[0].can_accept() && !list[0].can_reject());
-        assert!(!pill_answers(&list[0]), "not from the pill either");
         // Its prompt is still shown.
         assert_eq!(list[0].lines(9, WRAP_COLS), ["Bash command", "  rm -rf build"]);
     }
@@ -833,15 +824,13 @@ pub(crate) mod tests {
         // Claude Code's command, with its description under it.
         assert_eq!(summary(&item(BASH, true)), summ("Run", "pnpm test --run src/cart", true, false));
         assert_eq!(gist(&item(BASH, true)), "Run: pnpm test --run src/cart");
-        assert!(pill_answers(&item(BASH, true)));
         // A command alone.
         assert_eq!(summary(&item("Bash command\n  ls -la\nDo you want to proceed?\n❯ 1. Yes\n  2. No", true)), summ("Run", "ls -la", true, false));
         // A command on several lines: only its first is a summary, and the
-        // pill doesn't answer it (the rest is only in the rows).
+        // remaining context is kept in the terminal rows.
         let multi = item("Bash command\n\n  cat <<EOF > a.txt\n  hello\n  EOF\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No", true);
         assert_eq!(summary(&multi), summ("Run", "cat <<EOF > a.txt", true, true));
         assert_eq!(gist(&multi), "Run: cat <<EOF > a.txt …");
-        assert!(!pill_answers(&multi));
         let two = item("Bash command\n  cd web &&\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. No", true);
         assert!(summary(&two).unwrap().partial, "a second line that isn't prose is more of the command");
         // Codex.
@@ -855,14 +844,12 @@ pub(crate) mod tests {
         let mut q = item("☐ Format\n\nWhich format should the changelog use?\n\n❯ 1. Keep a Changelog\n  2. Plain list", false);
         q.detail = Some("Which format should the changelog use?".into());
         assert_eq!(summary(&q), summ("Question", "Which format should the changelog use?", false, false));
-        assert!(!pill_answers(&q));
         q.detail = Some("Something else".into());
         assert_eq!(summary(&q), None, "not in the prompt, and its first line doesn't ask");
         // Anything else: no summary; the pill says what the rules read.
         let odd = item("Trust this folder?\n❯ 1. Yes\n  2. No", true);
         assert_eq!(summary(&odd), None);
         assert_eq!(gist(&odd), "Do you want to proceed?");
-        assert!(!pill_answers(&odd), "nothing to go on: the pill shows it first");
     }
 
     #[test]
@@ -907,7 +894,7 @@ pub(crate) mod tests {
         let card = GAP + (SUMMARY_LABEL_H + SUMMARY_LINE + GAP + RAW_HEAD_H) + (RAW_FEW as f32 * LINE_H + BOX_PAD + GAP) + BUTTONS_H + GAP;
         assert_eq!(card_height(l), card);
         assert_eq!(content_size(Some(card), DEF), (WIDTH, HEADER_H + RULE + card + RULE + HINT_H + BORDER));
-        // "Show all": every row of the prompt, up to the shape's.
+        // "More context": every row of the prompt, up to the shape's.
         assert_eq!(look(&one, DEF, Some(at(3, 12)), true, false).rows, 12);
         assert_eq!(look(&one, DEF, Some(at(3, 40)), true, false).rows, LINES_ALONE);
         // No summary: the rows alone, all of them.
@@ -965,8 +952,8 @@ pub(crate) mod tests {
     fn the_user_can_make_it_wider_and_taller() {
         let text = (0..30).map(|i| format!("line {i} {}", "word ".repeat(20))).collect::<Vec<_>>().join("\n");
         let one = item(&text, true);
-        let wide = Shape { width: 900., rows: None };
-        assert_eq!(content_size(Some(100.), wide).0, 900.);
+        let wide = Shape { width: MAX_WIDTH, rows: None };
+        assert_eq!(content_size(Some(100.), wide).0, MAX_WIDTH);
         assert_eq!(wrap_cols(WIDTH), WRAP_COLS);
         assert!(one.lines(99, wide.cols()).len() < one.lines(99, DEF.cols()).len(), "fewer lines when wider");
         // The pill doesn't change.
@@ -974,7 +961,7 @@ pub(crate) mod tests {
         // Taller: more rows of prompt.
         let tall = Shape { width: WIDTH, rows: Some(24) };
         assert_eq!(lines_shown(&one, tall, None, false), 24);
-        assert_eq!(lines_shown(&one, tall, None, true), RAW_FEW, "under a summary, a few until Show all");
+        assert_eq!(lines_shown(&one, tall, None, true), RAW_FEW, "under a summary, a few until More context");
         // A short prompt on its screen: the default shows the prompt alone,
         // a size the user set shows the rows above it too.
         assert_eq!(lines_shown(&one, DEF, Some(at(30, 5)), false), 5);

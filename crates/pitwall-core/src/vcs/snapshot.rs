@@ -33,8 +33,8 @@ pub fn snapshot(git: &Git) -> Result<String, String> {
     let top = git.at(git.run(&["rev-parse", "--show-toplevel"])?.trim());
     let exec = git.exec();
     let tmp = TempIndex::new(exec)?;
-    // Seed with a copy of the real index: keeps tracked-but-ignored files and
-    // lets git reuse its stat cache. Fall back to HEAD's tree, then to empty.
+    // Seed with a copy of the real index to keep tracked-but-ignored files.
+    // Fall back to HEAD's tree, then to empty.
     let real = top
         .run(&["rev-parse", "--path-format=absolute", "--git-path", "index"])
         .map(|s| s.trim().to_string())
@@ -51,6 +51,10 @@ pub fn snapshot(git: &Git) -> Result<String, String> {
         let _ = with_index(&["read-tree", "HEAD"]);
         with_index(&["add", "-A"])?;
     }
+    // A copy can have a newer mtime than the real index, hiding Git's racy
+    // same-size/same-timestamp edits. Re-read tracked content after additions
+    // and deletions, only in our disposable index; never trust its stat cache.
+    with_index(&["add", "--renormalize", "."])?;
     Ok(with_index(&["write-tree"])?.trim().to_string())
 }
 
@@ -162,6 +166,61 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn snapshot_rechecks_same_stat_edits_without_changing_the_real_index() {
+        // Linux and remote copies can give the destination a fresh timestamp;
+        // macOS clonefile can preserve it. Exercise the former on every OS.
+        struct FreshCopy;
+        impl Exec for FreshCopy {
+            fn run(&self, cmd: &exec::Cmd) -> crate::error::Result<exec::Out> { LocalExec.run(cmd) }
+            fn read_file(&self, p: &str, n: u64) -> crate::error::Result<Option<Vec<u8>>> { LocalExec.read_file(p, n) }
+            fn write_file(&self, p: &str, b: &[u8]) -> crate::error::Result<()> { LocalExec.write_file(p, b) }
+            fn remove_file(&self, p: &str) -> crate::error::Result<()> { LocalExec.remove_file(p) }
+            fn remove_dir(&self, p: &str) -> crate::error::Result<()> { LocalExec.remove_dir(p) }
+            fn copy_file(&self, from: &str, to: &str) -> crate::error::Result<()> {
+                LocalExec.write_file(to, &LocalExec.read_file(from, u64::MAX)?.unwrap())
+            }
+            fn stat(&self, p: &str) -> crate::error::Result<Option<exec::Stat>> { LocalExec.stat(p) }
+            fn real_path(&self, p: &str) -> crate::error::Result<String> { LocalExec.real_path(p) }
+            fn temp_dir(&self) -> crate::error::Result<String> { LocalExec.temp_dir() }
+            fn home(&self) -> crate::error::Result<String> { LocalExec.home() }
+        }
+        let r = TempRepo::new();
+        // Model a filesystem whose Git stat cache has only whole seconds.
+        r.git(&["config", "core.checkStat", "minimal"]);
+        r.git(&["config", "core.trustctime", "false"]);
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let stamp = |path: &std::path::Path| {
+            std::fs::OpenOptions::new().write(true).open(path).unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(time)).unwrap();
+        };
+        r.write("a.txt", "one\n");
+        stamp(&r.0.join("a.txt"));
+        r.write("remove.txt", "gone\n");
+        r.write(".gitignore", "ignored/\n");
+        r.write("ignored/tracked.txt", "kept\n");
+        r.git(&["add", "-f", "ignored/tracked.txt"]);
+        r.commit_all("init");
+        r.write("a.txt", "two\n");
+        stamp(&r.0.join("a.txt"));
+        std::fs::remove_file(r.0.join("remove.txt")).unwrap();
+        r.write("new.txt", "fresh\n");
+        r.write("ignored/untracked.txt", "excluded\n");
+        // The original index is racily clean; its copied stat cache must not
+        // become trusted just because the temporary file has a newer mtime.
+        stamp(&r.0.join(".git/index"));
+        let index = std::fs::read(r.0.join(".git/index")).unwrap();
+        let before = r.git(&["status", "--porcelain"]);
+        assert!(before.contains(" M a.txt"), "Git detects the original racy entry: {before}");
+        let tree = snapshot(&Git::new(&FreshCopy, r.path())).unwrap();
+        assert_eq!(r.git(&["cat-file", "blob", &format!("{tree}:a.txt")]), "two\n");
+        let files = r.git(&["ls-tree", "-r", "--name-only", &tree]);
+        assert!(files.contains("ignored/tracked.txt") && files.contains("new.txt"));
+        assert!(!files.contains("remove.txt") && !files.contains("ignored/untracked.txt"));
+        assert_eq!(std::fs::read(r.0.join(".git/index")).unwrap(), index);
+        assert_eq!(r.git(&["status", "--porcelain"]), before);
+    }
+
+    #[test]
     fn snapshot_works_in_empty_repo_and_fails_outside_git() {
         let r = TempRepo::new();
         r.write("f", "x");
@@ -202,6 +261,7 @@ pub(crate) mod tests {
         x.on(&["git", "-C", "/w/sub", "rev-parse", "--show-toplevel"], "/w\n")
             .on(&["git", "-C", "/w", "rev-parse", "--path-format=absolute", "--git-path", "index"], "/w/.git/index\n")
             .on(&["git", "-C", "/w", "add", "-A"], "")
+            .on(&["git", "-C", "/w", "add", "--renormalize", "."], "")
             .on(&["git", "-C", "/w", "write-tree"], "tree123\n");
         assert_eq!(snapshot(&Git::new(&*x, "/w/sub")).unwrap(), "tree123");
 
@@ -223,6 +283,7 @@ pub(crate) mod tests {
             .on(&["git", "-C", "/w", "rev-parse", "--path-format=absolute", "--git-path", "index"], "/w/.git/index\n")
             .on(&["git", "-C", "/w", "read-tree", "HEAD"], "")
             .on(&["git", "-C", "/w", "add", "-A"], "")
+            .on(&["git", "-C", "/w", "add", "--renormalize", "."], "")
             .on(&["git", "-C", "/w", "write-tree"], "t\n");
         assert_eq!(snapshot(&Git::new(&*x, "/w")).unwrap(), "t");
         assert_eq!(x.ran(&["git", "-C", "/w", "read-tree", "HEAD"]), 1);

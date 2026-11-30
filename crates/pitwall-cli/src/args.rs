@@ -110,6 +110,22 @@ pub enum Command {
     /// it into the running app.
     #[command(subcommand)]
     Extension(ExtensionCmd),
+    /// Set up local signing keys for an extensions catalog, offline.
+    #[command(subcommand)]
+    Catalog(CatalogCmd),
+}
+
+#[derive(Debug, Subcommand, PartialEq)]
+pub enum CatalogCmd {
+    /// Generate four encrypted signing keypairs in a new private directory:
+    /// publisher, index-current, index-next and review. Refuses an existing
+    /// directory. Prompts for a nonempty password twice, or reads
+    /// PITWALL_SIGN_PASSWORD for headless use. Never prints a secret key.
+    Setup {
+        /// A new directory outside your repository, for private keys.
+        #[arg(long)]
+        directory: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand, PartialEq)]
@@ -222,7 +238,7 @@ pub enum ExtensionCmd {
         lines: usize,
     },
     /// Install one Pitwall ships; a tile package (a .pwtile file, with its
-    /// signature beside it as <file>.minisig), installed or, when it is
+    /// signature beside it as <file>.pwsig), installed or, when it is
     /// installed already, updated to it; or (a folder: a path with a `/`)
     /// an extension of tiles from a folder on this computer, as a preview:
     /// copied, unsigned, never updated. A package's signature is checked
@@ -256,16 +272,14 @@ pub enum ExtensionCmd {
         #[arg(long, short)]
         out: Option<PathBuf>,
     },
-    /// Sign a .pwtile with your minisign key: writes <file>.minisig beside
-    /// it, with your public key in its untrusted comment so Pitwall can
-    /// check it without being given the key. Make a key once with
-    /// `minisign -G` (or `rsign generate`); keep the secret key out of any
-    /// repository. A password-protected key asks for its password, or
-    /// reads it from PITWALL_SIGN_PASSWORD. Offline.
+    /// Sign a .pwtile with an encrypted Pitwall signing key, writing
+    /// <file>.pwsig beside it. Make keys with `pitwall catalog setup --directory <dir>` and keep them out
+    /// of repositories. Prompts for the password, or reads
+    /// PITWALL_SIGN_PASSWORD. Offline.
     Sign {
         /// The package.
         file: PathBuf,
-        /// Your minisign secret key (default: ~/.minisign/minisign.key).
+        /// Your encrypted Pitwall key (or set PITWALL_SIGN_KEY).
         #[arg(long)]
         key: Option<PathBuf>,
     },
@@ -273,10 +287,10 @@ pub enum ExtensionCmd {
     /// (extensions/<id>.toml, and authors/<handle>.toml the first time),
     /// beside the file or into your clone of the index with --index-dir,
     /// and prints the link that opens the pull request on GitHub. Release
-    /// the .pwtile and its .minisig on GitHub first. Never pushes or
+    /// the .pwtile and its Pitwall signature on GitHub first. Never pushes or
     /// uploads anything. Offline.
     Publish {
-        /// The signed package (its .minisig beside it).
+        /// The signed package (its .pwsig beside it).
         file: PathBuf,
         /// Its source on GitHub (https://github.com/<owner>/<name>), where
         /// it is released.
@@ -1247,6 +1261,13 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("pitwall").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn catalog_setup_requires_an_explicit_destination() {
+        assert!(parse(&["catalog", "setup"]).is_err());
+        assert_eq!(parse(&["catalog", "setup", "--directory", "fixture-keys"]).unwrap().command,
+            Command::Catalog(CatalogCmd::Setup { directory: PathBuf::from("fixture-keys") }));
     }
 
     #[test]

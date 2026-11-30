@@ -10,6 +10,7 @@
 #![recursion_limit = "256"]
 
 mod args;
+mod catalog;
 mod events;
 mod extension;
 mod manage;
@@ -154,6 +155,9 @@ fn provider_of(list: &[ProviderMachines], machine: &str) -> Result<String, Strin
 
 /// Run `cmd` against the Pitwall listening at `socket`.
 pub fn run(cmd: &Command, socket: &Path) -> Result<Output, Error> {
+    if let Command::Catalog(args::CatalogCmd::Setup { directory }) = cmd {
+        return catalog::setup(directory);
+    }
     if let Command::Settings(s) = cmd {
         // Works without Pitwall running too (edits ui.json).
         return settings::run(s, socket, &pitwall_client::data_dir());
@@ -164,6 +168,7 @@ pub fn run(cmd: &Command, socket: &Path) -> Result<Output, Error> {
     }
     let mut c = Client::connect_as(socket, &format!("pitwall-cli/{}", env!("CARGO_PKG_VERSION")), pitwall_proto::Role::Cli)?;
     Ok(match cmd {
+        Command::Catalog(_) => unreachable!("catalog setup is offline"),
         Command::Agent(AgentCmd::List) => {
             let list = c.agents()?;
             out(&list, render::agents(&list))

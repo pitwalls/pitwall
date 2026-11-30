@@ -423,7 +423,8 @@ Pitwall owns delivery through the agent's session. Extensions need no terminal s
 
 Queue once for each relevant event, coalesce bursts, and respect the limits above. Do not repeatedly queue the same event while waiting for a reply. The extension still needs its own supported event source and runtime lifecycle; `queue_add` does not create a webhook receiver or keep an otherwise suspended extension running.
 
-The agents' terminals are never readable, at any grant.
+There is no SDK call for reading agents' terminals. Native Programs carry the
+user's OS authority, a separate trust decision described in [Programs and servers](servers.md).
 
 ### Variables on agents
 
@@ -511,11 +512,15 @@ assert_eq!(t.reply("deploy"), Some(None));
 
 ## Not provided
 
-- **Programs, and files outside its project.** `std::fs` fails; use `files`, `storage` or `sql`.
+- **Direct OS file or process access from the component.** Use `files`, `storage`, `sql` or the approved [Programs capability](servers.md).
 - **Raw sockets**, and the network beyond the hosts the manifest names.
-- **Agents' terminals**, at any grant. They carry secrets and prompts.
+- **A terminal-reading host API.** Terminal contents can include secrets and prompts.
 - **Other extensions' data, settings or secrets.**
-- **Background work while hidden**, except a tile kept running for its toolbar badge. Work that must go on belongs in the extension's server.
+- **Unconditional background lifetime.** Toolbar badges can keep a component running; a Programs grant also keeps it available, with hidden timers limited to once a second. Other hidden views follow the normal suspension lifecycle.
+
+These limits describe the component sandbox and host APIs. Approved native
+Programs run as the OS user; the host API restrictions do not confine a helper's
+own file, socket or process access.
 
 ## What comes later
 

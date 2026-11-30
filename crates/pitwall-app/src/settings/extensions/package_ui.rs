@@ -119,7 +119,7 @@ impl SettingsView {
                 let what = match (&path, busy) {
                     (Some(p), true) => format!("Checking {}…", pitwall_core::paths::tildify(&p.to_string_lossy())),
                     (Some(p), false) => format!("From {}", pitwall_core::paths::tildify(&p.to_string_lossy())),
-                    (None, _) => "Pick the .pwtile file. Its signature (.minisig) is read from beside it.".to_string(),
+                    (None, _) => "Pick the .pwtile file. Its signature (.pwsig) is read from beside it.".to_string(),
                 };
                 card = card.child(div().text_size(px(13.)).font_weight(crate::kit::WEIGHT_550).text_color(ui.t.text).child("Install from file"));
                 card = card.child(crate::kit::hint(what, &ui.t));

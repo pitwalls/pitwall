@@ -1,9 +1,15 @@
-# Agention (3.0 preview)
+# Agention
 
 Your agents’ threads and questions in one Pitwall tile. Threads are grouped
 by agent and session. Pick suggested answers, write your own words, decline,
 or reply to the thread; every send has a five second Undo window. Mark read
 and Archive apply only through messages the tile has loaded.
+
+Agention extension **3.0.0** requires **Pitwall 0.9.0 or later**. Its optional
+server and agent-plugin installation is pinned to **Agention 0.8.0**.
+
+![Inbox, dark](screenshots/inbox-dark.png)
+![Inbox, light](screenshots/inbox-light.png)
 
 The inbox connects to the server’s operator v1 API. Its operator API key needs
 `threads:read`, `threads:write`, and `sessions:read`. Pitwall keeps the key in
@@ -17,9 +23,19 @@ The toolbar count shows open asks. One long poll follows the server cursor;
 connection failures retry with backoff and rate limits respect `Retry-After`.
 Failed message sends keep their original request IDs when retried.
 
-The inbox, connection Setup and provider plugin controls implement plan items
-8b1 through 8b4. Bundled update verification follows in 8b5. The server address
-and `apiKey` setting names remain stable for those integrations.
+## Updating from 2.0.0
+
+Review the new **Programs**, **agent environment variables**, and browser-link
+permissions before updating. Your extension data folder, saved server address
+and operator API key are kept. New permissions wait for Allow; each native
+command also asks for its exact approval. Review shows these changes before
+Update replaces the installed copy, which is retained for Go back.
+
+Servers you run separately remain yours to manage. If 2.0.0 managed your local
+server, Update stops it and keeps its data; allow Programs and start it from
+Setup when ready. The local-server and agent-plugin controls below are optional.
+Restart existing agents after changing their plugin or environment so that they
+load the new setup.
 
 ## Develop
 
@@ -59,12 +75,20 @@ Changing the address or replacing/removing the key invalidates old replies.
 Removing a key clears the inbox’s questions and counts. Local server and agent
 plugin controls are described below.
 
+![Connected Setup, dark](screenshots/setup-dark.png)
+![Connected Setup, light](screenshots/setup-light.png)
+
 `test/app.json` uses independent Setup cases against a neutral loopback fake.
 The generic shipped-extension app test captures unset, saved and failing
 states in dark and light with `PITWALL_TILE_SHOTS=<output-folder>`; it never
 opens a visible app window or reads the real user’s server/keychain.
 
 ### Agent plugins
+
+These controls manage the default Claude Code and Codex profiles. Named Pitwall
+accounts have separate configuration folders and need their own plugin setup.
+The environment permission supplies connection and identity variables to new
+agents; it does not install plugins into every account.
 
 Setup checks Claude Code and Codex through their documented `plugin list --json`
 commands. Install pins Agention's marketplace to **v0.8.0**, then installs

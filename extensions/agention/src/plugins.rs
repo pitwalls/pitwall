@@ -84,6 +84,7 @@ impl Plugins {
 impl Inbox {
     pub(super) fn render_plugins(&mut self, cx: &mut Cx<Self>) -> AnyElement {
         let mut section = v_flex().id("plugins").gap_2().child(divider()).child(text("Agent plugins").font_semibold())
+            .child(text("These controls manage the default Claude Code and Codex profiles. Named Pitwall accounts need their own plugin setup.").text_sm().text_color(Token::Text2))
             .child(text("Install Agention 0.8.0 in the agent CLIs you use. Pitwall asks before each exact command. Replacing a marketplace also removes its installed plugins.").text_sm().text_color(Token::Text2));
         for provider in [Provider::Claude, Provider::Codex] {
             let row = self.plugins.row(provider);

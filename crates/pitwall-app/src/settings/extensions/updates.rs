@@ -223,7 +223,8 @@ impl SettingsView {
             .border_color(ui.t.line_strong)
             .bg(ui.t.surface_2)
             .child(div().text_size(px(13.)).font_weight(crate::kit::WEIGHT_550).text_color(ui.t.text).child(format!("Update {} to {v}: what changes on this computer", m.name)))
-            .child(changes_view(ui, &p.changes));
+            .child(changes_view(ui, &p.changes))
+            .child(crate::kit::hint("Your data folder, settings and saved secrets, including API keys, are kept.", &ui.t).debug_selector(|| "extension-update-kept-data".into()));
         if only_files {
             card = card.child(crate::kit::hint("Nothing else changes on this computer: only its files.", &ui.t));
         }

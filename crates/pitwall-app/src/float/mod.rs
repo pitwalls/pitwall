@@ -5,14 +5,10 @@
 //! and over full-screen apps (a GPUI pop-up: on macOS a panel that takes
 //! clicks without bringing Pitwall forward).
 //!
-//! It starts as a pill: the agent that has waited longest (its logo, its
-//! name, and its project when two share a name), one plain line of what it
-//! wants ("Run: pnpm test", "Edit src/cart/total.ts", the question), and
-//! "+N" when others wait. When the prompt is a plain yes/no Pitwall has the
-//! keys for and the line names all of what it asks, the pill has
-//! **Reject** and **Accept**; otherwise **Show** (it opens the card) or,
-//! for anything more than a yes or no, **Open** (Pitwall comes forward on
-//! the agent). The pill never takes the keyboard.
+//! It starts as a compact attention indicator: the oldest waiting agent’s
+//! logo, how many need the user, and a tooltip with the agent and request.
+//! Clicking opens the action card; dragging keeps its saved anchor. The
+//! collapsed indicator never takes the keyboard or sends an answer.
 //!
 //! A click opens one card at a time, oldest first, with "1 of 3" and
 //! arrows to the others. A card shows what the prompt asks, as lines of
@@ -20,7 +16,7 @@
 //! read off it reliably), over the part of the agent's terminal that holds
 //! the prompt, drawn live as the Wall draws a tile (its text, as the rules
 //! cut it out of the screen, until the screen arrives and for another
-//! machine's agent): a few rows under a summary, all of it with "Show all",
+//! machine's agent): a few rows under a summary, all of it with "More context",
 //! and
 //!
 //! - **Accept** / **Reject** for a plain yes/no (`pitwall-detect`'s
@@ -1422,8 +1418,7 @@ pub fn debug_hook(cx: &mut App) {
                     "reject" => answer(&first, false, cx),
                     "all" => accept_all(cx),
                     "open" => open(&first, cx),
-                    // Real clicks (macOS): the pill (its name), the
-                    // header's collapse button, the pill's Accept.
+                    // Real clicks (macOS): the indicator and collapse control.
                     "click-puck" => debug_click(PAD + 70., PAD + PILL_H / 2., cx),
                     "click-collapse" => {
                         let width = shape(cx.global::<Float>()).width;
@@ -1433,7 +1428,6 @@ pub fn debug_hook(cx: &mut App) {
                     "size-small" => set_preset(Preset::Small, cx),
                     "size-medium" => set_preset(Preset::Medium, cx),
                     "size-large" => set_preset(Preset::Large, cx),
-                    "click-accept" => debug_click(PAD + PILL_W - PILL_PAD - 38., PAD + PILL_H / 2., cx),
                     _ => {}
                 }
             });
@@ -1738,9 +1732,9 @@ const GLASS_FILL: f32 = 0.58;
 const GLASS_FILL_OPEN: f32 = 0.72;
 
 /// Corners of the pill and of the opened panel, and the pill's padding.
-const PILL_RADIUS: f32 = 16.;
+const PILL_RADIUS: f32 = 12.;
 const PANEL_RADIUS: f32 = 14.;
-const PILL_PAD: f32 = 12.;
+const PILL_PAD: f32 = 8.;
 
 /// The control's own shadow, small enough for the [`PAD`] around it, and
 /// the hairline around it.
@@ -1894,185 +1888,38 @@ impl FloatView {
         cx.notify();
     }
 
-    /// Collapsed: a pill that says who waits (the oldest not answered
-    /// yet), what it wants, and how many wait; Accept and Reject when the
-    /// pill can answer it in one click, else a way to look first.
+    /// Compact indicator. The tooltip carries identity and request details;
+    /// every action is reviewed in the expanded card.
     fn pill(entries: &[model::Entry], f: &Float, fill: Option<gpui::Hsla>, t: &Theme) -> impl IntoElement {
-        let answered = |k: &str| f.answered.contains_key(k);
-        let at = model::next_waiting(entries, 0, &answered);
+        let at = model::next_waiting(entries, 0, &|k| f.answered.contains_key(k));
         let entry = entries[at];
         let key = entry.key();
-        let more = entries.len().saturating_sub(1);
-        let sent_to = f.answered.contains_key(&key).then(|| entry.name().to_string());
-        // Who: the agent's logo (the extension's icon), its name, and its
-        // project when another that waits has the same name.
-        let (logo, name, project) = match entry {
-            model::Entry::Agent(i) => (
-                kit::agent_logo(&i.kind, &i.kind_name, 20., t),
-                i.name.clone(),
-                model::clashes(entries, &i.name).then(|| i.project.clone()),
-            ),
-            model::Entry::Ask(a) => (kit::icon(&a.icon, 18., t.text_2).into_any_element(), a.who().to_string(), Some(a.ext_name.clone())),
+        let waiting = entries.iter().filter(|e| !f.answered.contains_key(&e.key())).count();
+        let (logo, name, project, request) = match entry {
+            model::Entry::Agent(i) => (kit::agent_logo(&i.kind, &i.kind_name, 17., t), i.name.clone(), i.project.clone(), model::gist(i)),
+            model::Entry::Ask(a) => (kit::icon(&a.icon, 17., t.text_2).into_any_element(), a.who().to_string(), a.ext_name.clone(), a.ask.question.clone()),
         };
-        let error = f.errors.get(&key).cloned();
-        let what: (SharedString, gpui::Hsla) = match (&error, &sent_to, entry) {
-            (Some(e), _, _) => (e.clone(), t.red),
-            (None, Some(n), _) => (format!("Sent to {n}").into(), t.green),
-            (None, None, model::Entry::Agent(i)) => (model::gist(i).into(), t.text_2),
-            (None, None, model::Entry::Ask(a)) => (a.ask.question.clone().into(), t.text_2),
+        let error = f.errors.get(&key);
+        let (label, color) = if error.is_some() {
+            ("Review needed".to_string(), t.red)
+        } else if waiting == 0 {
+            ("Sent".to_string(), t.green)
+        } else {
+            (if waiting == 1 {"Needs you".into()} else {format!("{waiting} need you")}, t.amber)
         };
-        let ident = div()
-            .flex_none()
-            .size(px(36.))
-            .rounded(px(10.))
-            .bg(t.surface_2)
-            .border_1()
-            .border_color(t.amber.opacity(0.55))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(logo);
-        let count_chip = (more > 0).then(|| {
-            let chip = div()
-                .debug_selector(|| "float-pill-count".into())
-                .flex_none()
-                .h(px(18.))
-                .px(px(6.))
-                .rounded_full()
-                .bg(t.amber_soft)
-                .flex()
-                .items_center()
-                .text_size(px(11.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.amber)
-                .child(SharedString::from(format!("+{more}")));
-            // A change of count: a short fade in, nothing that blinks.
-            if kit::motion::on() {
-                chip.with_animation(ElementId::Name(format!("float-count-{more}").into()), Animation::new(Duration::from_millis(260)), |d, k| d.opacity(0.35 + 0.65 * k)).into_any_element()
-            } else {
-                chip.into_any_element()
-            }
-        });
-        let words = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .min_w_0()
-                    .child(div().flex_none().max_w(px(170.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child(SharedString::from(name)))
-                    .when_some(project, |d, p| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.5)).text_color(t.text_3).child(SharedString::from(p))))
-                    .children(count_chip),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "float-pill-what".into())
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(px(12.5))
-                    .text_color(what.1)
-                    .child(what.0),
-            );
-        // The buttons: one click answers a plain yes/no whose summary says
-        // all it does; anything else is looked at first.
-        let k = key.clone();
-        let review = move |label: &'static str, t: &Theme| {
-            let k = k.clone();
-            no_drag(hot(
-                kit::text_button("float-pill-review", label, kit::BtnKind::Ghost, false, t).debug_selector(|| "float-pill-review".into()).on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    expand_on(&k, cx);
-                }),
-                "pill-review",
-            ))
-            .into_any_element()
-        };
-        let buttons: Vec<gpui::AnyElement> = match entry {
-            _ if sent_to.is_some() => vec![],
-            _ if error.is_some() => vec![review("Show", t)],
-            model::Entry::Agent(i) if model::pill_answers(i) => {
-                let (yes, no) = (i.id.clone(), i.id.clone());
-                let mut b = Vec::new();
-                if i.can_reject() {
-                    b.push(
-                        no_drag(hot(
-                            kit::text_button("float-pill-reject", "Reject", kit::BtnKind::Ghost, false, t).debug_selector(|| "float-pill-reject".into()).on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                answer(&no, false, cx);
-                            }),
-                            "pill-reject",
-                        ))
-                        .into_any_element(),
-                    );
-                }
-                b.push(
-                    no_drag(hot(
-                        kit::accent_button("float-pill-accept", t.amber, gpui::rgb(0x1a1200).into(), t).debug_selector(|| "float-pill-accept".into()).child("Accept").on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            answer(&yes, true, cx);
-                        }),
-                        "pill-accept",
-                    ))
-                    .into_any_element(),
-                );
-                b
-            }
-            model::Entry::Agent(i) if i.can_accept() => vec![review("Show", t)],
-            model::Entry::Agent(i) => {
-                let id = i.id.clone();
-                vec![no_drag(hot(
-                    kit::text_button("float-pill-open", "Open", kit::BtnKind::Ghost, false, t).debug_selector(|| "float-pill-open".into()).on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        open(&id, cx);
-                    }),
-                    "pill-open",
-                ))
-                .into_any_element()]
-            }
-            model::Entry::Ask(a) => {
-                let a = a.clone();
-                vec![no_drag(hot(
-                    kit::text_button("float-pill-open", "Open", kit::BtnKind::Ghost, false, t).debug_selector(|| "float-pill-open".into()).on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        open_ask(&a, cx);
-                    }),
-                    "pill-open",
-                ))
-                .into_any_element()]
-            }
-        };
-        let k = key.clone();
+        let tip = format!("{name} · {project}\n{}\nClick to review and answer.", error.map(|e| e.to_string()).unwrap_or(request));
         let pill = div()
             .id("float-puck")
             .debug_selector(|| "float-puck".into())
-            .absolute()
-            .left(px(PAD))
-            .top(px(PAD))
-            .w(px(PILL_W))
-            .h(px(PILL_H))
-            .rounded(px(PILL_RADIUS))
-            .bg(fill.unwrap_or(t.raised))
-            .shadow(shadow(t, fill.is_some()))
-            .px(px(PILL_PAD))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .cursor_pointer()
-            .on_click(move |_, _, cx| {
-                if !DRAGGED.replace(false) {
-                    expand_on(&k, cx);
-                }
-            })
-            .child(ident)
-            .child(words)
-            .child(div().flex_none().flex().items_center().gap(px(6.)).children(buttons));
+            .absolute().left(px(PAD)).top(px(PAD)).w(px(PILL_W)).h(px(PILL_H))
+            .rounded(px(PILL_RADIUS)).bg(fill.unwrap_or(t.raised)).shadow(shadow(t, fill.is_some()))
+            .px(px(PILL_PAD)).flex().items_center().gap(px(8.)).cursor_pointer()
+            .tooltip(kit::tooltip(tip))
+            .on_click(move |_, _, cx| { if !DRAGGED.replace(false) {expand_on(&key, cx);} })
+            .child(div().flex_none().size(px(26.)).rounded(px(7.)).bg(t.surface_2).border_1().border_color(color.opacity(0.55)).flex().items_center().justify_center().child(logo))
+            .child(div().flex_1().min_w_0().when(waiting > 1, |d| d.debug_selector(|| "float-pill-count".into()))
+                .child(div().debug_selector(|| "float-pill-what".into()).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(SharedString::from(label))))
+            .child(kit::icon("chevron", 12., t.text_3));
         div().relative().size_full().child(hot(drag_handle(pill), "puck"))
     }
 
@@ -2199,7 +2046,7 @@ impl FloatView {
 
     /// One agent's card: the summary of what it asks (when its prompt has
     /// a shape Pitwall knows), the terminal's rows that ask (a few under a
-    /// summary, "Show all" for the rest; `term`: as its terminal shows
+    /// summary, "More context" for the rest; `term`: as its terminal shows
     /// them, else the prompt's text), the buttons, and a line of what
     /// happened or how to answer.
     fn card(item: &Item, term: Option<Screen>, total: usize, on_scroll: impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static, focus: FocusHandle, f: &Float, t: &Theme) -> impl IntoElement {
@@ -2239,7 +2086,7 @@ impl FloatView {
                 }))
         });
         // Over the rows when a summary is above them: what they are, and
-        // "Show all" when there are more than a few.
+        // "More context" when there are more than a few.
         let raw_head = summary.is_some().then(|| {
             div()
                 .h(px(model::RAW_HEAD_H))
@@ -2247,7 +2094,7 @@ impl FloatView {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(div().flex_1().text_size(px(12.)).text_color(t.text_3).child("As its terminal shows it"))
+                .child(div().flex_1().text_size(px(12.)).text_color(t.text_3).child("Terminal context"))
                 .when(total > model::RAW_FEW || f.show_all, |d| {
                     d.child(no_drag(hot(
                         div()
@@ -2269,7 +2116,7 @@ impl FloatView {
                                 f.show_all = !f.show_all;
                                 sync_later(cx);
                             })
-                            .child(if f.show_all { "Show less" } else { "Show all" }),
+                            .child(if f.show_all { "Less context" } else { "More context" }),
                         "show-all",
                     )))
                 })
@@ -2691,7 +2538,7 @@ impl Render for FloatView {
                 sync(cx);
             });
         }
-        // All of the prompt's rows, for "Show all".
+        // All of the prompt's rows, for "More context".
         let total = agent.as_ref().map_or(0, |i| model::lines_shown(i, shape, term.as_ref().map(|t| t.1), false));
         let term = term.map(|(s, _)| s);
         // The question shown, and its field.
@@ -2804,3 +2651,5 @@ pub fn bench_preview(window: &mut Window, cx: &mut App) -> Option<gpui::AnyEleme
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod shots;

@@ -22,7 +22,7 @@ Settings → *Install command-line tool* links `pitwall` into `~/.local/bin` (or
 
 ## How it works
 
-- **It talks to the running app** over a local socket: `$PITWALL_CLI_SOCKET` when set, else `~/.pitwall/run/pitwalld.sock` (`--socket` overrides both). Only `settings` also works while Pitwall is closed: it edits `~/.pitwall/ui.json` (safe settings only). `peers` always works on `~/.pitwall/peers/` directly. `extension` works on the folder you name, offline.
+- **It talks to the running app** over a local socket: `$PITWALL_CLI_SOCKET` when set, else `~/.pitwall/run/pitwalld.sock` (`--socket` overrides both). `settings` also works while Pitwall is closed: it edits `~/.pitwall/ui.json` (safe settings only). `peers` always works on `~/.pitwall/peers/` directly. `extension` works on the folder you name, offline. `catalog setup` creates signing keys in an explicit new directory, offline.
 - **Output is JSON** on stdout, the call's result, so scripts and agents can parse it (`jq` works well). `--human` (`-H`) prints readable text instead.
 - **Errors** are `{\"error\":{\"code\":\"…\",\"message\":\"…\"}}` on stderr.
 - **Agents and spaces** are named by id or by name.
@@ -78,6 +78,7 @@ pitwall settings list --human
 
 /// Examples shown under a command, by its path without `pitwall`.
 const EXAMPLES: &[(&str, &str)] = &[
+    ("catalog setup", "pitwall catalog setup --directory /private/path/catalog-keys\npitwall extension sign my-tile-1.0.0.pwtile --key /private/path/catalog-keys/publisher.key"),
     ("agent new", "pitwall agent new --kind claude --project ~/code/api --name api\npitwall agent new --kind claude --name api --prompt \"run the tests and fix what fails\"\npitwall agent new --kind claude --name review --prompt-file task.md   # or --prompt - < task.md\npitwall agent new --kind claude --resume 7f3c2a90-…      # continue a conversation\npitwall agent new --kind shell                           # a terminal in this folder\npitwall agent new --machine my-vm --name fix --workspace work --as admin --template claude"),
     ("agent status", "pitwall agent status api --human"),
     ("agent move", "pitwall agent move api --space Review"),

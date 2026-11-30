@@ -79,7 +79,7 @@ pub struct EntryReview {
     pub date: String,
     /// The component rebuilt from `commit` gave the same hash.
     pub reproducible: bool,
-    /// minisign signature of [`super::review_statement`] by the
+    /// Pitwall signature of [`super::review_statement`] by the
     /// maintainer's review key.
     pub signature: String,
 }
@@ -91,7 +91,7 @@ pub struct Author {
     pub handle: String,
     /// The GitHub login whose pull requests speak for this author.
     pub github: String,
-    /// minisign public keys (base64): each version is signed by one.
+    /// Pitwall public keys (base64): each version is signed by one.
     pub keys: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact: Option<String>,
@@ -183,7 +183,7 @@ fn tomls(dir: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
 /// Read the index repository at `dir` and check every file on its own and
 /// against the others (offline): ids and handles match their file names,
 /// entries name known authors and categories, versions are well formed
-/// and released from the entry's repository, keys are minisign keys and
+/// and released from the entry's repository, keys are Pitwall keys and
 /// no key is two authors', reviews are by maintainers and their
 /// signatures check, `categories.toml` is Pitwall's list. Every problem
 /// found, or the repository.
@@ -203,7 +203,7 @@ pub fn load(dir: &Path) -> Result<Repo, Vec<String>> {
     }
     for m in &repo.maintainers.maintainers {
         if Signer::from_public_key(&m.review_key).is_err() {
-            problems.push(format!("maintainers.toml: {}'s review_key isn't a minisign public key", m.handle));
+            problems.push(format!("maintainers.toml: {}'s review_key isn't a Pitwall public key", m.handle));
         }
     }
     if dir.join("blocked.toml").exists() {
@@ -239,7 +239,7 @@ pub fn load(dir: &Path) -> Result<Repo, Vec<String>> {
                         }
                         for k in &a.keys {
                             match Signer::from_public_key(k) {
-                                Err(_) => problems.push(at(&format!("{k} isn't a minisign public key"))),
+                                Err(_) => problems.push(at(&format!("{k} isn't a Pitwall public key"))),
                                 Ok(s) => {
                                     if let Some(other) = key_owner.insert(s.public_key.clone(), a.handle.clone()) {
                                         problems.push(at(&format!("key {} is also {other}'s: a key belongs to one author", s.key_id)));
@@ -333,7 +333,7 @@ fn check_entry(stem: &str, e: &Entry, repo: &Repo) -> Vec<String> {
                 None => p.push(at(format!("its review is by “{}”, who isn't in maintainers.toml", r.by))),
                 Some(m) => {
                     let keys: Vec<Signer> = Signer::from_public_key(&m.review_key).into_iter().collect();
-                    if verify_by(review_statement(&e.id, &v.version, &v.sha256).as_bytes(), &r.signature, &keys).is_err() {
+                    if verify_by(crate::extensions::signing::Purpose::Review, review_statement(&e.id, &v.version, &v.sha256).as_bytes(), &r.signature, &keys).is_err() {
                         p.push(at(format!("its review's signature isn't {}'s over “{}”", r.by, review_statement(&e.id, &v.version, &v.sha256).trim())));
                     }
                 }
@@ -508,7 +508,7 @@ pub struct Built {
 }
 
 /// The release asset `v` of entry `e`, downloaded with `http` and checked
-/// against the index: its size, its SHA-256, a signature (`<url>.minisig`)
+/// against the index: its size, its SHA-256, a signature (`<url>.pwsig`)
 /// by one of `keys`, then the package's own rules
 /// ([`package::open_bytes`]), its manifest's id and version the entry's,
 /// a licence in it, its tiles' worlds and Pitwall requirement the entry's.
@@ -523,8 +523,8 @@ pub fn fetch_checked(http: &dyn Http, e: &Entry, v: &EntryVersion, keys: &[Signe
     if sha != v.sha256 {
         return Err(at(format!("its SHA-256 is {sha}, not the {} the entry lists", v.sha256)));
     }
-    let sig = get(&format!("{}.minisig", v.url), package::MAX_SIGNATURE_BYTES).map_err(|_| at(format!("{}.minisig can't be downloaded: release the signature beside the package", v.url)))?;
-    let signer = verify_by(&bytes, &String::from_utf8_lossy(&sig), keys).map_err(|w| at(format!("its signature didn't check against the author's keys: {w}")))?;
+    let sig = get(&format!("{}.pwsig", v.url), package::MAX_SIGNATURE_BYTES).map_err(|_| at(format!("{}.pwsig can't be downloaded: release the signature beside the package", v.url)))?;
+    let signer = verify_by(crate::extensions::signing::Purpose::Package, &bytes, &String::from_utf8_lossy(&sig), keys).map_err(|w| at(format!("its signature didn't check against the author's keys: {w}")))?;
     let (manifest, files) = package::open_bytes(&bytes).map_err(at)?;
     if manifest.id != e.id || manifest.version.as_deref() != Some(&v.version) {
         return Err(at(format!("the package is {} {}, not the entry's", manifest.id, manifest.version.clone().unwrap_or_default())));
