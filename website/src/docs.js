@@ -306,6 +306,8 @@ export function setupDocsNavigation(base) {
     }
     void navigate(url);
   });
+  // Native fragment/address-bar changes emit popstate too. Their null state
+  // becomes a fresh entry ID; later traversals recover its saved coordinates.
   addEventListener("popstate", (event) => {
     positions.set(currentId, capture());
     if (!isDocs(new URL(location.href))) return;

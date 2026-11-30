@@ -151,6 +151,42 @@ try {
   assert.ok(deepTop >= 65 && deepTop <= 165, `deep anchor remains visible below header: ${deepTop}`);
   passed("same-page, repeated and deep anchors align below the header and preserve focus/history");
 
+  // Exercise native fragment changes separately from intercepted link clicks.
+  // Their popstate/hashchange sequence must keep distinct history entries and
+  // preserve the position left before the browser jumps to the heading.
+  for (const mode of ["location.hash", "address bar"]) {
+    await clickLink("settings/");
+    await b.ev('scrollTo(0,620);document.querySelector(".docs-nav").scrollTop=55');
+    await b.ev("new Promise(requestAnimationFrame)");
+    const nativeBefore = await b.ev('({id:history.state.pitwallDocs.id,y:scrollY,nav:document.querySelector(".docs-nav").scrollTop})');
+    const nativeHash = await b.ev('document.querySelectorAll("article h2[id]")[2].id');
+    if (mode === "location.hash") await b.ev(`location.hash=${JSON.stringify(nativeHash)}`);
+    else await b.s("Page.navigate", { url: url(`settings/#${nativeHash}`) });
+    await at(`settings/#${nativeHash}`);
+    const nativeId = await b.ev('history.state.pitwallDocs.id');
+    assert.notEqual(nativeId, nativeBefore.id, "native hash entry gets an independent history identity");
+    await b.ev('scrollTo(0,1350);document.querySelector(".docs-nav").scrollTop=95');
+    await b.ev("new Promise(requestAnimationFrame)");
+    const nativeAfter = await b.ev('({y:scrollY,nav:document.querySelector(".docs-nav").scrollTop})');
+    await clickLink("quick-start/");
+    await b.ev("history.back()");
+    await at(`settings/#${nativeHash}`);
+    assert.deepEqual(await b.ev('({y:scrollY,nav:document.querySelector(".docs-nav").scrollTop})'), nativeAfter);
+    await b.ev("history.back()");
+    await at("settings/");
+    assert.deepEqual(await b.ev('({y:scrollY,nav:document.querySelector(".docs-nav").scrollTop})'), { y: nativeBefore.y, nav: nativeBefore.nav });
+    await b.ev("history.forward()");
+    await at(`settings/#${nativeHash}`);
+    assert.equal(await b.ev('history.state.pitwallDocs.id'), nativeId);
+    assert.deepEqual(await b.ev('({y:scrollY,nav:document.querySelector(".docs-nav").scrollTop})'), nativeAfter);
+    // A link to the unfragmented page must navigate to its top, not be mistaken
+    // for a repeated URL because the navigator retained its pre-hash URL.
+    await clickLink("settings/");
+    assert.equal(await b.ev("scrollY"), 0);
+    assert.equal(await b.ev("window.docsSentinel"), "persistent", mode);
+  }
+  passed("native and address-bar hash entries keep independent identities, scroll positions and current URLs");
+
   // A bookmark that predates the CLI page split must reach its new child without a reload.
   await b.ev(`{ const a=document.createElement("a"); a.href=${JSON.stringify(url("cli/#agent-new"))};document.querySelector("article").append(a);a.click(); }`);
   await at("cli/agent/#agent-new");
