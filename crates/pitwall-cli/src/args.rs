@@ -87,6 +87,9 @@ pub enum Command {
     /// Settings tile (next to the agent's terminal unless it is open
     /// already); it only shows Settings to the user. Off with
     /// `agents.showSettings`.
+    /// With --terminal, a fresh local terminal tile instead: a shell, or
+    /// the program and arguments after --. Named with --name; placed next
+    /// to the caller (or --of), in the same window. Asks before executing.
     /// With --device, a device's screen instead (an iOS Simulator, an
     /// Android emulator or phone): in a device tile next to the agent's
     /// terminal; one still booting is waited for (up to a minute). It only
@@ -978,8 +981,21 @@ pub enum ReviewCmd {
 
 #[derive(Debug, Args, PartialEq)]
 pub struct OpenArgs {
+    /// A fresh native terminal task. After --, pass a program and its
+    /// arguments; without a command, opens a shell. Asks for approval in
+    /// Pitwall before starting. Input stays in the terminal; only its id
+    /// and placement come back. Commands exit retaining their scrollback.
+    #[arg(long, conflicts_with_all = ["web", "settings", "device", "folder", "root", "extension"])]
+    pub terminal: bool,
+    /// With --terminal: the new tile's name (never reuses a live terminal).
+    #[arg(long, requires = "terminal", value_name = "NAME")]
+    pub name: Option<String>,
+    /// With --terminal: working folder (default: this folder).
+    #[arg(long, requires = "terminal", value_name = "DIR")]
+    pub cwd: Option<String>,
     /// Files to open: absolute, or relative to --root (default: this
     /// folder). `src/main.rs:42` or `src/main.rs:42:7` opens at that line.
+    /// With --terminal, the program and its literal arguments after --.
     #[arg(value_name = "FILE")]
     pub files: Vec<String>,
     /// A web page instead of files: its address (http or https; a bare
@@ -1264,6 +1280,23 @@ mod tests {
     }
 
     #[test]
+    fn terminal_open_preserves_trailing_argv_and_rejects_other_modes() {
+        let Command::Open(o) = parse(&["open", "--terminal", "--name", "Setup", "--where", "left", "--cwd", "a b", "--of", "api", "--", "C:\\Program Files\\tool.exe", "", "--name", "a \"b\"", "%PATH%", "$(touch nope)"]).unwrap().command else { panic!() };
+        assert!(o.terminal);
+        assert_eq!(o.name.as_deref(), Some("Setup"));
+        assert_eq!(o.files, ["C:\\Program Files\\tool.exe", "", "--name", "a \"b\"", "%PATH%", "$(touch nope)"]);
+        assert!(matches!(parse(&["open", "--terminal"]).unwrap().command, Command::Open(OpenArgs { terminal: true, .. })));
+        for mode in ["--web", "--settings", "--device", "--folder", "--root"] {
+            assert!(parse(&["open", "--terminal", mode, "x"]).is_err(), "{mode}");
+        }
+        assert!(parse(&["open", "--name", "setup"]).is_err());
+        assert!(parse(&["open", "--cwd", "x"]).is_err());
+        let Command::Open(files) = parse(&["open", "--", "-a"]).unwrap().command else { panic!() };
+        assert_eq!(files.files, ["-a"]);
+        assert!(!files.terminal);
+    }
+
+    #[test]
     fn catalog_setup_requires_an_explicit_destination() {
         assert!(parse(&["catalog", "setup"]).is_err());
         assert_eq!(parse(&["catalog", "setup", "--directory", "fixture-keys"]).unwrap().command,
@@ -1288,6 +1321,7 @@ mod tests {
         assert_eq!(
             parse(&["open", "src/a.rs:42:7", "README.md", "--root", "fix/login", "--where", "window", "--agent", "api"]).unwrap().command,
             Command::Open(OpenArgs {
+                terminal: false, name: None, cwd: None,
                 files: vec!["src/a.rs:42:7".into(), "README.md".into()],
                 web: None,
                 settings: None,

@@ -102,6 +102,7 @@ pub fn continue_conversation(engine: &Shared, req: ContinueRequest) -> Result<Ag
             kind: req.kind,
             project_path: req.project_path,
             custom_command: None,
+            command_argv: None,
             worktree: false,
             resume_session_id: Some(req.session_id),
             rule_set_id: None,

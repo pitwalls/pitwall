@@ -362,7 +362,7 @@ fn two_windows(
         point(a.right() + px(80.), a.top()),
         size(px(900.), px(600.)),
     );
-    cx.update(|cx| build("pitwall-1", WindowBounds::Windowed(b), None, None, cx).unwrap());
+    cx.update(|cx| build("pitwall-1", WindowBounds::Windowed(b), None, None, true, cx).unwrap());
     vcx.update(|window, _| {
         window.activate_window();
         window.refresh();
@@ -1082,4 +1082,44 @@ fn a_files_windows_root_switches_from_its_bar_and_the_palette(cx: &mut TestAppCo
     let v = w.read_with(wcx, |w, _| w.viewer().clone()).unwrap();
     assert!(v.read_with(wcx, |v, _| v.root_menu().is_some()));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+#[gpui::test]
+fn cli_terminal_opens_left_in_the_callers_window_without_taking_focus(cx: &mut TestAppContext) {
+    use crate::cli_spaces::terminal;
+    use pitwall_proto::{TerminalShow, ViewerPlace};
+    let space = app(cx, None);
+    cx.update(|cx| {
+        let store = cx.global::<Main>().1.clone();
+        cx.set_global(crate::agents::StoreHandle(store));
+        move_to_new_window(&space, MAIN, cx);
+    });
+    cx.run_until_parked();
+    let active = cx.update(|cx| cx.active_window().map(|w| w.window_id()));
+    cx.update(|cx| {
+        let target = terminal::target(Some("web"), ViewerPlace::Left, cx).unwrap();
+        assert_eq!(target.window, "pitwall-1");
+        let shown = terminal::show(&TerminalShow { agent: agent("setup", "/tmp/setup", "idle", 3, true), target }, cx).unwrap();
+        assert_eq!(shown, "pitwall-1");
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        let located = ui.locate("setup").unwrap();
+        assert_eq!((located.window.as_str(), located.space_id.as_str()), ("pitwall-1", space.as_str()));
+        assert_eq!(ui.space(&space).unwrap().layout.agents(), ["setup", "web"]);
+        assert_eq!(screen_of("pitwall-1", cx).read(cx).focused_agent_id().as_deref(), Some("web"));
+        assert_eq!(labels(cx).len(), 2, "same-window placement opens no extra window");
+        assert_eq!(cx.active_window().map(|w| w.window_id()), active);
+        let target = terminal::target(Some("web"), ViewerPlace::Window, cx).unwrap();
+        assert_eq!(terminal::show(&TerminalShow { agent: agent("separate", "/tmp/setup", "idle", 4, true), target }, cx).unwrap(), "pitwall-2");
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        assert_eq!(ui.locate("web").unwrap().window, "pitwall-1");
+        assert_eq!(ui.locate("separate").unwrap().window, "pitwall-2");
+        assert_eq!(cx.active_window().map(|w| w.window_id()), active, "an explicit terminal window is opened in the background");
+    });
 }

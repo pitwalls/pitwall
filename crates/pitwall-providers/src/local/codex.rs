@@ -197,7 +197,7 @@ mod tests {
         use pitwall_core::provider::{LaunchIntent, TermSize};
         let mut kind = KindCatalog::new(std::path::PathBuf::from("/no/pitwall/kinds")).find("codex").unwrap();
         kind.new_args = vec!["-c".into(), "model=\"chosen-model\"".into()];
-        let spec = LaunchSpec { agent:"tracked", kind:&kind, cwd:"/tmp", intent:LaunchIntent::Fresh, worktree:None, size:TermSize::new(80,24), hooks:None, mcp:None, env:&[] };
+        let spec = LaunchSpec { command_argv: None, agent:"tracked", kind:&kind, cwd:"/tmp", intent:LaunchIntent::Fresh, worktree:None, size:TermSize::new(80,24), hooks:None, mcp:None, env:&[] };
         let plan = seeded_plan(&spec, "exact-id".into(), "", false);
         assert!(!plan.resumed, "there has been no user conversation yet");
         assert_eq!(plan.session_id.as_deref(), Some("exact-id"));

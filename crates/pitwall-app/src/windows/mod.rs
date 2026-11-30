@@ -401,7 +401,7 @@ pub fn move_to_new_window_at(space: &str, from: &str, at: Option<Point<Pixels>>,
         return;
     }
     // The window opens already owning the space.
-    let Some(label) = open_new(space, from, at, cx) else {
+    let Some(label) = open_new(space, from, at, true, cx) else {
         return;
     };
     schedule_save(cx);
@@ -862,6 +862,7 @@ fn open_new(
     space: &str,
     from: &str,
     at: Option<Point<Pixels>>,
+    focus: bool,
     cx: &mut App,
 ) -> Option<String> {
     let w = state(cx);
@@ -910,7 +911,7 @@ fn open_new(
     crate::ui_state::update(cx, |ui| {
         *ui = ownership::move_space(ui.clone(), space, &label)
     });
-    match build(&label, WindowBounds::Windowed(bounds), None, display, cx) {
+    match build(&label, WindowBounds::Windowed(bounds), None, display, focus, cx) {
         Ok(_) => Some(label),
         Err(e) => {
             crate::ui_state::update(cx, |ui| *ui = before);
@@ -929,6 +930,7 @@ fn build(
     bounds: WindowBounds,
     restored: Option<(file::Bounds, f32)>,
     display: Option<DisplayId>,
+    focus: bool,
     cx: &mut App,
 ) -> Result<WindowHandle<MainView>, String> {
     let w = state(cx);
@@ -936,6 +938,7 @@ fn build(
     let root = w.root.clone();
     let (min_w, min_h) = window_state::MIN_SIZE;
     let options = WindowOptions {
+        focus,
         window_bounds: Some(bounds),
         titlebar: Some(TitlebarOptions {
             title: Some("Pitwall".into()),
@@ -982,7 +985,7 @@ pub fn restore(cx: &mut App) {
         }
         let saved = r.entry.bounds.filter(file::Bounds::usable);
         let bounds = to_logical(saved, scale, &displays, cx);
-        if let Err(e) = build(&r.entry.label, bounds, saved.map(|b| (b, scale)), None, cx) {
+        if let Err(e) = build(&r.entry.label, bounds, saved.map(|b| (b, scale)), None, true, cx) {
             eprintln!("pitwall: could not reopen a window: {e}");
         }
     }
@@ -1234,3 +1237,10 @@ fn closed(cx: &mut App) {
 
 #[cfg(test)]
 mod tests;
+
+/// Explicit CLI terminal window, without activating it or taking the keyboard.
+pub(crate) fn terminal_window(space: &str, from: &str, cx: &mut App) -> Option<String> {
+    let label = open_new(space, from, None, false, cx)?;
+    schedule_save(cx);
+    Some(label)
+}

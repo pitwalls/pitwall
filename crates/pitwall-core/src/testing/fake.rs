@@ -317,6 +317,7 @@ impl TermIo for FakeTerm {
 /// What a [`FakeProvider`] was asked to launch.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Launched {
+    pub command_argv: Option<Vec<String>>,
     pub locator: Locator,
     pub kind: String,
     pub cwd: String,
@@ -512,6 +513,7 @@ impl FakeProvider {
             old.proc.exit(129);
         }
         lock(&self.launched).push(Launched {
+            command_argv: spec.command_argv.map(<[String]>::to_vec),
             locator: loc.clone(),
             kind: spec.kind.id.clone(),
             cwd: spec.cwd.into(),
@@ -597,7 +599,7 @@ impl Provider for FakeProvider {
             return Err(PwError::new(ErrorCode::Conflict, format!("session '{}' already exists", spec.name)));
         }
         let cwd = format!("/srv/{}", spec.options.get("workspace").map_or(spec.name, String::as_str));
-        let launch = LaunchSpec { cwd: &cwd, ..spec.launch.clone() };
+        let launch = LaunchSpec { command_argv: None, cwd: &cwd, ..spec.launch.clone() };
         let mut started = self.launch(Locator::new(&self.id, &self.machine.id, spec.name), &launch)?;
         started.kind = spec.options.get("template").cloned();
         if let (Some(s), Some(k)) = (lock(&self.sessions).get_mut(spec.name), &started.kind) {

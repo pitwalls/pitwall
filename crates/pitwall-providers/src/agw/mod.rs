@@ -590,6 +590,7 @@ mod tests {
         p.stop(&loc("my-vm", "api-session")).unwrap();
         let kind = pitwall_core::kind::custom_kind("x");
         let mut spec = LaunchSpec {
+            command_argv: None,
             agent: "a",
             kind: &kind,
             cwd: "/opt/w",
@@ -656,7 +657,7 @@ mod tests {
         let described = || x.ran(&["/opt/agw", "--non-interactive", "session", "describe", "work", ".."]);
         assert_eq!(described(), 1);
         let kind = pitwall_core::kind::custom_kind("x");
-        let spec = LaunchSpec { agent: "a", kind: &kind, cwd: "/w", intent: LaunchIntent::Fresh, worktree: None, size: TermSize::DEFAULT, hooks: None, mcp: None, env: &[] };
+        let spec = LaunchSpec { command_argv: None, agent: "a", kind: &kind, cwd: "/w", intent: LaunchIntent::Fresh, worktree: None, size: TermSize::DEFAULT, hooks: None, mcp: None, env: &[] };
         p.start(&loc("my-vm", "work"), &spec).unwrap();
         p.exec_at(&loc("my-vm", "work")).unwrap();
         assert_eq!(described(), 2);
@@ -728,7 +729,7 @@ mod tests {
             machine: &MachineId::new("my-vm"),
             name: "api-fix",
             options: &options,
-            launch: LaunchSpec { agent: "a", kind: &kind, cwd: "", intent: LaunchIntent::Fresh, worktree: None, size: TermSize::DEFAULT, hooks: None, mcp: None, env: &[] },
+            launch: LaunchSpec { command_argv: None, agent: "a", kind: &kind, cwd: "", intent: LaunchIntent::Fresh, worktree: None, size: TermSize::DEFAULT, hooks: None, mcp: None, env: &[] },
         };
         let s = p.create(&spec).unwrap();
         assert_eq!(s.locator.to_string(), "agw:my-vm/api-fix");

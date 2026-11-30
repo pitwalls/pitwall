@@ -35,6 +35,16 @@ use crate::server::Server;
 /// The host's windows. Called on connection threads; may block while the
 /// host's UI thread opens the viewer.
 pub trait ViewerBackend: Send + Sync {
+    /// Resolve a fresh terminal's placement before starting anything.
+    fn terminal_target(&self, anchor: Option<&str>, place: pitwall_proto::ViewerPlace) -> Result<pitwall_proto::TerminalTarget, ErrorBody> {
+        let _ = (anchor, place);
+        Err(ErrorBody::new(code::UNSUPPORTED, "this Pitwall can't place terminal tasks"))
+    }
+    /// Place an already created task. Returns its actual window label.
+    fn show_terminal(&self, req: &pitwall_proto::TerminalShow) -> Result<String, ErrorBody> {
+        let _ = req;
+        Err(ErrorBody::new(code::UNSUPPORTED, "this Pitwall can't place terminal tasks"))
+    }
     /// Open `req` (paths already resolved and checked) for `req.agent_id`:
     /// a files tile next to its terminal's slot in the layout of the window
     /// that shows it, or a window
@@ -555,7 +565,7 @@ pub(crate) fn device(s: &Server, caller: &Caller, r: DeviceOpen) -> Result<Devic
 }
 
 /// The agent `key` names (id, else a unique name), or why not.
-fn agent_named(s: &Server, key: &str, what: &str) -> Result<pitwall_proto::AgentView, ErrorBody> {
+pub(crate) fn agent_named(s: &Server, key: &str, what: &str) -> Result<pitwall_proto::AgentView, ErrorBody> {
     let views = s.engine.views();
     let key = key.trim();
     let named: Vec<_> = views.iter().filter(|v| v.name.eq_ignore_ascii_case(key)).collect();

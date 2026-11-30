@@ -126,3 +126,46 @@ Need: an agent started a dev server; open it without copying the address.
 ## Order
 Backend parts land on top of migration Step 2 (core crate), UI after the
 drag & drop fix lands.
+
+
+## CLI terminal tasks
+
+`pitwall open --terminal --name "Catalog setup" --where left -- /bin/sh ./setup.sh`
+opens a fresh native terminal alongside the caller in the same Pitwall window.
+`--of api` picks another agent's terminal as the placement anchor. `left`,
+`right` (default), `above`, `below`, and `replace` use that exact terminal's
+pane and window; `window` explicitly creates a separate window. A missing
+anchor is an error for a tiled request, rather than opening somewhere else.
+`--cwd DIR` changes the working folder; otherwise it is the CLI's current folder.
+Without a command after `--`, a normal shell opens.
+
+The program and its arguments are structured argv, passed directly to a new
+local PTY, including empty arguments, spaces, quotes and Windows `%` literals.
+Shell expressions are literal arguments; run a shell explicitly when needed
+(e.g. `-- /bin/sh -c 'first && second'`). For a PowerShell script, pass its
+interpreter explicitly: `-- pwsh -File "C:\setup folder\setup.ps1"`. The app's normal launch PATH is used;
+a target named with `--of` supplies placement only, never its private account
+or environment. Each request creates a new task, even with an existing name.
+Nothing is typed into an existing shell or secret prompt, and no startup
+instruction is queued. A command exits when it finishes, retaining scrollback.
+Its custom-task icon is a terminal; it does not acquire shell foreground-agent
+conversation tracking. Use `pitwall agent new` for coding conversations.
+
+`terminal.open` (`terminal` capability, protocol 1) accepts `agentId`, `name`,
+`cwd`, `argv`, `where`, `of`, and `proto`. It is local-only and unavailable to
+extensions. A non-UI caller must approve the exact command argv and working
+folder in Pitwall before execution; that high-risk approval cannot be remembered
+for a different command. Caller identity comes from the connecting process,
+independently of placement arguments. The anchor is checked before approval,
+again before execution, and again during placement. Placement failure after
+creation returns the task id and `placementError`: the task exists and callers
+must not automatically rerun it. Old hosts without the capability are refused
+before a request is sent. The new record and argv are saved before UI placement.
+If saving fails after launch, the response retains its id and `persistenceError`,
+requests a stop, and says the command may already have executed; no tile opens.
+
+The response contains only task/placement metadata, never terminal output or
+stdin. The user clicks its tile and types there. Native password prompts with
+echo disabled remain private terminal input; do not pass passwords as command
+arguments (argv is persisted for manual Restart, which intentionally reruns the
+task). Existing records without `command_argv` keep the ordinary launch path.

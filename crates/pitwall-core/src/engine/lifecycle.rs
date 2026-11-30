@@ -148,6 +148,14 @@ fn display_project(exec: &dyn Exec, p: Option<&str>) -> Result<Option<String>, S
 pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, String> {
     crate::exec::assert_off_ui("lifecycle::create");
     let (provider, machine) = core.providers().target(req.provider.as_deref(), req.machine.as_deref())?;
+    if let Some(argv) = &req.command_argv {
+        if !provider.caps().local_process || req.kind != kind::CUSTOM {
+            return Err("direct terminal commands require the local custom kind".into());
+        }
+        if argv.first().is_none_or(|p| p.is_empty()) || argv.iter().any(|a| a.contains('\0')) {
+            return Err("terminal argv needs a nonempty program and no NUL bytes".into());
+        }
+    }
     if !provider.caps().create {
         return Err(format!("new agents can't be started on {}", machine.label));
     }
@@ -229,6 +237,7 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
         kind: kind.id.clone(),
         kind_name: kind.name.clone(),
         custom_command: (kind.id == kind::CUSTOM).then(|| kind.command.clone()),
+        command_argv: req.command_argv.clone(),
         base_commit: exec.and_then(|x| Git::new(x, &cwd).head()),
         cwd,
         project,
@@ -281,6 +290,7 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
         name: &rec.name,
         options: &options,
         launch: LaunchSpec {
+            command_argv: rec.command_argv.as_deref(),
             agent: &rec.id,
             kind: &kind,
             cwd: &rec.cwd,
@@ -355,6 +365,7 @@ fn create_on_platform(
         name,
         options,
         launch: LaunchSpec {
+            command_argv: None,
             agent: &id,
             kind: &kind,
             cwd: "",
@@ -405,6 +416,7 @@ fn session_record(core: &Shared, id: String, loc: Locator, program: &str, cwd: S
         kind,
         kind_name,
         custom_command: None,
+        command_argv: None,
         project: cwd.clone(),
         cwd,
         worktree: None,
@@ -598,6 +610,7 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
         _ => None,
     };
     let launch = LaunchSpec {
+        command_argv: rec.command_argv.as_deref(),
         agent: &rec.id,
         kind: &kind,
         cwd: &rec.cwd,
@@ -802,6 +815,7 @@ mod tests {
             kind: kind.into(),
             project_path: path.into(),
             custom_command: None,
+            command_argv: None,
             worktree,
             resume_session_id: None,
             rule_set_id: None,
@@ -810,6 +824,35 @@ mod tests {
             cols: None,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn terminal_task_argv_persists_and_manual_restart_reuses_it() {
+        use crate::store::Store;
+        let h = Harness::new(vec![]);
+        let project = h.dir.path().to_string_lossy().into_owned();
+        h.provider.set_caps(ProviderCaps { local_process: true, ..h.provider.caps() });
+        let argv = vec!["native program".to_string(), "".into(), "\"quoted\" %PATH%".into()];
+        let mut r = req("custom", &project, false);
+        r.custom_command = Some(argv[0].clone());
+        r.command_argv = Some(argv.clone());
+        let view = create(&h.engine, r.clone()).unwrap();
+        assert!(view.session_id.is_none());
+        // Native UI input is forwarded, never put into lastSent/Next up.
+        crate::engine::input::write_input(&h.engine, &view.id, "fixture password\r").unwrap();
+        assert!(h.engine.records()[0].last_sent.is_none());
+        assert!(h.engine.records()[0].queue.is_empty());
+        assert_eq!(h.provider.launched()[0].command_argv, Some(argv.clone()));
+        h.engine.save().unwrap();
+        let rec = h.store.load().agents.remove(0);
+        assert_eq!(rec.command_argv, Some(argv.clone()));
+        restart(&h.engine, &view.id, None).unwrap();
+        assert_eq!(h.provider.launched().last().unwrap().command_argv, Some(argv));
+        let mut old = serde_json::to_value(rec).unwrap();
+        old.as_object_mut().unwrap().remove("commandArgv");
+        assert!(serde_json::from_value::<AgentRecord>(old).unwrap().command_argv.is_none());
+        r.kind = "codex".into();
+        assert!(create(&h.engine, r).unwrap_err().contains("local custom kind"));
     }
 
     #[test]

@@ -127,6 +127,7 @@ pub fn build(engine: Shared, approvals: Arc<Approvals>, identify: Arc<dyn Identi
         offered.push(caps::VIEWER);
         offered.push(caps::MCP);
         offered.push(caps::WEB);
+        offered.push(caps::TERMINAL);
         offered.push(caps::SHOW_SETTINGS);
         offered.push(caps::SHOW_DEVICE);
     }

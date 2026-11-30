@@ -320,6 +320,8 @@ pub struct McpWiring {
 /// the launch (agw harness integrations) use the kind and intent only.
 #[derive(Debug, Clone)]
 pub struct LaunchSpec<'a> {
+    /// Direct argv for a local custom terminal task only.
+    pub command_argv: Option<&'a [String]>,
     /// Pitwall's agent id (`PITWALL_AGENT_ID`, the local native handle).
     pub agent: &'a str,
     pub kind: &'a AgentKind,

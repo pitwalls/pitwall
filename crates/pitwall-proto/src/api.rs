@@ -174,6 +174,8 @@ pub mod method {
     /// [`McpCall`](crate::mcp::McpCall) → [`McpCalled`](crate::mcp::McpCalled):
     /// one of those tools called, checked and answered here.
     pub const MCP_CALL: &str = "mcp.call";
+    /// (`caps::TERMINAL`) A fresh local terminal task, approved before execution.
+    pub const TERMINAL_OPEN: &str = "terminal.open";
     /// (`caps::WEB`) [`WebOpen`](crate::WebOpen) → [`WebOpened`](crate::WebOpened):
     /// a web page shown to the user in the agent's page tile (`pitwall
     /// open --web` and the `show_web` tool).
@@ -247,6 +249,8 @@ pub mod caps {
     pub const VIEWER: &str = "viewer";
     /// `mcp.tools` and `mcp.call` (with `viewer`).
     pub const MCP: &str = "mcp";
+    /// `terminal.open` (with a terminal placement backend).
+    pub const TERMINAL: &str = "terminal";
     /// `web.open` (with `viewer`).
     pub const WEB: &str = "web";
     /// `settings.open` (with `viewer`).

@@ -114,3 +114,6 @@ mod ts_export {
         assert!(dir.join("AgentView.ts").is_file());
     }
 }
+
+pub mod terminal;
+pub use terminal::{TerminalOpen, TerminalOpened, TerminalShow, TerminalTarget, TERMINAL_PROTO};

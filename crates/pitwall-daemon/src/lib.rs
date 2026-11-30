@@ -49,3 +49,5 @@ pub use settings::SettingsBackend;
 pub use viewer::ViewerBackend;
 pub use workspace::WorkspaceBackend;
 
+
+pub mod terminal;

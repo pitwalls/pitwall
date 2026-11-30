@@ -176,3 +176,44 @@ mod tests {
         assert_eq!(said_older(Error::Server(ErrorBody::new(code::NOT_FOUND, "no agent \"x\""))).to_string(), "no agent \"x\"");
     }
 }
+
+/// A command is sent as argv, never typed into a running shell.
+pub fn terminal_request(a: &OpenArgs, cwd: &Path) -> pitwall_proto::TerminalOpen {
+    pitwall_proto::TerminalOpen {
+        agent_id: a.agent.clone().or_else(env_agent), name: a.name.clone(),
+        cwd: crate::absolute(a.cwd.as_deref(), cwd), argv: a.files.clone(),
+        place: a.place.as_deref().and_then(ViewerPlace::parse), of: a.of.clone(),
+        proto: Some(pitwall_proto::TERMINAL_PROTO),
+    }
+}
+
+pub fn open_terminal(c: &mut Client, req: &pitwall_proto::TerminalOpen) -> Result<(Value, String), Error> {
+    if !c.has(caps::TERMINAL) {
+        return Err(Error::Server(ErrorBody::new(code::UNSUPPORTED, "This Pitwall cannot open terminal tiles from the CLI. Update Pitwall and reopen it. Nothing was started.")));
+    }
+    let v = c.call(method::TERMINAL_OPEN, req)?;
+    let text = v.get("text").and_then(Value::as_str).unwrap_or("Opened a terminal task in Pitwall.").to_string();
+    Ok((v, text))
+}
+
+#[cfg(test)]
+mod terminal_tests {
+    use super::*;
+    #[test]
+    fn old_host_refuses_terminal_before_any_task_can_start() {
+        use std::time::Duration;
+        use pitwall_core::testing::Harness;
+        use pitwall_daemon::{Approvals, Config, ProcessIdentity};
+        let h = Harness::new(vec![]);
+        let socket = std::env::temp_dir().join(format!("pwt-old-{}.sock", std::process::id()));
+        let _server = pitwall_daemon::serve(h.engine.clone(), Approvals::new(Duration::from_secs(1)), ProcessIdentity::new(h.engine.clone()), Config {
+            socket: socket.clone(), version: "old-test".into(), settings: None, workspace: None, viewer: None, events: None, extensions: None, ext_backend: None,
+        }).unwrap();
+        let mut c = Client::connect(&socket).unwrap();
+        let r = pitwall_proto::TerminalOpen { cwd: h.dir.path().to_string_lossy().into_owned(), argv: vec!["must-not-run".into()], ..Default::default() };
+        let Error::Server(error) = open_terminal(&mut c, &r).unwrap_err() else { panic!() };
+        assert_eq!(error.code, code::UNSUPPORTED);
+        assert!(error.message.contains("Nothing was started"));
+        assert!(h.provider.launched().is_empty());
+    }
+}
