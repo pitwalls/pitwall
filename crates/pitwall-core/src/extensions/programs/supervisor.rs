@@ -337,6 +337,14 @@ mod tests {
         (Arc::new(move |e| { let _ = tx.send(e); }), rx)
     }
 
+    fn wait_settled(supervisor: &Supervisor, name: &str) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !supervisor.settled_name(name) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(supervisor.settled_name(name), "program worker did not settle");
+    }
+
     #[test]
     fn run_has_a_clean_environment_and_secrets_never_reach_output() {
         let t = crate::testing::TempDir::new("program-once");
@@ -396,11 +404,43 @@ mod tests {
             }
         }
         assert_eq!(starts, 4);
+        // Failed is published by the worker before it returns and releases
+        // the name. Wait for that barrier before requesting its replacement.
+        wait_settled(&supervisor, "server");
         supervisor.launch("server".into(), None, command("wait", t.path()), None, Duration::ZERO, String::new(), Arc::new(Saved), sink).unwrap();
         while !matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Changed { status: Status { state: State::Running, .. }, .. }) {}
         supervisor.stop_all();
         while !matches!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Changed { status: Status { state: State::Stopped, .. }, .. }) {}
         assert!(supervisor.listening().is_empty());
+    }
+
+    #[test]
+    fn a_terminal_status_does_not_release_the_program_name_until_the_worker_returns() {
+        let t = crate::testing::TempDir::new("program-settlement");
+        let supervisor = Supervisor::new();
+        let (failed, observed) = std::sync::mpsc::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let resume = Mutex::new(resume);
+        let sink: Sink = Arc::new(move |event| {
+            if matches!(event, Event::Changed { status: Status { state: State::Failed, .. }, .. }) {
+                failed.send(()).unwrap();
+                resume.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+        });
+        let mut missing = command("exit", t.path());
+        missing.program = t.path().join("not-installed");
+        supervisor.launch("server".into(), None, missing, None, Duration::ZERO, String::new(), Arc::new(Saved), sink).unwrap();
+        observed.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(supervisor.status("server").state, State::Failed);
+        assert!(!supervisor.settled_name("server"), "status publication precedes worker completion");
+        let (sink, _) = self::sink();
+        let error = supervisor.launch("server".into(), None, command("exit", t.path()), None, Duration::ZERO, String::new(), Arc::new(Saved), sink.clone()).unwrap_err();
+        assert!(error.contains("still running or stopping"), "{error}");
+
+        release.send(()).unwrap();
+        wait_settled(&supervisor, "server");
+        assert!(supervisor.launch("server".into(), Some(2), command("exit", t.path()), None, Duration::from_secs(5), String::new(), Arc::new(Saved), sink).unwrap());
+        wait_settled(&supervisor, "server");
     }
 
     #[test]

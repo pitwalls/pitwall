@@ -265,6 +265,11 @@ jobs:
       - name: cargo test (file watcher)
         run: 'cargo test -p pitwall-core --lib exec::watch::'
 
+      # Program fixtures use the test executable on every OS. Require the
+      # worker-settlement barrier, including the deterministic status race.
+      - name: cargo test (extension program supervisor)
+        run: 'cargo test -p pitwall-core --lib extensions::programs::supervisor::tests::'
+
       # Conversation tracking must also work without optional global hooks.
       # These new portable tests are required, not part of the older groups
       # below whose Windows port is still informational.
@@ -296,7 +301,7 @@ jobs:
       - name: cargo test (core, rest) — not yet ported
         continue-on-error: true
         run: |
-          cargo test -p pitwall-core --lib -- --skip platform:: --skip procs:: --skip shell:: --skip host:: --skip hooks:: --skip kind::catalog --skip exec::watch::
+          cargo test -p pitwall-core --lib -- --skip platform:: --skip procs:: --skip shell:: --skip host:: --skip hooks:: --skip kind::catalog --skip exec::watch:: --skip extensions::programs::supervisor::tests::
 
       # TODO(windows): provider contract + fake agw (shell scripts).
       - name: cargo test (providers) — not yet ported
