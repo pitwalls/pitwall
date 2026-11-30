@@ -256,11 +256,15 @@ fn an_index_signed_by_another_key_is_refused() {
     f.release("ci-status", "1.0.0", PERMS);
     f.publish(NOW);
     let mut c = f.config();
-    c.keys = vec![Signing::new().signer()];
+    let official = IndexConfig::official();
+    assert_eq!(official.keys.len(), 2, "current and next catalog roots must parse");
+    assert_eq!(official.review_keys.len(), 1, "the independent review root must parse");
+    assert_ne!(official.keys[0].key_id, official.keys[1].key_id);
+    assert!(official.keys.iter().all(|k| k.key_id != official.review_keys[0].key_id));
+    c.keys = official.keys;
     let s = HttpsSource::new(f.http.clone(), c, f.dir.path().join("cache"));
     assert!(s.fetch().unwrap_err().contains("a key Pitwall trusts"));
-    // The official index has no key yet: never fetched.
-    assert!(IndexConfig::official().keys.is_empty());
+    // An unconfigured custom index is never fetched.
     let before = f.http.requests().len();
     let none = HttpsSource::new(f.http.clone(), IndexConfig { keys: vec![], ..f.config() }, f.dir.path().join("cache3"));
     assert!(none.fetch().unwrap_err().contains("No index key"));
