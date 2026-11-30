@@ -213,3 +213,61 @@ fn page_shots() {
         .unwrap();
     shoot(&mut cx, dialog.into(), "dialog");
 }
+
+/// Render the real Browse widgets from an explicitly supplied public signed
+/// catalog snapshot. Uses a disposable profile; never installs an extension.
+#[test]
+#[ignore]
+fn permission_words_shots() {
+    let (Ok(out), Ok(snapshot)) = (std::env::var("PITWALL_PAGE_SHOTS"), std::env::var("PITWALL_CATALOG_SNAPSHOT")) else { return };
+    let out = PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let temp = TempDir::new("permission-words-shots");
+    let root = temp.path().join("data");
+    std::fs::create_dir_all(root.join("extensions")).unwrap();
+    let config = index::IndexConfig::official();
+    let setup = index::Setup::new(
+        Arc::new(index::FixtureSource::dir(Path::new(&snapshot), &config.keys)), config,
+        Arc::new(crate::extensions::https::Https), "the public catalog snapshot",
+    );
+    let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(crate::kit::Assets), gpui_platform::current_headless_renderer);
+    cx.allow_parking();
+    cx.update(|cx| {
+        crate::kit::init(cx);
+        crate::ui_state::init(None, cx);
+        crate::ui_state::update(cx, |u| u.reduce_motion = true);
+        crate::extensions::init(Some(root.clone()), cx);
+        catalog::set_bundle(None, cx);
+        index::set_setup(Some(setup), cx);
+        cx.set_global(crate::tiles::DataDir(root));
+        crate::settings::data::set_page(cx, Page::Extensions);
+    });
+    for (name, width) in [("wide", 1280.), ("narrow", 720.)] {
+        let view = cx.update(|cx| cx.new(SettingsView::extensions_surface));
+        let shown = view.clone();
+        let window = cx.open_window(size(px(width), px(800.)), move |_, cx| cx.new(|_| Shell(shown.into()))).unwrap();
+        cx.update(|cx| view.update(cx, |v, cx| v.set_extensions_tab(Tab::Browse, cx)));
+        let end = Instant::now() + WAIT;
+        loop {
+            cx.run_until_parked();
+            if cx.update(|cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready")) { break; }
+            assert!(Instant::now() < end, "public catalog snapshot was not accepted");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        cx.update(|cx| view.update(cx, |v, cx| {
+            v.set_browse_query(None, false, true, cx);
+            v.show_listing(Some("agention"), cx);
+        }));
+        for (mode, theme) in [("dark", crate::theme::Theme::dark()), ("light", crate::theme::Theme::light())] {
+            cx.update(|cx| cx.set_global(theme));
+            for _ in 0..12 {
+                cx.run_until_parked();
+                cx.update_window(window.into(), |_, w, _| w.refresh()).unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            cx.capture_screenshot(window.into()).unwrap().save(out.join(format!("permission-words-{name}-{mode}.png"))).unwrap();
+        }
+        cx.update_window(window.into(), |_, w, _| w.remove_window()).unwrap();
+    }
+}

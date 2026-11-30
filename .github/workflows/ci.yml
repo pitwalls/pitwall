@@ -305,6 +305,12 @@ jobs:
           float::tests::extension_management_approval_is_visible_but_requires_full_review
           float::tests::a_tiles_approval_is_a_card_answered_here_or_in_the_dialog
 
+      # Browse wording must stay readable without changing network scope.
+      - name: cargo test (catalog listing wording)
+        run: >-
+          cargo test -p pitwall-app --lib -- extensions::index::tests::
+          settings::extensions::page_tests::listing_permission_summary_wraps_within_the_detail_header
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon
