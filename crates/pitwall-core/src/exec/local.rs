@@ -1,7 +1,7 @@
 //! [`Exec`] on this machine: `std::process` and `std::fs`. The only place in
 //! the core (besides `platform/`) that starts processes.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -163,6 +163,54 @@ impl Exec for LocalExec {
     }
 }
 
+impl LocalExec {
+    /// A bounded stdio exchange with a local helper. The helper and its
+    /// descendants are stopped on success, failure, cancellation or timeout.
+    /// The exchange runs off the caller so a blocked pipe cannot defeat the
+    /// deadline. Callers must bound the messages they retain from stdout.
+    pub fn interact<T: Send + 'static>(
+        &self,
+        cmd: &Cmd,
+        exchange: impl FnOnce(&mut dyn Write, &mut dyn BufRead) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let (program, args) = cmd.argv.split_first().ok_or("empty command")?;
+        super::assert_off_ui(program);
+        let path = cmd.env.iter().rev().find(|(k, _)| *k == "PATH").map(|(_, v)| v.to_string()).or_else(crate::shell::spawn_path);
+        let found = path.as_deref().and_then(|p| platform::on_path(program, p));
+        let mut command = Command::new(found.as_deref().unwrap_or(program));
+        command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if let Some(cwd) = cmd.cwd { command.current_dir(cwd); }
+        if let Some(path) = crate::shell::spawn_path() { command.env("PATH", path); }
+        command.envs(cmd.env.iter().copied());
+        let (mut process, stdin, stdout, mut stderr) = platform::spawn_in_group(command).map_err(|e| PwError::from(e).context(program))?;
+        let Some(mut stdin) = stdin else {
+            process.kill_group();
+            return Err(PwError::other("the helper has no input pipe"));
+        };
+        // Keep stderr draining without retaining potentially secret output.
+        std::thread::spawn(move || { let _ = std::io::copy(&mut stderr, &mut std::io::sink()); });
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = exchange(&mut stdin, &mut BufReader::new(stdout));
+            let _ = sent.send(result);
+        });
+        let deadline = Instant::now().checked_add(cmd.timeout);
+        let result = loop {
+            if cmd.cancelled() { break Err(PwError::other(format!("{program}: cancelled"))); }
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                break Err(PwError::other(format!("{program}: timed out after {}s", cmd.timeout.as_secs_f32())));
+            }
+            match received.recv_timeout(Duration::from_millis(20)) {
+                Ok(result) => break result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {},
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Err(PwError::other(format!("{program}: the exchange ended without a result"))),
+            }
+        };
+        process.kill_group();
+        result
+    }
+}
+
 /// What a (not followed) entry is.
 fn kind_of(t: std::fs::FileType) -> FileKind {
     if t.is_symlink() {
@@ -181,6 +229,63 @@ mod tests {
     use super::super::{exists, is_dir, join};
     use super::*;
     use crate::testing::TempDir;
+
+    #[test]
+    fn interactive_fixture() {
+        let Ok(mode) = std::env::var("PITWALL_INTERACT_FIXTURE") else { return };
+        if mode == "exchange" {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).unwrap();
+            assert_eq!(line, "hello\n");
+            // More than a pipe buffer: stderr must be drained concurrently.
+            std::io::stderr().write_all(&vec![b'x'; 128 * 1024]).unwrap();
+            println!("PW_REPLY:{}|{}", std::env::var("PW_EXCHANGE_VALUE").unwrap(), std::env::current_dir().unwrap().display());
+            std::io::stdout().flush().unwrap();
+        }
+        std::thread::sleep(Duration::from_secs(10));
+    }
+
+    fn fixture_argv() -> Vec<String> {
+        vec![std::env::current_exe().unwrap().to_string_lossy().into_owned(), "--exact".into(), "exec::local::tests::interactive_fixture".into(), "--nocapture".into()]
+    }
+
+    #[test]
+    fn interactive_exchange_preserves_cwd_env_and_stops_the_helper() {
+        let dir = TempDir::new("interactive-exec");
+        let cwd = LocalExec.real_path(&dir.path().to_string_lossy()).unwrap();
+        let argv = fixture_argv();
+        let refs: Vec<_> = argv.iter().map(String::as_str).collect();
+        let started = Instant::now();
+        let result = LocalExec.interact(&Cmd::new(&refs).cwd(&cwd).env(&[("PITWALL_INTERACT_FIXTURE", "exchange"), ("PW_EXCHANGE_VALUE", "an account value")]).timeout(Duration::from_secs(3)), |input, output| {
+            input.write_all(b"hello\n")?;
+            input.flush()?;
+            loop {
+                let mut line = String::new();
+                if output.read_line(&mut line)? == 0 { return Err("helper closed".into()); }
+                if let Some(value) = line.strip_prefix("PW_REPLY:") { return Ok(value.trim_end().to_string()); }
+            }
+        }).unwrap();
+        assert_eq!(result, format!("an account value|{cwd}"));
+        assert!(started.elapsed() < Duration::from_secs(3), "the still-running helper must be killed after the result");
+    }
+
+    #[test]
+    fn interactive_deadline_and_cancellation_bound_blocked_pipe_reads() {
+        let argv = fixture_argv();
+        let refs: Vec<_> = argv.iter().map(String::as_str).collect();
+        let stalled = |_: &mut dyn Write, output: &mut dyn BufRead| -> Result<()> {
+            let mut text = String::new();
+            output.read_to_string(&mut text)?;
+            Ok(())
+        };
+        let started = Instant::now();
+        let error = LocalExec.interact(&Cmd::new(&refs).env(&[("PITWALL_INTERACT_FIXTURE", "stall")]).timeout(Duration::from_millis(100)), stalled).unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        let error = LocalExec.interact(&Cmd::new(&refs).env(&[("PITWALL_INTERACT_FIXTURE", "stall")]).cancel(&cancel), stalled).unwrap_err();
+        assert!(error.contains("cancelled"), "{error}");
+    }
 
     /// Debug builds refuse to start programs on the UI thread (it would
     /// freeze the window); other threads are unaffected.

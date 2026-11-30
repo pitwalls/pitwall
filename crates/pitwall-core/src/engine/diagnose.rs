@@ -81,6 +81,11 @@ pub fn diagnose(engine: &Engine, id: &str) -> Result<AgentDiagnosis, String> {
     }
     d.screen.rules = pitwall_detect::builtin_rule_kinds().any(|k| k == d.kind);
     d.explanation = explain(&d);
+    if engine.with(id, |a| a.facts.kind.resume && a.rec.has_conversation
+        && a.rec.session_id.as_deref().is_none_or(|s| s.trim().is_empty())).unwrap_or(false)
+    {
+        d.explanation.insert(0, "Its conversation ID was not recorded. Restart is refused to preserve its context; resume the saved conversation from the conversation list.".into());
+    }
     Ok(d)
 }
 

@@ -129,6 +129,81 @@ fn local_provider_passes_the_contract() {
 }
 
 #[cfg(unix)]
+#[test]
+fn local_codex_has_its_exact_conversation_before_the_first_prompt() {
+    use pitwall_core::kind::KindCatalog;
+    use pitwall_core::provider::{CreateSpec, LaunchIntent, LaunchSpec, TermSize};
+    use std::os::unix::fs::PermissionsExt;
+    let local = Local::new();
+    let root = local._dir.path();
+    let executable = root.join("codex");
+    std::fs::write(&executable, include_str!("fake_codex/codex")).unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut kind = KindCatalog::new(root.join("kinds")).find("codex").unwrap();
+    kind.command = executable.to_string_lossy().into_owned();
+    let log = root.join("launch.log");
+    let protocol = root.join("protocol.log");
+    let account = root.join("account with spaces").to_string_lossy().into_owned();
+    let mut env = vec![
+        ("CODEX_HOME".into(), account.clone()),
+        ("PW_CODEX_LAUNCH_LOG".into(), log.to_string_lossy().into_owned()),
+        ("PW_CODEX_PROTOCOL_LOG".into(), protocol.to_string_lossy().into_owned()),
+        ("PW_CODEX_REFUSE".into(), "yes".into()),
+    ];
+    let spec = |env: &[(String, String)]| {
+        local.provider.create(&CreateSpec {
+            machine: &MachineId::new(MachineId::THIS_MAC), name:"codex", options:&Default::default(),
+            launch: LaunchSpec { agent:"tracked-codex", kind:&kind, cwd:&local.workspace, intent:LaunchIntent::Fresh, worktree:None, size:TermSize::new(80,24), hooks:None, mcp:None, env },
+        })
+    };
+    let refused = spec(&env).err().expect("protocol failure must refuse creation");
+    assert!(refused.contains("fixture refusal"));
+    assert!(!log.exists(), "a protocol failure never starts an untracked TUI");
+    env.pop();
+    std::fs::remove_file(&protocol).unwrap();
+    let started = spec(&env).unwrap();
+    struct Stop(Arc<LocalProvider>, Locator);
+    impl Drop for Stop { fn drop(&mut self) { let _ = self.0.stop(&self.1); } }
+    let _stop = Stop(local.provider.clone(), started.locator.clone());
+    assert_eq!(started.conversation_id.as_deref(), Some("fixture-codex-thread"));
+    assert!(!started.resumed, "no user prompt was sent");
+    let expected = format!("resume\nfixture-codex-thread\n{account}\n");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::fs::read_to_string(&log).ok().as_deref() != Some(expected.as_str()) && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(10)); }
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), expected);
+    let requests: Vec<serde_json::Value> = std::fs::read_to_string(&protocol).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(requests.iter().map(|r| r["method"].as_str().unwrap()).collect::<Vec<_>>(), ["initialize", "initialized", "thread/start", "thread/archive", "thread/unarchive"]);
+    local.provider.stop(&started.locator).unwrap();
+    std::fs::remove_file(&protocol).unwrap();
+    env.push(("PW_CODEX_LEGACY".into(), "yes".into()));
+    // TUI-only modes must retain their exact native flags rather than
+    // becoming rejected features or bootstrapping a different configuration.
+    for (index, (flags, worktree, suffix, expected_args)) in [
+        (vec![], Some("new"), "", vec!["--worktree"]),
+        (vec!["--profile", "work"], None, "", vec!["--profile", "work"]),
+        (vec![], None, " --no-alt-screen", vec!["--no-alt-screen"]),
+        (vec!["--search"], None, "", vec!["--search"]),
+    ].into_iter().enumerate() {
+        let mut native_kind = kind.clone();
+        native_kind.new_args = flags.into_iter().map(String::from).collect();
+        native_kind.command.push_str(suffix);
+        std::fs::remove_file(&log).unwrap();
+        let agent = format!("native-codex-{index}");
+        let native = local.provider.create(&CreateSpec {
+            machine:&MachineId::new(MachineId::THIS_MAC), name:"native", options:&Default::default(),
+            launch:LaunchSpec { agent:&agent, kind:&native_kind, cwd:&local.workspace, intent:LaunchIntent::Fresh, worktree, size:TermSize::new(80,24), hooks:None, mcp:None, env:&env },
+        }).unwrap();
+        let _stop = Stop(local.provider.clone(), native.locator.clone());
+        assert!(native.conversation_id.is_none() && !native.resumed);
+        let expected = format!("{}\n{account}\n", expected_args.join("\n"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::fs::read_to_string(&log).ok().as_deref() != Some(expected.as_str()) && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(10)); }
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), expected);
+        assert!(!protocol.exists(), "native modes must not bootstrap a different thread");
+    }
+}
+
+#[cfg(unix)]
 /// An agent started on this Mac can find Pitwall: its id, the hook socket
 /// and the CLI's socket are in its environment (the `pitwall` CLI run
 /// inside it connects there).
