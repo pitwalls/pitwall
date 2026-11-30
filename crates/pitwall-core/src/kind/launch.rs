@@ -262,13 +262,51 @@ mod tests {
 
     #[test]
     fn claude_statusline_capture_is_explicit_and_uses_the_existing_relay() {
-        let off = plan(&claude(), None, false, "sh '/relay'", None, None);
-        assert!(!off.command_line.contains("statusLine"));
-        let on = plan_with_statusline(&claude(), None, false, "sh '/relay'", None, None, true);
-        assert!(on.command_line.contains("statusLine"));
-        assert!(on.command_line.contains("Stop"));
+        const CHILD: &str = "PITWALL_TEST_STATUSLINE_SETTINGS_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            // json_arg writes a settings file for shells that cannot carry
+            // inline JSON. Isolate those writes without changing global env.
+            let root = crate::testing::TempDir::new("statusline settings");
+            for program in ["sh", "pwsh", "cmd"] {
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "kind::launch::tests::claude_statusline_capture_is_explicit_and_uses_the_existing_relay", "--nocapture"])
+                    .env(CHILD, "1")
+                    .env(crate::paths::HOME_ENV, root.path().join(program))
+                    .env(shell::SHELL_ENV, program)
+                    .output().unwrap();
+                assert!(output.status.success(), "{program}: {}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            }
+            return;
+        }
+        fn settings(p: &Plan) -> Option<serde_json::Value> {
+            let (_, arg) = p.command_line.split_once(" --settings ")?;
+            let login = shell::LoginShell::current();
+            // --settings is the final argument in this launch plan. Undo its
+            // shell quoting, including the relay's embedded single quotes.
+            let value = match login.flavor {
+                shell::Flavor::Posix => arg.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(arg).replace("'\\''", "'"),
+                shell::Flavor::PowerShell => arg.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(arg).replace("''", "'"),
+                shell::Flavor::Cmd => arg.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(arg).replace("\"\"", "\""),
+            };
+            let json = if login.passes_json() {
+                assert!(value.starts_with('{'), "inline settings JSON: {value}");
+                value
+            } else {
+                let path = std::path::Path::new(&value);
+                assert!(path.starts_with(crate::paths::Paths::default_root()), "settings stay in the isolated root: {value}");
+                std::fs::read_to_string(path).expect("the generated --settings file")
+            };
+            Some(serde_json::from_str(&json).expect("valid Claude settings JSON"))
+        }
+        let relay = "sh '/relay'";
+        let off = settings(&plan(&claude(), None, false, relay, None, None)).unwrap();
+        assert!(off.get("statusLine").is_none());
+        assert_eq!(off["hooks"]["Stop"][0]["hooks"][0]["command"], relay);
+        let on = settings(&plan_with_statusline(&claude(), None, false, relay, None, None, true)).unwrap();
+        assert_eq!(on["statusLine"], serde_json::json!({"type":"command", "command":relay}));
+        assert_eq!(on["hooks"]["Stop"][0]["hooks"][0]["command"], relay);
         let no_relay = plan_with_statusline(&claude(), None, false, "", None, None, true);
-        assert!(!no_relay.command_line.contains("statusLine"));
+        assert!(settings(&no_relay).is_none(), "capture without a relay adds no settings");
     }
 
     #[test]
