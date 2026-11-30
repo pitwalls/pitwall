@@ -1,6 +1,6 @@
 [package]
 name = "pitwall-index"
-version = "0.1.0"
+version = "0.9.0"
 edition = "2021"
 license = "Apache-2.0"
 # Run by the extensions index repository's workflows, built from this
@@ -21,9 +21,9 @@ pitwall-extension-test = { path = "../pitwall-extension-test" }
 clap = { version = "4", features = ["derive"] }
 # Downloads of release assets (https only); already in the tree.
 ureq = "2.12"
-# Signing index.json and blocked.json with the index key, and reviews
-# with a maintainer's (MIT; already in the tree through the CLI).
-minisign = "0.10"
+# Hidden password prompts for encrypted Pitwall signing keys.
+rpassword = "7"
+zeroize = "1"
 serde_json = "1"
 tempfile = "3"
 

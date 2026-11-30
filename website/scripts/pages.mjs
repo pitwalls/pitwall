@@ -40,7 +40,7 @@ export const EXTENSION_PAGES = [
   ["extensions-canvas", "canvas.md", "/docs/extensions/canvas/", "Canvas and drag"],
   ["extensions-blocks", "blocks.md", "/docs/extensions/blocks/", "Native building blocks"],
   ["extensions-agent-tools", "agent-tools.md", "/docs/extensions/agent-tools/", "Agent tools"],
-  ["extensions-seed-tiles", "seed-tiles.md", "/docs/extensions/seed-tiles/", "C4 diagrams and Notes"],
+  ["extensions-seed-tiles", "seed-tiles.md", "/docs/extensions/seed-tiles/", "C4, Notes and Agention"],
   ["extensions-permissions", "permissions.md", "/docs/extensions/permissions/", "Permissions"],
   ["extensions-packaging", "packaging.md", "/docs/extensions/packaging/", "Packaging"],
   ["extensions-install", "install.md", "/docs/extensions/install/", "Install from a file"],
@@ -48,7 +48,7 @@ export const EXTENSION_PAGES = [
   ["extensions-marketplace", "marketplace.md", "/docs/extensions/marketplace/", "Marketplace"],
   ["extensions-publishing", "publishing.md", "/docs/extensions/publishing/", "Publishing"],
   ["extensions-platform-services", "platform-services.md", "/docs/extensions/platform-services/", "Platform services"],
-  ["extensions-servers", "servers.md", "/docs/extensions/servers/", "Servers in extensions"],
+  ["extensions-servers", "servers.md", "/docs/extensions/servers/", "Programs and servers"],
   ["extensions-wit", "wit.md", "/docs/extensions/wit/", "WIT reference 0.1"],
   ["extensions-for-agents", "for-agents.md", "/docs/extensions/for-agents/", "For coding agents"],
 ];
@@ -68,6 +68,7 @@ export const SOURCES = {
   roadmap: resolve(ROOT, "ROADMAP.md"),
   cli: resolve(ROOT, "docs/reference/cli.md"),
   settings: resolve(ROOT, "docs/reference/settings.md"),
+  "bars-and-attention": resolve(ROOT, "docs/reference/bars-and-attention.md"),
   agents: resolve(ROOT, "docs/reference/agents.md"),
   detection: resolve(ROOT, "docs/reference/detection.md"),
   ...Object.fromEntries(EXTENSION_PAGES.map(([name, file]) => [name, resolve(ROOT, "docs/reference/extensions", file)])),
@@ -79,6 +80,7 @@ const PAGE_PATH = {
   roadmap: "/roadmap/",
   cli: "/docs/cli/",
   settings: "/docs/settings/",
+  "bars-and-attention": "/docs/bars-and-attention/",
   agents: "/docs/agents/",
   detection: "/docs/detection/",
   ...Object.fromEntries(EXTENSION_PAGES.map(([name, , path]) => [name, path])),
@@ -89,7 +91,10 @@ const ON_SITE = Object.fromEntries(Object.entries(PAGE_PATH).map(([name, path]) 
 
 // How a reference page is labelled: the eyebrow above its title, and whether the
 // Preview pill goes beside the title.
-const PAGE_KIND = Object.fromEntries(EXTENSION_PAGES.map(([name]) => [name, { label: "Extensions", preview: true }]));
+const PAGE_KIND = {
+  "bars-and-attention": { label: "Guide", preview: false },
+  ...Object.fromEntries(EXTENSION_PAGES.map(([name]) => [name, { label: "Extensions", preview: true }])),
+};
 
 /**
  * Pages split into child pages at their "## " sections, at build time. The
@@ -116,7 +121,7 @@ function docsNav() {
   const [overview, ...extensionChildren] = EXTENSION_PAGES;
   return [
     { title: "Start", items: [{ path: "/docs/", label: "Overview" }, { path: "/docs/quick-start/", label: "Quick start" }] },
-    { title: "Guide", items: [{ path: "/docs/how-it-works/", label: "How it works" }] },
+    { title: "Guide", items: [{ path: "/docs/how-it-works/", label: "How it works" }, { path: "/docs/bars-and-attention/", label: "Bars and attention" }] },
     {
       title: "Reference",
       items: [
@@ -290,10 +295,11 @@ function anchored(name, hash) {
  * `source` in the repository, served at `/<path>/` with the same names.
  */
 export const DOC_IMAGES = { source: "docs/reference/extensions/images", path: "docs/extensions/images" };
+export const IMAGE_ROOTS = [DOC_IMAGES, { source: "docs/reference/images", path: "docs/images" }];
 
-/** Every picture under DOC_IMAGES.source, as paths relative to it. */
-export function docImages() {
-  const dir = resolve(ROOT, DOC_IMAGES.source);
+/** Every picture under an image root, as paths relative to it. */
+export function docImages(images = DOC_IMAGES) {
+  const dir = resolve(ROOT, images.source);
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile() && /\.(png|svg|jpe?g|webp)$/i.test(e.name))
@@ -316,7 +322,8 @@ function linker(repoUrl, source = resolve(ROOT, "docs/reference/index.md")) {
     const path = posix.normalize(posix.join(dir, rel)).replace(/^(\.\.\/)+/, "");
     const site = ON_SITE[path];
     if (site) return anchored(NAME_OF[resolve(ROOT, path)], hash);
-    if (path.startsWith(DOC_IMAGES.source + "/")) return `/${DOC_IMAGES.path}/${path.slice(DOC_IMAGES.source.length + 1)}`;
+    for (const images of IMAGE_ROOTS)
+      if (path.startsWith(images.source + "/")) return `/${images.path}/${path.slice(images.source.length + 1)}`;
     return `${repoUrl}/blob/main/${path}${hash && "#" + hash}`;
   };
 }

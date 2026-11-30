@@ -87,17 +87,10 @@ impl Hello {
 
 The [C4 diagrams tile](seed-tiles.md#c4-diagrams-ask-an-agent-to-draw-it) has one `present` tool. An agent sends Mermaid and the tile draws it; the same item again updates the drawing in place. Its `extension.json`; the description tells agents the convention:
 
-```json
-{{#include tiles/c4/extension.json}}
-```
-
-Its input, and the start of the method: the whole source is read first, and a problem sends every problem back with its line, changing nothing.
-
-```rust
-{{#include tiles/c4/src/tile.rs#c4-show-input}}
-
-{{#include tiles/c4/src/tile.rs#c4-show}}
-```
+The [pinned manifest](https://github.com/pitwalls/pitwall-c4/blob/a80e11db0744e555a432a410bdab3ba03b87f72a/extension.json)
+and [input validation and presentation implementation](https://github.com/pitwalls/pitwall-c4/blob/a80e11db0744e555a432a410bdab3ba03b87f72a/src/tile.rs)
+are in C4’s standalone source repository. Its input is read completely before an
+update; a problem returns every error with its line and changes nothing.
 
 An agent's call, as Claude Code makes it (`mcp__pitwall__c4__show`):
 

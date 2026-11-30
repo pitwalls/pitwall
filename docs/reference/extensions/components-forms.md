@@ -204,3 +204,52 @@ Every control has `.disabled(true)`: drawn dimmed, no clicks, no keys, no Tab st
 ```
 
 - **Test.** The snapshot shows `disabled` and `readonly`; the harness panics when a test changes a disabled control, as the user can't.
+
+## Secure field
+
+A Setup view places `secret_field(key)` where the user sets a declared
+`secret` setting. Pitwall owns this field: it masks typing, saves on
+Enter or blur, and offers Paste, Replace and Remove. The saved value is
+never drawn or sent to the component. Its appearance is host-controlled.
+
+```rust
+secret_field("apiKey").id("api-key").placeholder("API key")
+```
+
+Use `settings::secret_set("apiKey")` to learn whether it is set, and
+`Event::SecretChanged { key, set }` to react to a save or removal. There
+is no `value` or text-change listener on a secure field. Ordinary
+`input` fields are for non-secret text and send their changes to the
+component. A field naming a key that is not a declared secret shows an
+error instead of accepting input.
+
+![Secure field before entry, dark](images/settings/secure-field-unset-dark.png)
+![Secure field saved, light](images/settings/secure-field-saved-light.png)
+
+Tests use `session.enter_secret("api-key", Some("test-key"))` (or `None`
+to remove it); snapshots include only the key and set/unset state.
+
+## Host-owned setting field
+
+![Host-owned setting fields, dark](images/settings/setting-field-dark.png) ![Host-owned setting fields, light](images/settings/setting-field-light.png)
+
+Use `setting_field("server")` in the Setup view for a manifest setting,
+especially a URL used by a network grant. Pitwall supplies the saved
+value, owns the input, validates and saves it on Enter or blur. The
+component supplies only the schema key and an optional placeholder:
+
+```rust,ignore
+setting_field("server").id("server-field").placeholder("https://example.com")
+```
+
+It has no component change listener and accepts no component-supplied
+value. Unknown or secret schema keys show an error instead of an input.
+A URL that supplies a network host follows the network permission's
+transport rules (HTTPS, or HTTP to loopback). A valid edit updates an
+already-granted dynamic host; an explicit network refusal remains refused.
+
+The component hears `Event::SettingsChanged(Some(key))` after a save.
+For ordinary settings drawn with your own controls, use
+`settings::set(key, settings::Value::Text(value))` instead; secrets and
+grant-bearing keys are denied. Test the host-owned path with
+`t.enter_setting("server-field", "https://example.com")`.

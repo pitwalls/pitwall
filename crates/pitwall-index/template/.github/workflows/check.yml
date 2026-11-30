@@ -4,9 +4,9 @@
 # tile runtime, never run as programs. The result is the job's summary
 # and an artifact the auto-merge workflow reads.
 name: check
-on:
-  pull_request:
-    paths: ["extensions/**", "authors/**", "maintainers.toml", "categories.toml", "blocked.toml"]
+# `check` is required by main's ruleset, including for workflow/docs PRs.
+# A paths filter would leave those PRs blocked with no check to finish.
+on: [pull_request]
 permissions:
   contents: read
 jobs:
@@ -22,13 +22,16 @@ jobs:
         with: { ref: "${{ github.event.pull_request.base.sha }}", path: base, persist-credentials: false }
       - name: The tool, from Pitwall at a pinned commit
         run: cargo install --locked --git https://github.com/pitwalls/pitwall --rev PITWALL_COMMIT pitwall-index
+      - name: The index built last
+        run: curl -fsSL "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/v1/index.json" -o previous.json || rm -f previous.json
       - name: Check
         env:
           LOGIN: ${{ github.event.pull_request.user.login }}
         run: |
           set +e
+          PREVIOUS=""; [ -f previous.json ] && PREVIOUS="--previous previous.json"
           pitwall-index check head --base base --login "$LOGIN" \
-            --previous base/dist/v1/index.json --output result.txt > report.md
+            ${PREVIOUS} --output result.txt > report.md
           status=$?
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           echo "pr=${{ github.event.pull_request.number }}" >> result.txt

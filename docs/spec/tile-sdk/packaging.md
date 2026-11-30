@@ -38,11 +38,11 @@ programs as today.
 
 ### 6.2 Signing
 
-- **Author key: Ed25519, minisign format.** The author signs the
-  package bytes; the signature ships as `<file>.minisig` beside it.
-  Minisign is a small, documented format over Ed25519 with a key id
-  and a trusted comment (S9); authors can use `minisign` or `rsign2`,
-  or `pitwall extension sign` which writes the same format.
+- **Author key: Ed25519, Pitwall envelope version 1.** The author signs
+  the package bytes through `pitwall extension sign`; the signature ships
+  as `<file>.pwsig`. `pitwall catalog setup --directory <new-directory>`
+  creates password-encrypted keys using Pitwall itself. See the
+  [signing design](signing.md) for formats, contexts, encryption and limits.
 - **Where keys are trusted.** In the index, each author has a
   `keys` list; an entry's versions must be signed by one of them. Out
   of the index (a file or a URL), the key is shown and trusted on first
@@ -50,7 +50,7 @@ programs as today.
   refused unless the old key signed a rotation statement (`key
   rotate`, the plan of extension-api.md phase 6 [proposed there]).
 - **The index is signed too.** `index.json` and `blocked.json` carry a
-  minisign signature by the index key, whose public half ships in
+  Pitwall signature by the index key, whose public half ships in
   Pitwall. Two keys ship (current and next) so the index key can
   rotate without stranding old Pitwalls.
 - **Why not Sigstore now.** Keyless signing ties a signature to an
@@ -79,7 +79,7 @@ flowchart TD
   `Source` gains `Index { index, id }` (updates from the index) and
   `Release { github: "owner/repo", asset: "{id}-{version}.pwtile" }`
   (updates from GitHub releases for unlisted tiles).
-- **Offline install:** a `.pwtile` and its `.minisig` from disk work
+- **Offline install:** a `.pwtile` and its `.pwsig` from disk work
   with no network. A file without a signature can be installed only
   with "Install unsigned" behind a warning, and is marked Development
   trust ([extension-api.md](../extension-api.md), "Trust levels"
@@ -157,16 +157,14 @@ What phase 4 built, and where it differs from the design above.
   required for the index, in phase 5. A package holds tiles only. An
   extension with an adapter or a service still installs from Git, npm
   or a folder.
-- **Signing.** Signatures are minisign (Ed25519, prehashed). Pitwall
-  verifies with `minisign-verify` (MIT, no dependencies). `pitwall
-  extension sign` and the tests sign with `minisign` (MIT). Neither crate
-  has had a formal outside audit; both are small and widely used. Legacy
-  (non-prehashed) signatures are refused. The signature's untrusted
-  comment carries the public key (`pitwall package signature, public key
-  <base64>`), so a first install needs nothing else. A key already
-  trusted for that id is used even when the comment is missing, for
-  example with a signature written by plain `minisign`. The signature is
-  checked over the file's bytes before any entry is read.
+- **Signing.** The phase-4 implementation used Minisign. Owner decision
+  on 2026-11-30 replaces it before catalog activation with built-in Pitwall
+  signing over standard Ed25519 (`ring`). Packages, catalog indexes,
+  blocked lists and reviews have distinct signed contexts; all readers
+  and writers use the versioned `.pwsig` format. No production catalog
+  or pinned keys existed at the transition. Old preview signatures are
+  not accepted as the new format: authors repack/re-sign with Pitwall.
+  Verification precedes reading package entries. See [signing](signing.md).
 - **Trust.** Trust is on first use, per extension id. The marker records
   the signer's key id and public key. An update must be signed by the
   same public key: the whole key is compared, because a key id is only a

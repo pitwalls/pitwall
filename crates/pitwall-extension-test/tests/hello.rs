@@ -78,6 +78,24 @@ fn settings_typing_timers_and_toasts() {
     assert!(t.logged(Level::Info, "hello from stdout") && t.logged(Level::Warn, "hello from stderr"));
 }
 
+/// Its Setup view, as its page shows it (`Harness::setup`), and beside a
+/// tile's view (`Session::open_setup`).
+#[test]
+fn the_setup_view() {
+    let mut t = Harness::load(hello()).setting("greeting", "Howdy").stored("clicks", 3u32.to_le_bytes()).setup();
+    let snap = t.text_snapshot();
+    assert!(snap.contains("Hello greets you in its tiles"), "{snap}");
+    assert!(snap.contains("Howdy") && snap.contains("\"3\""), "{snap}");
+    t.click_key("setup-reset");
+    assert_eq!(t.stored("clicks"), Some(0u32.to_le_bytes().to_vec()));
+    assert!(t.text_snapshot().contains("\"0\""), "{}", t.text_snapshot());
+    let mut t = Harness::load(hello()).open("main");
+    t.click_text("Click me");
+    let view = t.open_setup();
+    assert_eq!(view, "setup");
+    assert!(t.text_snapshot_of("setup").contains("\"1\""), "{}", t.text_snapshot_of("setup"));
+}
+
 #[test]
 fn views_with_content_and_a_reload_that_keeps_state() {
     let mut t = Harness::load(hello()).open_with("main", serde_json::json!({ "message": "first" }));
@@ -228,4 +246,32 @@ fn agents_read_act_and_the_user_undoes() {
     let big = "é".repeat(600_001);
     assert!(t.call_from_file("claude", "show_message", Some("file"), json!({}), &big).is_ok());
     assert!(t.find_text(&format!("claude: {big}")).is_some());
+}
+
+#[test]
+fn secure_fields_only_send_set_state() {
+    let mut s = Harness::load(hello()).setup();
+    assert!(s.text_snapshot().contains("Secret set: false; changes: 0"));
+    let field = s.find_key("token-field").unwrap();
+    assert!(field.node.on.is_empty(), "no text listeners on a host-owned field");
+    s.enter_secret("token-field", Some("fixture-secret-93"));
+    assert!(s.text_snapshot().contains("Secret set: true; changes: 1"));
+    assert!(s.text_snapshot().contains("Raw secret getter: denied"));
+    assert!(!s.text_snapshot().contains("fixture-secret-93"));
+    assert!(!format!("{:?}", s.log()).contains("fixture-secret-93"));
+    s.restart();
+    assert!(s.text_snapshot().contains("Raw secret getter: denied"), "reopened host reads persistent protection");
+    assert!(s.text_snapshot().contains("Secret set: true; changes: 0"));
+    s.enter_secret("token-field", None);
+    assert!(s.text_snapshot().contains("Secret set: false; changes: 1"));
+}
+
+#[test]
+fn a_legacy_secret_keeps_its_value_api_until_entered_through_a_secure_field() {
+    let mut s = Harness::load(hello()).secret("token", "legacy-fixture-key").setup();
+    assert!(s.text_snapshot().contains("Raw secret getter: legacy-readable"));
+    s.enter_secret("token-field", Some("new-fixture-key"));
+    assert!(s.text_snapshot().contains("Raw secret getter: denied"));
+    s.enter_secret("token-field", None).restart();
+    assert!(s.text_snapshot().contains("Raw secret getter: denied"), "Remove does not restore raw access");
 }

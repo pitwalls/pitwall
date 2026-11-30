@@ -27,6 +27,9 @@ pub const WORKTREES_READ: &str = "worktrees.read";
 pub const PROFILES_READ: &str = "profiles.read";
 /// Show the user a file or a page in Pitwall (`viewer.open`, `web.open`).
 pub const SHOW: &str = "show";
+/// Open links in the external browser, which may activate that app.
+/// Separate from `show`'s in-Pitwall, no-focus promise; off by default.
+pub const SHOW_BROWSER: &str = "show.browser";
 /// Focus an agent's tile while Pitwall is in front (`agent.focus`).
 pub const AGENTS_FOCUS: &str = "agents.focus";
 /// Put text into an agent's Next up, marked as the extension's
@@ -63,6 +66,13 @@ pub const FILES_WRITE: &str = "files.write";
 /// (`contributes.tiles[].shortcut`). Never on by default: its keys are
 /// bound only once the user grants it.
 pub const SHORTCUT: &str = "shortcut";
+/// Set the variables the manifest names (`{"reason": …, "names": [...]}`)
+/// on agents Pitwall starts in the projects the extension is on for,
+/// from the next start (docs/spec/tile-sdk/platform-services.md §14.6,
+/// [`super::env`]). Never on by default.
+pub const AGENTS_ENV: &str = "agents.env";
+/// Approved native command lines, in their own process groups. Off by default.
+pub const PROGRAMS: &str = "programs";
 
 /// How much a permission lets an extension do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,12 +112,13 @@ pub fn action_needs(m: &str) -> Option<&'static str> {
 }
 
 /// Every permission this Pitwall knows, the ones it serves first.
-pub const ALL: [Permission; 15] = [
+pub const ALL: [Permission; 18] = [
     Permission { name: AGENTS_READ, title: "Read your agents", detail: "Their names, projects, folders, branches and statuses, and their changes as they happen. A status can quote what an agent is waiting on (a command it asks to run). Never what is on their screens.", risk: Risk::Medium, risk_note: None, available: true },
     Permission { name: PROJECTS_READ, title: "Read your projects", detail: "The folders of the projects in Pitwall.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: WORKTREES_READ, title: "Read your worktrees", detail: "Each project's git worktrees: their folders, branches and the agent working in each.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: PROFILES_READ, title: "Read profile names", detail: "The names of your profiles and of its own connections, and which of its connections each project uses. Never another extension's settings, never secrets or logins.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: SHOW, title: "Show you files and pages", detail: "Open a file (at a line) or a web page in Pitwall, next to an agent, as agents' own show tools do. It never brings Pitwall forward or takes the keyboard.", risk: Risk::Low, risk_note: None, available: true },
+    Permission { name: SHOW_BROWSER, title: "Open links in your browser", detail: "Open HTTPS links (or HTTP links to this computer) in your default browser, which may come forward. Pitwall doesn't save the link; the browser controls its own history.", risk: Risk::Medium, risk_note: None, available: true },
     Permission { name: AGENTS_FOCUS, title: "Focus an agent", detail: "Move the focus to an agent's tile while Pitwall is in front, as a click on its row does. Never brings Pitwall forward from another app.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: AGENTS_QUEUE, title: "Send text to your agents", detail: "Put text in an agent's Next up, marked with its name. Nothing it puts there is sent until you press Send, unless you let it send without asking.", risk: Risk::High, risk_note: Some("Text an agent gets becomes what it does: it acts on it with its own permissions in your repositories (edit files, run commands, push). A service that is wrong or compromised could slip instructions in."), available: true },
     Permission { name: AGENTS_START, title: "Start agents", detail: "Ask to start an agent in one of your projects, maybe with a first prompt. Every request asks you first, showing the project, the tool and the prompt in full.", risk: Risk::High, risk_note: Some("An agent it starts runs as you, with the project's accounts, in your repository. Allowed without looking, it can set work going that you didn't ask for."), available: true },
@@ -117,6 +128,8 @@ pub const ALL: [Permission; 15] = [
     Permission { name: SQL, title: "Keep a larger database", detail: "Its tiles' own database may grow to the size shown instead of the 100 MiB every extension gets. Only its own data: it gives no access to anything else.", risk: Risk::Low, risk_note: None, available: true },
     Permission { name: FILES_READ, title: "Read files in your projects", detail: "Its tiles may read the files of the project each one is open in (its space, or the agent it opened next to) and follow their changes. Never .git, never another project. What they read, a .env file too, can reach the servers it may connect to.", risk: Risk::Medium, risk_note: None, available: true },
     Permission { name: FILES_WRITE, title: "Change files in your projects", detail: "Its tiles may write, make, rename and move to the Trash files of the project each one is open in. Never .git or Pitwall's own files, never another project.", risk: Risk::High, risk_note: Some("You and your agents run what is in your projects: a file it changes (a script, a config, a test) changes what runs next. Removed files go to the Trash."), available: true },
+    Permission { name: AGENTS_ENV, title: "Set variables on your agents", detail: "Agents Pitwall starts from now on, in the projects you leave ticked on its card, get the variables listed here. Their values are shown on its card: plain text, its own settings, or the agent's name, session and project. Never a secret.", risk: Risk::Medium, risk_note: Some("An agent and the tools it runs read these variables: a value that points somewhere else changes where they connect."), available: true },
+    Permission { name: PROGRAMS, title: "Runs programs on your computer", detail: "Programs run as you, outside the tile sandbox. Its component and programs keep working while their views are hidden, until you turn the permission or extension off or quit Pitwall. These patterns bound what it may ask to run; you also confirm every exact command before it starts.", risk: Risk::High, risk_note: Some("An approved program can read and change your files and connect to the network as you. Only run programs you trust."), available: true },
     Permission { name: SHORTCUT, title: "Use a keyboard shortcut", detail: "The keys listed here open its tile from anywhere in Pitwall. Pitwall's own shortcuts always stay Pitwall's; you can change the keys in its card.", risk: Risk::Low, risk_note: None, available: true },
 ];
 
@@ -144,6 +157,8 @@ pub fn listed(m: &Manifest, name: &str) -> Vec<String> {
     match name {
         NET => m.net_hosts.iter().map(|h| h.written()).chain(m.net_setting_hosts.iter().map(|k| setting_host_words(m, k))).collect(),
         FILES_READ | FILES_WRITE => vec![FILES_SCOPE.to_string()],
+        AGENTS_ENV => m.env_names.clone(),
+        PROGRAMS => m.programs.as_ref().map(|p| p.commands.iter().map(|p| super::plan::line(&std::iter::once(p.command.clone()).chain(p.args.clone()).collect::<Vec<_>>())).chain(p.downloads.iter().map(|url| format!("Download: {url}"))).collect()).unwrap_or_default(),
         SHORTCUT => m.contributes.tiles.iter().filter_map(|t| t.shortcut.as_ref().map(|k| format!("{}: {}", t.title, super::keys::shortcut_label(k, crate::platform::MAC)))).collect(),
         _ => vec![],
     }
@@ -189,7 +204,7 @@ pub fn available(name: &str) -> bool {
 /// only read (and notifications), yes; any that acts (showing, focusing,
 /// queueing, starting), never.
 pub fn on_by_default(name: &str) -> bool {
-    find(name).is_some_and(|p| p.available && p.risk != Risk::High) && !ACTION_METHODS.iter().any(|(_, p)| *p == name) && name != SHORTCUT
+    find(name).is_some_and(|p| p.available && p.risk != Risk::High) && !ACTION_METHODS.iter().any(|(_, p)| *p == name) && name != SHORTCUT && name != AGENTS_ENV && name != SHOW_BROWSER
 }
 
 /// Why `name` can't be granted here, in a few words; `None` when it can.
@@ -259,6 +274,12 @@ pub fn after_update(old: &Manifest, new: &Manifest, decisions: &Decisions) -> De
     if new.net_hosts.iter().any(|h| !was.contains(&h.written())) || new.net_setting_hosts.iter().any(|k| !old.net_setting_hosts.contains(k)) {
         out.remove(NET);
     }
+    if new.env_names.iter().any(|n| !old.env_names.contains(n)) {
+        out.remove(AGENTS_ENV);
+    }
+    if old.programs != new.programs {
+        out.remove(PROGRAMS);
+    }
     out
 }
 
@@ -305,6 +326,22 @@ mod tests {
         assert!(!after_update(&plain, &both, &d).contains_key(NET), "a new setting host: asked again");
         assert!(after_update(&both, &both, &d).contains_key(NET));
     }
+    /// `agents.env`: off by default, its names listed as written, asked
+    /// again when an update adds a name.
+    #[test]
+    fn agents_env_lists_its_names_and_asks_again_for_a_new_one() {
+        let with = |names: &str| crate::extensions::parse(&format!(r#"{{"v": 2, "id": "x", "name": "X", "permissions": {{"agents.env": {{"reason": "So its plugin finds the server", "names": {names}}}}}}}"#)).unwrap();
+        let one = with(r#"["X_URL"]"#);
+        let two = with(r#"["X_URL", "X_AGENT"]"#);
+        assert_eq!(listed(&two, AGENTS_ENV), ["X_URL", "X_AGENT"]);
+        assert!(!on_by_default(AGENTS_ENV));
+        let mut d = Decisions::new();
+        d.insert(AGENTS_ENV.into(), Decision { granted: true, at: 1 });
+        assert!(after_update(&two, &one, &d).contains_key(AGENTS_ENV), "fewer names: kept");
+        assert!(!after_update(&one, &two, &d).contains_key(AGENTS_ENV), "a new name: asked again");
+        assert!(crate::extensions::parse(r#"{"v": 2, "id": "x", "name": "X", "permissions": {"agents.env": {"reason": "r", "names": ["PATH"]}}}"#).unwrap_err().contains("may not set"));
+    }
+
     use crate::extensions::{PermissionAsk, Manifest};
 
     fn asking(names: &[&str]) -> Manifest {
@@ -347,12 +384,12 @@ mod tests {
         let asks = Manifest { permissions: vec![PermissionAsk { name: MEMORY.into(), reason: "big files".into() }], ..big };
         assert_eq!(effective(&asks, &Decisions::new()), vec![MEMORY.to_string()], "granted with the extension");
         assert!(undecided(&asks, &Decisions::new()).is_empty(), "never asked on its own");
-        for p in [SHOW, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
+        for p in [SHOW, SHOW_BROWSER, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
             assert!(!on_by_default(p), "{p} acts: never on by default");
         }
         assert_eq!(unavailable_why(AGENTS_READ), None);
         assert_eq!(unavailable_why(SHOW), None);
-        for p in [SHOW, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
+        for p in [SHOW, SHOW_BROWSER, AGENTS_FOCUS, AGENTS_QUEUE, AGENTS_START] {
             assert!(available(p), "{p} is served");
         }
         // The two that act on agents say what can go wrong.

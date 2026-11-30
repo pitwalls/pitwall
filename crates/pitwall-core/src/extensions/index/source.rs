@@ -91,8 +91,8 @@ impl<H: IndexHttp> HttpsSource<H> {
     /// ETag.
     fn cached(&self, name: &str, max: u64) -> Option<(Vec<u8>, String, Option<String>)> {
         let bytes = read_max(&self.cache.join(name), max)?;
-        let sig = String::from_utf8(read_max(&self.cache.join(format!("{name}.minisig")), MAX_SIGNATURE_BYTES)?).ok()?;
-        verify_by(&bytes, &sig, &self.config.keys).ok()?;
+        let sig = String::from_utf8(read_max(&self.cache.join(format!("{name}.pwsig")), MAX_SIGNATURE_BYTES)?).ok()?;
+        verify_by(if name == INDEX { crate::extensions::signing::Purpose::Index } else { crate::extensions::signing::Purpose::Blocked }, &bytes, &sig, &self.config.keys).ok()?;
         let etag = read_max(&self.cache.join(format!("{name}.etag")), 1024).and_then(|e| String::from_utf8(e).ok());
         Some((bytes, sig, etag))
     }
@@ -125,12 +125,12 @@ impl<H: IndexHttp> HttpsSource<H> {
             Ok(Answer::Body { bytes, etag }) => (bytes, etag),
             Err(e) => return fallback(get_words(e)),
         };
-        let sig = match self.http.get(&format!("{url}.minisig"), None, MAX_SIGNATURE_BYTES) {
+        let sig = match self.http.get(&format!("{url}.pwsig"), None, MAX_SIGNATURE_BYTES) {
             Ok(Answer::Body { bytes, .. }) => String::from_utf8(bytes).unwrap_or_default(),
             Ok(Answer::NotModified) => String::new(),
             Err(e) => return fallback(get_words(e)),
         };
-        if let Err(why) = verify_by(&bytes, &sig, &self.config.keys) {
+        if let Err(why) = verify_by(if name == INDEX { crate::extensions::signing::Purpose::Index } else { crate::extensions::signing::Purpose::Blocked }, &bytes, &sig, &self.config.keys) {
             return fallback(format!("The {name} Pitwall got didn't check: {why} Kept the copy it had."));
         }
         if let (Some(new), Some(old)) = (date(&bytes), cached.as_ref().and_then(|c| date(&c.0))) {
@@ -141,7 +141,7 @@ impl<H: IndexHttp> HttpsSource<H> {
         // Kept only once checked, the body last so a half-written cache
         // never checks.
         let _ = std::fs::create_dir_all(&self.cache);
-        let kept = write_atomic(&self.cache.join(format!("{name}.minisig")), sig.as_bytes())
+        let kept = write_atomic(&self.cache.join(format!("{name}.pwsig")), sig.as_bytes())
             .and_then(|()| write_atomic(&self.cache.join(format!("{name}.etag")), new_etag.as_deref().unwrap_or_default().as_bytes()))
             .and_then(|()| write_atomic(&self.cache.join(name), &bytes));
         if kept.is_err() {
@@ -210,8 +210,8 @@ impl FixtureSource {
     pub fn dir(dir: &Path, keys: &[Signer]) -> FixtureSource {
         let one = |name: &str, max: u64| -> Result<Vec<u8>, String> {
             let bytes = read_max(&dir.join(name), max).ok_or_else(|| format!("{name} isn't in {}.", dir.display()))?;
-            let sig = read_max(&dir.join(format!("{name}.minisig")), MAX_SIGNATURE_BYTES).and_then(|s| String::from_utf8(s).ok()).ok_or_else(|| format!("{name} has no signature."))?;
-            verify_by(&bytes, &sig, keys).map_err(|why| format!("{name} didn't check: {why}"))?;
+            let sig = read_max(&dir.join(format!("{name}.pwsig")), MAX_SIGNATURE_BYTES).and_then(|s| String::from_utf8(s).ok()).ok_or_else(|| format!("{name} has no signature."))?;
+            verify_by(if name == INDEX { crate::extensions::signing::Purpose::Index } else { crate::extensions::signing::Purpose::Blocked }, &bytes, &sig, keys).map_err(|why| format!("{name} didn't check: {why}"))?;
             Ok(bytes)
         };
         let got = one(INDEX, MAX_INDEX_BYTES).and_then(|b| parse_index(&b)).and_then(|index| {

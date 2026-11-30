@@ -43,14 +43,14 @@ impl net::Host for HostState {
             return Err(FetchError::TooLarge);
         }
         let reach = self.grants.reach();
-        if reach.hosts.is_empty() && reach.own_server.is_none() {
+        if reach.hosts.is_empty() && reach.own_server.is_none() && reach.programs.is_empty() {
             self.denied("a request", NET_PERMISSION);
             return Err(FetchError::Denied("not granted “net”".into()));
         }
         if self.fetches.len() >= MAX_FETCHES {
             return Err(FetchError::TooLarge);
         }
-        let out = match crate::net::check(request, &reach) {
+        let mut out = match crate::net::check(request, &reach) {
             Ok(o) => o,
             Err(e) => {
                 if let FetchError::Denied(host) = &e {
@@ -59,6 +59,22 @@ impl net::Host for HostState {
                 return Err(e);
             }
         };
+        let mut references = false;
+        for h in &out.headers {
+            if let Some((key, _)) = crate::net::secret_reference(&h.value) {
+                if !self.setting_defs.iter().any(|d| d.key == key && d.kind == pitwall_core::extensions::SettingKind::Secret) {
+                    return Err(FetchError::Invalid("a header reference must name a declared secret setting".into()));
+                }
+                references = true;
+            }
+        }
+        if references {
+            out.secret_headers = Some(crate::net::SecretHeaders { extension: self.extension.clone(), store: self.secrets.clone(), reach: self.secret_reach.clone(), used: Default::default() });
+            // Check the explicit grant now, without a potentially slow
+            // keychain read on the component's worker. Resolution occurs
+            // on the fetcher's thread immediately before sending.
+            out.secret_headers.as_ref().unwrap().check_reach(&out.url)?;
+        }
         let id = self.next_fetch;
         self.next_fetch = self.next_fetch.wrapping_add(1).max(1);
         // The host as a refusal names it, should its reach be taken back.
@@ -164,7 +180,32 @@ impl notify::Host for HostState {
     }
 }
 
+fn browser_url(url: &str) -> Result<url::Url, HostError> {
+    // Don't echo a rejected URL: it may carry a sign-in credential.
+    let bad = || HostError::Invalid("A browser link must be HTTPS, or HTTP to this computer, without credentials, whitespace or control characters (at most 4096 bytes).".into());
+    if url.len() > 4096 || url.chars().any(|c| c.is_control() || c.is_whitespace()) || url.contains('\\') { return Err(bad()); }
+    let parsed = url::Url::parse(url).map_err(|_| bad())?;
+    let local = parsed.host_str().is_some_and(|h| pitwall_core::extensions::net::is_loopback(h.trim_start_matches('[').trim_end_matches(']')));
+    if !(parsed.scheme() == "https" && parsed.host_str().is_some() || parsed.scheme() == "http" && local)
+        || !parsed.username().is_empty() || parsed.password().is_some()
+        || url.split_once("://").is_some_and(|(_, r)| r.split(['/', '?', '#']).next().is_some_and(|a| a.contains('@')))
+    { return Err(bad()); }
+    Ok(parsed)
+}
+
 impl show::Host for HostState {
+    fn browser(&mut self, url: String) -> Result<(), HostError> {
+        if !self.count_call() { return Err(HostError::Busy); }
+        if !self.grants.has(pitwall_core::extensions::permissions::SHOW_BROWSER) {
+            self.denied("opening the browser", pitwall_core::extensions::permissions::SHOW_BROWSER);
+            return Err(HostError::Denied);
+        }
+        let parsed = browser_url(&url)?;
+        self.ui(UiRequest::Activity { method: "show.browser".into(), detail: "Opened a link in the browser".into(), refused: None });
+        self.ui(UiRequest::OpenBrowser { url: crate::BrowserUrl::new(parsed.to_string()) });
+        Ok(())
+    }
+
     fn file(&mut self, path: String, line: Option<u32>) -> Result<(), HostError> {
         if !self.count_call() {
             return Err(HostError::Busy);
@@ -298,5 +339,23 @@ impl service::Host for HostState {
         if self.count_call() {
             self.ui(UiRequest::OpenSettings);
         }
+    }
+}
+
+#[cfg(test)]
+mod browser_tests {
+    use super::*;
+
+    #[test]
+    fn external_browser_addresses_are_safe_and_errors_keep_no_link() {
+        for url in ["https://example.com/sign-in/token", "http://localhost:8080/sign-in/token", "http://127.0.0.1:8080/token", "http://[::1]:8080/token"] {
+            assert!(browser_url(url).is_ok(), "{url}");
+        }
+        for url in ["javascript:private-token", "file:///private-token", "data:text/html,private-token", "http://example.com/private-token", "https://user:private-token@example.com/", "https://@example.com/private-token", "https://example.com/\nprivate-token", "https://example.com/ private-token"] {
+            let error = browser_url(url).unwrap_err();
+            assert!(!format!("{error:?}").contains("private-token"));
+        }
+        assert!(browser_url(&format!("https://example.com/{}", "x".repeat(4096))).is_err());
+        assert!(!format!("{:?}", crate::BrowserUrl::new("https://example.com/private-token".into())).contains("private-token"));
     }
 }

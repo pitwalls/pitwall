@@ -96,6 +96,10 @@ pub struct Engine {
     /// sets them): what an agent starts under
     /// (`extensions::update::generation`).
     extension_setup: std::sync::RwLock<Vec<crate::extensions::update::Setup>>,
+    /// The extensions whose components set variables on agents
+    /// (`agents.env`), on and granted, with the projects each is off for
+    /// (the app sets them; platform-services.md §14.6).
+    tile_env: std::sync::RwLock<Vec<crate::extensions::env::TileEnv>>,
     /// Agents showing files to the user (crate::show).
     pub(crate) show: crate::show::State,
     /// The extensions the user lets send their Next up items without
@@ -134,6 +138,7 @@ impl Engine {
             tool_updates: Default::default(),
             extension_env: Default::default(),
             extension_setup: Default::default(),
+            tile_env: Default::default(),
             auto_senders: Default::default(),
             show: Default::default(),
             trees: Default::default(),
@@ -277,6 +282,26 @@ impl Engine {
         // Worked out again even when the list is the same: a connection's
         // settings (in accounts.json) feed the variables too.
         *self.extension_setup.write().unwrap_or_else(|e| e.into_inner()) = list;
+        self.refresh_ext_now();
+    }
+
+    /// The extensions whose components set variables on agents
+    /// (`agents.env`): agents Pitwall starts from now on in a project each
+    /// is on for get its set, filled in for them. Running agents that
+    /// started under another set use an old setup (`AgentView::stale_for`).
+    pub fn set_tile_env(&self, list: Vec<crate::extensions::env::TileEnv>) {
+        {
+            let mut now = self.tile_env.write().unwrap_or_else(|e| e.into_inner());
+            if *now == list {
+                return;
+            }
+            *now = list;
+        }
+        self.refresh_ext_now();
+    }
+
+    /// Work out again what each agent would start under now.
+    fn refresh_ext_now(&self) {
         let facts: Vec<(String, String, String, String)> = self.agents().iter().map(|a| (a.rec.id.clone(), a.rec.cwd.clone(), a.rec.project.clone(), a.rec.name.clone())).collect();
         let accounts = crate::accounts::Accounts::load(self.paths());
         let now: Vec<(String, std::collections::BTreeMap<String, String>)> = facts.into_iter().map(|(id, cwd, project, name)| {
@@ -306,7 +331,7 @@ impl Engine {
     /// The setup agent `id` (named `name`, in `cwd` of `project`) starts
     /// under, by extension: what [`AgentRecord::ext_setup`] keeps.
     pub(crate) fn extension_generations(&self, cwd: &str, project: &str, name: &str, id: &str) -> std::collections::BTreeMap<String, String> {
-        if self.extension_setup.read().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        if self.extension_setup.read().unwrap_or_else(|e| e.into_inner()).is_empty() && self.tile_env.read().unwrap_or_else(|e| e.into_inner()).is_empty() {
             return Default::default();
         }
         let accounts = crate::accounts::Accounts::load(self.paths());
@@ -323,6 +348,16 @@ impl Engine {
             let facts = crate::extensions::Facts { project, agent: name, agent_id: id, settings: settings.as_ref() };
             out.insert(m.id.clone(), crate::extensions::update::generation(s, conn.as_deref(), &facts));
         }
+        // A component's set: the variables this agent would get (none
+        // where it is off), so a changed set or value, or a project
+        // ticked or unticked, makes agents started before stale.
+        let agent = crate::extensions::env::Agent { name, id, project };
+        for t in self.tile_env.read().unwrap_or_else(|e| e.into_inner()).iter() {
+            let mut vars = t.for_agent(agent);
+            vars.sort();
+            let digest = format!("env:{}", crate::extensions::env::digest(&vars));
+            out.entry(t.ext.clone()).and_modify(|g| *g = format!("{g}+{digest}")).or_insert(digest);
+        }
         out
     }
 
@@ -332,7 +367,8 @@ impl Engine {
     pub(crate) fn extension_env(&self, cwd: &str, project: &str, name: &str, id: &str) -> Vec<(String, String)> {
         let list = self.extension_env.read().unwrap_or_else(|e| e.into_inner());
         if list.is_empty() {
-            return Vec::new();
+            drop(list);
+            return self.tile_env_for(project, name, id);
         }
         let accounts = crate::accounts::Accounts::load(self.paths());
         let mut out: Vec<(String, String)> = Vec::new();
@@ -340,6 +376,24 @@ impl Engine {
             let Some(settings) = extension_settings(&accounts, m, cwd, project) else { continue };
             let facts = crate::extensions::Facts { project, agent: name, agent_id: id, settings: Some(&settings) };
             for (k, v) in crate::extensions::agent_env(m, &facts) {
+                if !out.iter().any(|(o, _)| *o == k) {
+                    out.push((k, v));
+                }
+            }
+        }
+        drop(list);
+        out.extend(self.tile_env_for(project, name, id).into_iter().filter(|(k, _)| !out.iter().any(|(o, _)| o == k)).collect::<Vec<_>>());
+        out
+    }
+
+    /// The variables extensions' components set (`agents.env`) on agent
+    /// `id` (named `name`, in `project`): each extension's that is on for
+    /// that project. A later extension doesn't replace an earlier one's
+    /// variable.
+    fn tile_env_for(&self, project: &str, name: &str, id: &str) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for t in self.tile_env.read().unwrap_or_else(|e| e.into_inner()).iter() {
+            for (k, v) in t.for_agent(crate::extensions::env::Agent { name, id, project }) {
                 if !out.iter().any(|(o, _)| *o == k) {
                     out.push((k, v));
                 }

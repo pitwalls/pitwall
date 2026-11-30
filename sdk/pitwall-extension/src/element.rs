@@ -279,6 +279,7 @@ pub(crate) enum Kind {
     Button { label: String, kind: ButtonKind, small: bool, icon: Option<Icon>, disabled: bool },
     Icon(Icon),
     Input(InputSpec),
+    SecretField { key: String, placeholder: Option<String> },
     Canvas(Box<crate::canvas::CanvasSpec>),
     Code(Box<crate::blocks::CodeSpec>),
     Diff(Box<crate::blocks::DiffSpec>),
@@ -817,4 +818,25 @@ pub fn input(key: impl Into<String>) -> Input {
 /// A search field with key `key` (`widgets::search_field`).
 pub(crate) fn search_input(key: String) -> Input {
     Input(AnyElement::new(Kind::Input(InputSpec { search: true, ..InputSpec::default() }))).id(key)
+}
+
+/// A field Pitwall owns: typing is saved to its secure store, never sent
+/// to the component. `key` must name a secret in the manifest.
+pub fn secret_field(key: impl Into<String>) -> SecretField {
+    SecretField(AnyElement::new(Kind::SecretField { key: key.into(), placeholder: None }))
+}
+
+/// A host-owned secure field. It has no `value` or text-change listener.
+#[derive(Debug, Clone)]
+pub struct SecretField(AnyElement);
+builder!(SecretField);
+
+impl SecretField {
+    /// Placeholder before the user enters a secret (never its value).
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        if let Kind::SecretField { placeholder, .. } = &mut self.0.kind {
+            *placeholder = Some(text.into());
+        }
+        self
+    }
 }

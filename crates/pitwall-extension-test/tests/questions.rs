@@ -128,3 +128,26 @@ fn a_revoke_takes_its_badges_on_agents_away() {
     t.revoke("agents.read");
     assert!(t.badges().is_empty(), "{:?}", t.badges());
 }
+
+#[test]
+fn it_sets_variables_on_agents_and_a_secret_or_another_name_is_refused() {
+    // Without `agents.env`: denied, nothing set.
+    let mut t = granted().open("main");
+    t.click_key("env/set");
+    assert!(t.find_text("Variables not set: not allowed: the permission isn't granted").is_some(), "{}", t.text_snapshot());
+    assert_eq!(t.agent_env(), None);
+
+    let mut t = granted().grant("agents.env").open("main");
+    t.click_key("env/set");
+    assert!(t.find_text("Variables set: 3").is_some(), "{}", t.text_snapshot());
+    let set = vec![("RELEASE_URL".to_string(), "{setting:server}".to_string()), ("RELEASE_AGENT".into(), "{project}".into()), ("RELEASE_SESSION".into(), "{agent_id}".into())];
+    assert_eq!(t.agent_env(), Some(set.clone()));
+    // A secret in a value, and a name its permission doesn't list: refused,
+    // saying why, and the set stays as it was.
+    t.click_key("env/secret");
+    assert!(t.text_snapshot().contains("secrets are never given to agents"), "{}", t.text_snapshot());
+    assert!(t.logged(Level::Warn, "agents.set-env: the value of RELEASE_URL names secret “token”: secrets are never given to agents"), "{}", t.log_text());
+    t.click_key("env/path");
+    assert!(t.text_snapshot().contains("“PATH” isn't one of the names"), "{}", t.text_snapshot());
+    assert_eq!(t.agent_env(), Some(set));
+}

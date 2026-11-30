@@ -37,6 +37,12 @@ Every change Pitwall makes to the vendored crates (README.md) is marked
   a part replayed stale ranges after a Settings scroll and the app
   panicked in `LineLayoutCache::reuse_layouts`.
 
+- `gpui_macos/src/platform.rs`, `gpui_windows/src/platform.rs`,
+  `gpui_linux/src/linux/platform.rs` — browser opener errors omit the URL
+  (including Windows error context and portal errors). A URL opened by
+  an extension may carry a one-time sign-in credential; diagnostics must
+  not retain it.
+
 ## Now upstream (dropped)
 
 Patches Pitwall made to GPUI 0.2.2 (crates.io) that Zed's GPUI has since

@@ -8,10 +8,24 @@ SHA-256 and the author's signature.
 Listing is not endorsement. **Verified** means a maintainer read that
 version's source, rebuilt it to the same component and signed a review.
 
+## Signing keys
+
+An operator creates encrypted Pitwall keys with
+`pitwall catalog setup --directory <new-private-directory>` outside this repository.
+The command prompts for a password twice; headless use requires
+`PITWALL_SIGN_PASSWORD`. Keep `.key` files and their password private. Public
+`.pub` files contain the publisher, current/next catalog and review trust keys.
+
+Use `publisher.key` with `pitwall extension sign --key`. The publish workflow
+uses `index-current.key` as `INDEX_KEY` and its password as `INDEX_KEY_PASSWORD`;
+keep `index-next.key` separate for rotation. Maintainers sign reviews with
+`review.key`. `pitwall-index` accepts the existing role-specific password
+variables, with `PITWALL_SIGN_PASSWORD` as fallback.
+
 ## Submitting
 
 1. Release your tile on GitHub: the `.pwtile` (`pitwall extension pack`)
-   and its `.minisig` (`pitwall extension sign`) as assets.
+   and its `.pwsig` (`pitwall extension sign`) as assets.
 2. Run `pitwall extension publish <file>.pwtile --repository <url> --author <handle> --github <login> --category <id>`.
    It writes `extensions/<id>.toml` (and `authors/<handle>.toml` the first
    time) and prints a link that opens a pull request here with them.

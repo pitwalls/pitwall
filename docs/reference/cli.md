@@ -8,7 +8,7 @@ Settings → *Install command-line tool* links `pitwall` into `~/.local/bin` (or
 
 ## How it works
 
-- **It talks to the running app** over a local socket: `$PITWALL_CLI_SOCKET` when set, else `~/.pitwall/run/pitwalld.sock` (`--socket` overrides both). Only `settings` also works while Pitwall is closed: it edits `~/.pitwall/ui.json` (safe settings only). `peers` always works on `~/.pitwall/peers/` directly. `extension` works on the folder you name, offline.
+- **It talks to the running app** over a local socket: `$PITWALL_CLI_SOCKET` when set, else `~/.pitwall/run/pitwalld.sock` (`--socket` overrides both). `settings` also works while Pitwall is closed: it edits `~/.pitwall/ui.json` (safe settings only). `peers` always works on `~/.pitwall/peers/` directly. `extension` works on the folder you name, offline. `catalog setup` creates signing keys in an explicit new directory, offline.
 - **Output is JSON** on stdout, the call's result, so scripts and agents can parse it (`jq` works well). `--human` (`-H`) prints readable text instead.
 - **Errors** are `{"error":{"code":"…","message":"…"}}` on stderr.
 - **Agents and spaces** are named by id or by name.
@@ -91,6 +91,7 @@ These work with every command.
 - [`mcp`](#mcp): Run Pitwall's MCP server on stdin/stdout (its tools `show_files`, `show_folder`, `show_web`, `show_settings` and `show_device` do what `open` does). Pitwall adds it to the agents it starts; any MCP client can run it
 - [`events`](#events): Follow Pitwall as it changes: the agent list, agents that need you (blocked) or finished (done), and how many are blocked. The current list and count come first. Prints one JSON event per line until stopped (or --count)
 - [`extension`](#extension): The user's extensions: see how each stands and set one up, each step approved by the user in Pitwall (list, status, log, install, on, setup, service, first-run, set, secret, connection…). For authors, check, test and new work on a folder, offline, without the app (exit status 1 when a check fails); dev builds a tile and loads it into the running app
+- [`catalog`](#catalog): Set up local signing keys for an extensions catalog, offline
 
 ## agent
 
@@ -1292,7 +1293,7 @@ pitwall extension test . --human        # in CI: exit status 1 when a check fail
 
 ### extension new
 
-Write a starter into a new folder: a manifest, a Node adapter that speaks protocol 1 and shows one inbox thread, a README and test/pitwall.json. Its id is the folder's name. With --protocol 2 it asks for agents.read and shows your agents in its thread. With --view it draws a list view tile instead, with a palette command and a note on your agents' rows. With --service it adds a tiny local server (server.mjs) that Pitwall keeps running while the extension is on, once the user confirms its command. With --template it writes a tile instead: a Rust project (Cargo.toml, extension.json, src/lib.rs, tests/, README.md, and the authoring skill for coding agents) built to a WebAssembly component with the pitwall-extension SDK.
+Write a starter into a new folder: a manifest, a Node adapter that speaks protocol 1 and shows one inbox thread, a README and test/pitwall.json. Its id is the folder's name. With --protocol 2 it asks for agents.read and shows your agents in its thread. With --view it draws a list view tile instead, with a palette command and a note on your agents' rows. With --service it adds a tiny local server (server.mjs) that Pitwall keeps running while the extension is on, once the user confirms its command. With --template or --program it writes a tile instead: a Rust project (Cargo.toml, extension.json, src/lib.rs, tests/, README.md, and the authoring skill for coding agents) built to a WebAssembly component with the pitwall-extension SDK.
 
 ```bash
 pitwall extension new [OPTIONS] <FOLDER>
@@ -1308,9 +1309,10 @@ pitwall extension new [OPTIONS] <FOLDER>
 | `--protocol <PROTOCOL>` | The adapter protocol it speaks: 1 (an inbox of its own) or 2 (also reads Pitwall, with permissions). |
 | `--view` | A view tile, a palette command and sidebar notes (format 2, protocol 2) instead of an inbox. |
 | `--service` | An inbox and a small local server Pitwall keeps running while it is on: the extension's service (format 2, protocol 1). |
-| `--template <TEMPLATE>` | A tile (a Rust WebAssembly component) from this template: blank (a counter), list (a checklist an agent can open with items), form (a form with a setting, opened with a draft). |
-| `--sdk <CHECKOUT>` | With --template: take the SDK from this checkout of Pitwall's repository (path dependencies; relative when the new folder is inside the checkout) instead of its git URL. |
-| `--no-skill` | With --template: don't copy the authoring skill into .agents/ and .claude/; AGENTS.md points to the SDK's own copy instead (for a tile kept inside Pitwall's repository, where copies would drift). |
+| `--template <TEMPLATE>` | A tile (a Rust WebAssembly component) from this template: blank (a counter), list (a checklist an agent can open with items), form (a form with a setting, opened with a draft), program (a Setup view that runs an approved native helper). |
+| `--program` | A tile with a Setup view and a native helper through the public Programs SDK. The example checks Git's version after approval. |
+| `--sdk <CHECKOUT>` | With --template or --program: take the SDK from this checkout of Pitwall's repository (path dependencies; relative when the new folder is inside the checkout) instead of its git URL. |
+| `--no-skill` | With --template or --program: don't copy the authoring skill into .agents/ and .claude/; AGENTS.md points to the SDK's own copy instead (for a tile kept inside Pitwall's repository, where copies would drift). |
 
 ```bash
 pitwall extension new ~/code/my-inbox --name "My inbox"
@@ -1376,7 +1378,7 @@ pitwall extension log [OPTIONS] <ID>
 
 ### extension install
 
-Install one Pitwall ships; a tile package (a .pwtile file, with its signature beside it as <file>.minisig), installed or, when it is installed already, updated to it; or (a folder: a path with a `/`) an extension of tiles from a folder on this computer, as a preview: copied, unsigned, never updated. A package's signature is checked before anything is unpacked; its key is trusted for the extension's updates from then on. It stays off. Asks the user.
+Install one Pitwall ships; a tile package (a .pwtile file, with its signature beside it as <file>.pwsig), installed or, when it is installed already, updated to it; or (a folder: a path with a `/`) an extension of tiles from a folder on this computer, as a preview: copied, unsigned, never updated. A package's signature is checked before anything is unpacked; its key is trusted for the extension's updates from then on. It stays off. Asks the user.
 
 ```bash
 pitwall extension install [OPTIONS] <ID>
@@ -1409,7 +1411,7 @@ pitwall extension pack [OPTIONS] [FOLDER]
 
 ### extension sign
 
-Sign a .pwtile with your minisign key: writes <file>.minisig beside it, with your public key in its untrusted comment so Pitwall can check it without being given the key. Make a key once with `minisign -G` (or `rsign generate`); keep the secret key out of any repository. A password-protected key asks for its password, or reads it from PITWALL_SIGN_PASSWORD. Offline.
+Sign a .pwtile with an encrypted Pitwall signing key, writing <file>.pwsig beside it. Make keys with `pitwall catalog setup --directory <dir>` and keep them out of repositories. Prompts for the password, or reads PITWALL_SIGN_PASSWORD. Offline.
 
 ```bash
 pitwall extension sign [OPTIONS] <FILE>
@@ -1421,11 +1423,11 @@ pitwall extension sign [OPTIONS] <FILE>
 
 | Option | |
 |---|---|
-| `--key <KEY>` | Your minisign secret key (default: ~/.minisign/minisign.key). |
+| `--key <KEY>` | Your encrypted Pitwall key (or set PITWALL_SIGN_KEY). |
 
 ### extension publish
 
-Prepare a signed .pwtile for the extensions index: writes its entry (extensions/<id>.toml, and authors/<handle>.toml the first time), beside the file or into your clone of the index with --index-dir, and prints the link that opens the pull request on GitHub. Release the .pwtile and its .minisig on GitHub first. Never pushes or uploads anything. Offline.
+Prepare a signed .pwtile for the extensions index: writes its entry (extensions/<id>.toml, and authors/<handle>.toml the first time), beside the file or into your clone of the index with --index-dir, and prints the link that opens the pull request on GitHub. Release the .pwtile and its Pitwall signature on GitHub first. Never pushes or uploads anything. Offline.
 
 ```bash
 pitwall extension publish [OPTIONS] --repository <REPOSITORY> --author <AUTHOR> <FILE>
@@ -1433,7 +1435,7 @@ pitwall extension publish [OPTIONS] --repository <REPOSITORY> --author <AUTHOR> 
 
 | Argument | |
 |---|---|
-| `FILE` | The signed package (its .minisig beside it). |
+| `FILE` | The signed package (its .pwsig beside it). |
 
 | Option | |
 |---|---|
@@ -1690,4 +1692,26 @@ pitwall extension run [OPTIONS] <ID> <COMMAND> [-- <PROPS>...]
 |---|---|
 | `--json <JSON>` | The whole input as JSON text, or `-` for stdin. |
 | `--timeout <TIMEOUT>` | Give up sooner than the tool's own time (seconds; never longer). |
+
+
+## catalog
+
+Set up local signing keys for an extensions catalog, offline.
+
+### catalog setup
+
+Generate four encrypted signing keypairs in a new private directory: publisher, index-current, index-next and review. Refuses an existing directory. Prompts for a nonempty password twice, or reads PITWALL_SIGN_PASSWORD for headless use. Never prints a secret key.
+
+```bash
+pitwall catalog setup [OPTIONS] --directory <DIRECTORY>
+```
+
+| Option | |
+|---|---|
+| `--directory <DIRECTORY>` | A new directory outside your repository, for private keys. Required. |
+
+```bash
+pitwall catalog setup --directory /private/path/catalog-keys
+pitwall extension sign my-tile-1.0.0.pwtile --key /private/path/catalog-keys/publisher.key
+```
 

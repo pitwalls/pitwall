@@ -1,6 +1,6 @@
 //! Screenshots of extensions' listing media in Settings → Extensions,
 //! headless (GPUI's test platform, no window shown), dark and light: the
-//! seed tiles (tiles/c4, tiles/notes) installed with their own icons,
+//! retained C4 and Notes fixtures installed with their own icons,
 //! screenshots and READMEs, their detail pages (a screenshot shown large
 //! too), and Browse with them listed as the index's build lists them
 //! (README, icon, screenshots and README images copied out). Run by hand:
@@ -37,7 +37,7 @@ impl gpui::Render for Shell {
 }
 
 fn tiles() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tiles")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions")
 }
 
 /// The files of seed tile `id` a package would hold for its listing.

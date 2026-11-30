@@ -54,33 +54,32 @@ There is no upload service: an extension's images are files in its folder, packe
 
 ## Make a signing key
 
-Make one key and use it for every version you publish. Use [minisign](https://jedisct1.github.io/minisign/) or [rsign2](https://github.com/jedisct1/rsign2):
+Make keys with Pitwall itself, outside every source repository:
 
 ```bash
-minisign -G
+pitwall catalog setup --directory "$HOME/.config/pitwall-signing"
 ```
 
-This writes the secret key to `~/.minisign/minisign.key`, protected by a password you choose, and the public key to `minisign.pub` in the current folder. You may also leave the password empty.
+The directory must not already exist. Pitwall asks for a password and confirmation, then writes encrypted private keys and matching public files for the publisher, current catalog, next catalog, and review roles. Use the publisher key for your extension packages; the other roles are for operating a catalog. No separate signing tool is needed.
 
-- **Keep the secret key out of every repository**, including private ones. Don't put it in your project folder. Store a backup somewhere safe: if you lose the key, people who installed your tile must explicitly trust a new one.
-- **Publish the public key** where people can find it and you control the page, such as your project's README or website. It is the line that starts with `RW` in `minisign.pub`. People compare it with the key Pitwall shows them.
-- On a build server, keep the key in the server's secret store and give its password in `PITWALL_SIGN_PASSWORD`.
+- **Keep private `.key` files out of every repository** and back them up securely. Losing the publisher key means installed users must explicitly trust a new one.
+- **Publish `publisher.pub`** in your project's README or website so people can compare it with the key Pitwall shows. Its public key starts with `pwp1:`.
+- For unattended commands, supply the password through `PITWALL_SIGN_PASSWORD` in your secret store. Never put a password in a command-line argument.
 
 ## Sign
 
 ```bash
-pitwall extension sign my-tile-0.1.0.pwtile
+pitwall extension sign my-tile-0.1.0.pwtile \
+  --key "$HOME/.config/pitwall-signing/publisher.key"
 ```
 
-`sign` writes `my-tile-0.1.0.pwtile.minisig` beside the package. It uses `~/.minisign/minisign.key`, or the key given with `--key`. A key with a password asks for it, or reads it from `PITWALL_SIGN_PASSWORD`. When it is done, it prints the key id.
+`sign` writes `my-tile-0.1.0.pwtile.pwsig` beside the package. It uses the explicit `--key` path, or `PITWALL_SIGN_KEY`, and asks for the password unless `PITWALL_SIGN_PASSWORD` supplies it. It prints the public key and fingerprint, never the private key.
 
-The signature is in minisign's format, so `minisign -V` can check it. Its untrusted comment carries your public key, so Pitwall can check a first install without being given the key separately. A signature made with plain `minisign -S` also works, but only for updates: it has no public key in it, so Pitwall needs the key it already trusts for that extension.
-
-The trusted comment names the file and the extension's id and version. It is signed, and `minisign -V` shows it.
+Pitwall's versioned signature envelope carries the public key and a standard Ed25519 signature over a package-specific context and the package's exact bytes. The catalog, blocked list and review statements use separate contexts, so their signatures cannot be reused as package signatures. The public key carried by a package enables first-install verification; it does not by itself make the publisher trusted. Catalog and review signatures must match keys already trusted by Pitwall.
 
 ## Pass it on
 
-Send both files, the `.pwtile` and its `.minisig`, and keep them side by side. The person installs it from Settings → Extensions → Install from file…, or with `pitwall extension install <file>`.
+Send both files, the `.pwtile` and its `.pwsig`, and keep them side by side. The person installs it from Settings → Extensions → Install from file…, or with `pitwall extension install <file>`.
 
 To list it in the extensions index for Browse, release both files on GitHub and run `pitwall extension publish` ([Publishing](publishing.md)). The index also needs a `LICENSE` file and a `"description"` in `extension.json`: `pack` tells you when either is missing.
 

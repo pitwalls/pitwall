@@ -1,0 +1,30 @@
+//! No native Git is executed: the Programs harness answers the command.
+use pitwall_extension_test::{Approval, Harness, ProgramOutput};
+
+fn helper() -> Harness {
+    Harness::build(env!("CARGO_MANIFEST_DIR"))
+        .grant("programs")
+        .program("git", ProgramOutput { exit: 0, stdout: "git version 2.50.0".into(), stderr: String::new() })
+}
+
+#[test]
+fn setup_runs_only_after_approval_and_can_retry_a_denial() {
+    let mut tile = helper().setup();
+    assert!(tile.programs_run().is_empty(), "opening Setup runs nothing");
+    tile.approve_programs(Approval::Deny).click_text("Check Git version");
+    assert!(tile.find_text("Git's version check did not complete.").is_some(), "{}", tile.text_snapshot());
+    assert!(tile.programs_run().is_empty());
+    tile.approve_programs(Approval::Once).click_text("Check Git version");
+    assert!(tile.find_text("git version 2.50.0").is_some(), "{}", tile.text_snapshot());
+    assert_eq!(tile.program_approvals().len(), 2);
+    assert_eq!(tile.programs_run().len(), 1);
+}
+
+#[test]
+fn without_the_programs_grant_the_helper_is_not_requested() {
+    let mut tile = Harness::build(env!("CARGO_MANIFEST_DIR")).open("main");
+    tile.click_text("Check Git version");
+    assert!(tile.find_text("Allow Programs").is_some(), "{}", tile.text_snapshot());
+    assert!(tile.program_approvals().is_empty());
+    assert!(tile.programs_run().is_empty());
+}

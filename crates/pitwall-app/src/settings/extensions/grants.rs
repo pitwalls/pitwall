@@ -381,7 +381,7 @@ impl SettingsView {
         }
         let decisions = crate::ui_state::get(cx).extension(&m.id).grants;
         let new = permissions::undecided(m, &decisions).len();
-        let mut col = div().flex().flex_col().gap(px(10.)).pt(px(10.)).border_t_1().border_color(ui.t.line).child(crate::kit::label("Permissions", ui.t.text_3, 11.));
+        let mut col = div().debug_selector(|| "extension-permissions".into()).flex().flex_col().gap(px(10.)).pt(px(10.)).border_t_1().border_color(ui.t.line).child(crate::kit::label("Permissions", ui.t.text_3, 11.));
         if new > 0 {
             let text = if new == 1 { "It asks for a new permission since an update: not granted until you allow it.".to_string() } else { format!("It asks for {new} new permissions since an update: not granted until you allow them.") };
             col = col.child(div().text_size(px(12.)).text_color(ui.t.amber).child(text));
@@ -419,6 +419,9 @@ impl SettingsView {
             col = col.child(row);
             if p.name == permissions::AGENTS_QUEUE && decisions.get(&p.name).is_some_and(|d| d.granted) {
                 col = col.child(self.send_without_asking(ui, m, cx));
+            }
+            if p.name == permissions::AGENTS_ENV && decisions.get(&p.name).is_some_and(|d| d.granted) {
+                col = col.child(Self::env_values(ui, m, cx));
             }
             if p.name == permissions::SHORTCUT && decisions.get(&p.name).is_some_and(|d| d.granted) {
                 for t in m.contributes.tiles.iter().filter(|t| t.shortcut.is_some()) {
@@ -561,43 +564,117 @@ impl SettingsView {
     }
 
     /// Its skill for agents (`agents/SKILL.md`, agent-tools.md §11.11):
-    /// what it says it is for, and the projects whose agents get it (a
-    /// tick each). They get it through their rules from their next apply;
-    /// it is never written into a project's tracked files.
+    /// what it says it is for. Agents get it in the projects it is on for
+    /// ([`Self::projects_view`]) through their rules from their next
+    /// apply; it is never written into a project's tracked files.
     fn skill_view(ui: &Ui, m: &Manifest, cx: &mut Context<Self>) -> Option<Div> {
         let read = crate::extensions::folder_of(&m.id, cx).and_then(|d| pitwall_core::extensions::agent_skill::read(&d, &m.id))?;
         let sel = format!("extension-skill-{}", m.id);
         let col = div().debug_selector(move || sel).flex().flex_col().gap(px(6.)).child(crate::kit::label("Skill for agents", ui.t.text_3, 11.));
-        let skill = match read {
-            Ok(s) => s,
-            Err(why) => return Some(col.child(div().text_size(px(12.)).text_color(ui.t.amber).child(format!("Agents don’t get it: {why}")))),
-        };
+        Some(match read {
+            Ok(skill) => col
+                .child(div().text_size(px(12.5)).text_color(ui.t.text_2).child(skill.description.clone()))
+                .child(crate::kit::hint(format!("Agents get {}’s skill in the projects ticked under Projects, from their next start, with their rules; it stays out of git.", m.name), &ui.t)),
+            Err(why) => col.child(div().text_size(px(12.)).text_color(ui.t.amber).child(format!("Agents don’t get it: {why}"))),
+        })
+    }
+
+    /// The projects it is on for: a tick each, every project ticked until
+    /// the user unticks it (those added later too). Unticked, that
+    /// project's agents get neither its skill for agents nor its
+    /// variables. Shown for an extension with a skill or `agents.env`.
+    pub(super) fn projects_view(ui: &Ui, m: &Manifest, cx: &mut Context<Self>) -> Option<Div> {
+        let skill = m.contributes.tiles.iter().any(|t| t.agents) && crate::extensions::folder_of(&m.id, cx).and_then(|d| pitwall_core::extensions::agent_skill::read(&d, &m.id)).is_some();
+        let env = !m.env_names.is_empty();
+        if !skill && !env {
+            return None;
+        }
         let mut projects: Vec<(String, String)> = crate::extensions::engine(cx).map(|e| e.projects().list().into_iter().map(|p| (p.path, p.display)).collect()).unwrap_or_default();
-        for p in crate::ui_state::get(cx).extension(&m.id).skill_projects {
-            if !projects.iter().any(|(q, _)| *q == p) {
+        for p in crate::extensions::agent_env::projects_off(&m.id, cx) {
+            if !projects.iter().any(|(q, _)| q.trim_end_matches('/') == p.trim_end_matches('/')) {
                 projects.push((p.clone(), p));
             }
         }
-        let mut col = col
-            .child(div().text_size(px(12.5)).text_color(ui.t.text_2).child(skill.description.clone()))
-            .child(crate::kit::hint(format!("Give agents {}’s skill in these projects. They get it from their next start, with their rules; it stays out of git.", m.name), &ui.t));
+        let what = match (skill, env) {
+            (true, true) => "its skill and its variables",
+            (true, false) => "its skill",
+            _ => "its variables",
+        };
+        let sel = format!("extension-projects-{}", m.id);
+        let mut col = div()
+            .debug_selector(move || sel)
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .pt(px(10.))
+            .border_t_1()
+            .border_color(ui.t.line)
+            .child(crate::kit::label("Projects", ui.t.text_3, 11.))
+            .child(crate::kit::hint(format!("{} is on for the projects ticked here, and for projects you add later. Agents started there get {what}; untick a project to keep them out.", m.name), &ui.t));
         if projects.is_empty() {
             col = col.child(crate::kit::hint("No projects yet.", &ui.t));
         }
-        for (path, display) in projects {
-            let on = crate::tiles::agents::skill_in(&m.id, &path, cx);
+        for (path, _) in projects {
+            let on = crate::extensions::agent_env::on_in(&m.id, &path, cx);
+            let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
+            let display = div()
+                .flex()
+                .items_baseline()
+                .gap(px(8.))
+                .min_w_0()
+                .child(div().flex_none().child(name))
+                .child(div().min_w_0().truncate().text_size(px(11.5)).text_color(ui.t.text_3).child(path.clone()));
             let (ext, p) = (m.id.clone(), path.clone());
-            let id = format!("extension-skill-{}-{}", m.id, path);
+            let id = format!("extension-project-{}-{}", m.id, path);
             let sel = id.clone();
             col = col.child(
                 crate::kit::check_row(SharedString::from(id), on, false, div().text_size(px(12.5)).text_color(ui.t.text).child(display), None, &ui.t, cx.listener(move |_, _, _, cx| {
-                    crate::tiles::agents::set_skill_in(&ext, &p, !on, cx);
+                    crate::extensions::agent_env::set_on_in(&ext, &p, !on, cx);
                     cx.notify();
                 }))
                 .debug_selector(move || sel),
             );
         }
         Some(col)
+    }
+
+    /// Under a granted `agents.env`: the variables its component sets on
+    /// agents now, each with its value as agents get it (its settings
+    /// filled in; the agent's name, session and project as placeholders),
+    /// or that it set none yet.
+    fn env_values(ui: &Ui, m: &Manifest, cx: &App) -> Div {
+        let vars = crate::extensions::agent_env::vars_of(m, cx);
+        let sel = format!("extension-env-{}", m.id);
+        let col = div().debug_selector(move || sel).flex().flex_col().gap(px(4.)).pl(px(12.));
+        if vars.is_empty() {
+            return col.child(crate::kit::hint("It hasn’t set any yet.", &ui.t));
+        }
+        let values = crate::extensions::connections::settings_values(&m.id, cx);
+        let shown = |v: &str| {
+            let mut out = v.to_string();
+            for d in m.settings.iter().filter(|d| d.kind != pitwall_core::extensions::SettingKind::Secret) {
+                let key = format!("{{setting:{}}}", d.key);
+                if out.contains(&key) {
+                    let now = values.get(&d.key).cloned().or_else(|| d.default.clone()).unwrap_or_else(|| format!("({} not set)", d.label));
+                    out = out.replace(&key, &now);
+                }
+            }
+            out
+        };
+        let mut col = col.child(crate::kit::hint("Agents started from now on in the projects ticked under Projects get:", &ui.t));
+        for v in vars {
+            col = col.child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .items_center()
+                    .min_w_0()
+                    .child(crate::kit::mono_text(v.name.clone(), &ui.t).text_color(ui.t.text))
+                    .child(crate::kit::mono_text("=", &ui.t).text_color(ui.t.text_3))
+                    .child(div().min_w_0().truncate().child(crate::kit::mono_text(shown(&v.value), &ui.t).text_color(ui.t.text_2))),
+            );
+        }
+        col
     }
 
     /// The footer's Activity button: an extension with an adapter, or

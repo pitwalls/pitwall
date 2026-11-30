@@ -110,6 +110,22 @@ pub enum Command {
     /// it into the running app.
     #[command(subcommand)]
     Extension(ExtensionCmd),
+    /// Set up local signing keys for an extensions catalog, offline.
+    #[command(subcommand)]
+    Catalog(CatalogCmd),
+}
+
+#[derive(Debug, Subcommand, PartialEq)]
+pub enum CatalogCmd {
+    /// Generate four encrypted signing keypairs in a new private directory:
+    /// publisher, index-current, index-next and review. Refuses an existing
+    /// directory. Prompts for a nonempty password twice, or reads
+    /// PITWALL_SIGN_PASSWORD for headless use. Never prints a secret key.
+    Setup {
+        /// A new directory outside your repository, for private keys.
+        #[arg(long)]
+        directory: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand, PartialEq)]
@@ -141,7 +157,7 @@ pub enum ExtensionCmd {
     /// --view it draws a list view tile instead, with a palette command and
     /// a note on your agents' rows. With --service it adds a tiny local server (server.mjs) that Pitwall
     /// keeps running while the extension is on, once the user confirms its
-    /// command. With --template it writes a tile instead: a Rust project
+    /// command. With --template or --program it writes a tile instead: a Rust project
     /// (Cargo.toml, extension.json, src/lib.rs, tests/, README.md, and the
     /// authoring skill for coding agents) built to a WebAssembly component
     /// with the pitwall-extension SDK.
@@ -165,19 +181,24 @@ pub enum ExtensionCmd {
         service: bool,
         /// A tile (a Rust WebAssembly component) from this template: blank
         /// (a counter), list (a checklist an agent can open with items),
-        /// form (a form with a setting, opened with a draft).
-        #[arg(long, value_enum, conflicts_with_all = ["protocol", "view", "service"])]
+        /// form (a form with a setting, opened with a draft), program
+        /// (a Setup view that runs an approved native helper).
+        #[arg(long, value_enum, group = "tile_kind", conflicts_with_all = ["protocol", "view", "service", "program"])]
         template: Option<TileTemplate>,
-        /// With --template: take the SDK from this checkout of Pitwall's
+        /// A tile with a Setup view and a native helper through the public
+        /// Programs SDK. The example checks Git's version after approval.
+        #[arg(long, group = "tile_kind", conflicts_with_all = ["protocol", "view", "service", "template"])]
+        program: bool,
+        /// With --template or --program: take the SDK from this checkout of Pitwall's
         /// repository (path dependencies; relative when the new folder is
         /// inside the checkout) instead of its git URL.
-        #[arg(long, requires = "template", value_name = "CHECKOUT")]
+        #[arg(long, requires = "tile_kind", value_name = "CHECKOUT")]
         sdk: Option<PathBuf>,
-        /// With --template: don't copy the authoring skill into .agents/
+        /// With --template or --program: don't copy the authoring skill into .agents/
         /// and .claude/; AGENTS.md points to the SDK's own copy instead (for
         /// a tile kept inside Pitwall's repository, where copies would
         /// drift).
-        #[arg(long, requires = "template")]
+        #[arg(long, requires = "tile_kind")]
         no_skill: bool,
     },
     /// Develop a tile: build it (`cargo build --release --target
@@ -217,7 +238,7 @@ pub enum ExtensionCmd {
         lines: usize,
     },
     /// Install one Pitwall ships; a tile package (a .pwtile file, with its
-    /// signature beside it as <file>.minisig), installed or, when it is
+    /// signature beside it as <file>.pwsig), installed or, when it is
     /// installed already, updated to it; or (a folder: a path with a `/`)
     /// an extension of tiles from a folder on this computer, as a preview:
     /// copied, unsigned, never updated. A package's signature is checked
@@ -251,16 +272,14 @@ pub enum ExtensionCmd {
         #[arg(long, short)]
         out: Option<PathBuf>,
     },
-    /// Sign a .pwtile with your minisign key: writes <file>.minisig beside
-    /// it, with your public key in its untrusted comment so Pitwall can
-    /// check it without being given the key. Make a key once with
-    /// `minisign -G` (or `rsign generate`); keep the secret key out of any
-    /// repository. A password-protected key asks for its password, or
-    /// reads it from PITWALL_SIGN_PASSWORD. Offline.
+    /// Sign a .pwtile with an encrypted Pitwall signing key, writing
+    /// <file>.pwsig beside it. Make keys with `pitwall catalog setup --directory <dir>` and keep them out
+    /// of repositories. Prompts for the password, or reads
+    /// PITWALL_SIGN_PASSWORD. Offline.
     Sign {
         /// The package.
         file: PathBuf,
-        /// Your minisign secret key (default: ~/.minisign/minisign.key).
+        /// Your encrypted Pitwall key (or set PITWALL_SIGN_KEY).
         #[arg(long)]
         key: Option<PathBuf>,
     },
@@ -268,10 +287,10 @@ pub enum ExtensionCmd {
     /// (extensions/<id>.toml, and authors/<handle>.toml the first time),
     /// beside the file or into your clone of the index with --index-dir,
     /// and prints the link that opens the pull request on GitHub. Release
-    /// the .pwtile and its .minisig on GitHub first. Never pushes or
+    /// the .pwtile and its Pitwall signature on GitHub first. Never pushes or
     /// uploads anything. Offline.
     Publish {
-        /// The signed package (its .minisig beside it).
+        /// The signed package (its .pwsig beside it).
         file: PathBuf,
         /// Its source on GitHub (https://github.com/<owner>/<name>), where
         /// it is released.
@@ -442,6 +461,8 @@ pub enum TileTemplate {
     List,
     /// A form with a setting, opened with a draft.
     Form,
+    /// A Setup view with an explicitly approved native helper.
+    Program,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -1240,6 +1261,25 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("pitwall").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn catalog_setup_requires_an_explicit_destination() {
+        assert!(parse(&["catalog", "setup"]).is_err());
+        assert_eq!(parse(&["catalog", "setup", "--directory", "fixture-keys"]).unwrap().command,
+            Command::Catalog(CatalogCmd::Setup { directory: PathBuf::from("fixture-keys") }));
+    }
+
+    #[test]
+    fn program_starters_accept_tile_options_and_refuse_adapter_options() {
+        let parsed = parse(&["extension", "new", "my-helper", "--program", "--sdk", "/checkout", "--no-skill"]).unwrap();
+        assert!(matches!(parsed.command, Command::Extension(ExtensionCmd::New { program: true, sdk: Some(_), no_skill: true, .. })));
+        for incompatible in [vec!["--service"], vec!["--view"], vec!["--protocol", "2"], vec!["--template", "blank"]] {
+            let mut args = vec!["extension", "new", "my-helper", "--program"];
+            args.extend(incompatible);
+            assert!(parse(&args).is_err(), "{args:?}");
+        }
+        assert!(parse(&["extension", "new", "my-helper", "--sdk", "/checkout"]).is_err());
     }
 
     #[test]

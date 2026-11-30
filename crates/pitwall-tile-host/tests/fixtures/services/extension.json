@@ -7,12 +7,14 @@
   "description": "The tile host's test fixture for net, sql, notify, show, the toolbar and its own server",
   "license": "Apache-2.0",
   "settings": [
+    { "key": "token", "type": "secret", "label": "API key" },
     { "key": "listen", "type": "text", "label": "Listens on", "default": "127.0.0.1:8790" }
   ],
   "permissions": {
     "net": { "reason": "To read items from the example API", "hosts": ["api.example.com"] },
     "notify": "To say when a build fails",
     "show": "To open the failing test's file",
+    "show.browser": "To open a one-time sign-in link in the browser",
     "sql": { "reason": "To keep many notes", "mib": 200 }
   },
   "service": {

@@ -57,6 +57,8 @@
 mod canvas;
 mod files;
 mod widgets;
+mod programs;
+pub use programs::Output as ProgramOutput;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -201,6 +203,7 @@ pub struct Harness {
     /// the files it starts with.
     project: Option<String>,
     project_files: Vec<(String, Vec<u8>)>,
+    programs: programs::Fake,
 }
 
 /// The toolbar button as the tile left it ([`Session::toolbar`]).
@@ -221,8 +224,27 @@ pub struct ToolbarState {
 impl Harness {
     /// The extension in `dir`, already built (its component where its
     /// manifest names it).
+    /// A fake native program. This table is the only execution backend in the harness.
+    pub fn program(mut self, name: &str, output: ProgramOutput) -> Self { self.programs.outputs.insert(name.into(), output); self }
+    /// A fake reply for this exact executable and raw argument vector.
+    /// Overrides the executable-wide `program` reply; no process runs.
+    pub fn program_command<I, S>(self, name: &str, args: I, output: ProgramOutput) -> Self
+    where I: IntoIterator<Item = S>, S: Into<String> {
+        self.program_sequence(name, args, [output])
+    }
+    /// Successive replies for one exact command (for example absent,
+    /// then installed). The last reply remains for future invocations.
+    pub fn program_sequence<I, S>(mut self, name: &str, args: I, outputs: impl IntoIterator<Item = ProgramOutput>) -> Self
+    where I: IntoIterator<Item = S>, S: Into<String> {
+        self.programs.commands.insert((name.into(), args.into_iter().map(Into::into).collect()), outputs.into_iter().collect());
+        self
+    }
+
+    pub fn program_elsewhere(mut self, address: &str) -> Self { self.programs.elsewhere.insert(address.parse().expect("a loopback address")); self }
+    pub fn download_bytes(mut self, url: &str, bytes: Vec<u8>) -> Self { self.programs.downloads.insert(url.into(), bytes); self }
+
     pub fn load(dir: impl AsRef<Path>) -> Harness {
-        Harness { dir: dir.as_ref().to_path_buf(), settings: Vec::new(), secrets: HashMap::new(), grants: Vec::new(), state: None, visible: true, wall: false, stored: BTreeMap::new(), methods: agents::methods(), net: FakeFetcher::new(), own_server: None, project: None, project_files: Vec::new() }
+        Harness { dir: dir.as_ref().to_path_buf(), settings: Vec::new(), secrets: HashMap::new(), grants: Vec::new(), state: None, visible: true, wall: false, stored: BTreeMap::new(), methods: agents::methods(), net: FakeFetcher::new(), own_server: None, project: None, project_files: Vec::new(), programs: programs::Fake::default() }
     }
 
     /// The extension in `dir`, built first with [`build`]. Panics with the
@@ -363,10 +385,20 @@ impl Harness {
         self.start(ViewSpec { content: Some(json_content(&content)), ..ViewSpec::tile(tile) })
     }
 
+    /// Start it with its Setup view open, as its page in the Extensions
+    /// tile shows it (the view `contributes.setup.view` names; its view id
+    /// is that id), and wait for its first frame. Panics when its manifest
+    /// names no Setup view.
+    pub fn setup(self) -> Session {
+        let view = setup_view(&self.dir);
+        self.start(ViewSpec::tile(&view))
+    }
+
     fn start(self, view: ViewSpec) -> Session {
         let data = tempfile::tempdir().expect("a temporary data folder");
         let ext = Extension::load(&self.dir).unwrap_or_else(|e| panic!("{} can't be loaded: {e}", self.dir.display()));
-        let host = TileHost::new(HostConfig { data_dir: data.path().to_path_buf(), secrets: Arc::new(FakeSecrets(self.secrets.clone())), methods: self.methods.clone() }).expect("the tile runtime starts");
+        let secrets = Arc::new(FakeSecrets(std::sync::Mutex::new(self.secrets.clone())));
+        let host = TileHost::new(HostConfig { data_dir: data.path().to_path_buf(), secrets: secrets.clone(), methods: self.methods.clone() }).expect("the tile runtime starts");
         host.set_fetcher(self.net.clone());
         let fs = files::Fs::new(&host, data.path(), self.project.as_deref(), &self.project_files);
         let view = view.in_project(fs.project.clone());
@@ -386,9 +418,12 @@ impl Harness {
         if let Some(info) = service_info(&ext, self.own_server) {
             handle.set_service(info);
         }
+        let programs = self.programs;
         let mut s = Session {
+            programs,
             _data: data,
             host,
+            secrets,
             ext,
             store,
             handle,
@@ -430,6 +465,15 @@ impl Harness {
         };
         s.settle();
         s
+    }
+}
+
+/// The id of the Setup view the manifest in `dir` names.
+fn setup_view(dir: &Path) -> String {
+    let ext = Extension::load(dir).unwrap_or_else(|e| panic!("{} can't be loaded: {e}", dir.display()));
+    match ext.setup_view() {
+        Some(v) => v.to_string(),
+        None => panic!("its extension.json names no Setup view: add \"contributes\": {{\"setup\": {{\"view\": \"setup\"}}}}"),
     }
 }
 
@@ -476,11 +520,11 @@ fn json_content(v: &serde_json::Value) -> ui::Content {
     ui::Content { id: None, json: Some(v.to_string()), bytes: None, call: None, tool: None, caller: None, append: false, large: None }
 }
 
-struct FakeSecrets(HashMap<String, String>);
+struct FakeSecrets(std::sync::Mutex<HashMap<String, String>>);
 
 impl Secrets for FakeSecrets {
     fn secret(&self, _extension: &str, key: &str) -> Option<String> {
-        self.0.get(key).cloned()
+        self.0.lock().unwrap().get(key).cloned()
     }
 }
 
@@ -561,6 +605,8 @@ fn key_paths(f: &Frame) -> Vec<String> {
 
 /// A running tile, with what it has shown, logged and asked for so far.
 pub struct Session {
+    secrets: Arc<FakeSecrets>,
+    programs: programs::Fake,
     _data: tempfile::TempDir,
     host: TileHost,
     ext: Extension,
@@ -730,7 +776,10 @@ impl Session {
                 println!("[tile {:?}] {}", l.level, l.message);
                 self.log.push(l);
             }
-            TileOutput::Ui(r) => self.ui.push(r),
+            TileOutput::Ui(r) => {
+                if let UiRequest::Program(request) = &r { self.program_request(request.clone()); }
+                self.ui.push(r);
+            },
             TileOutput::StateSaved(b) => self.saved = Some(b),
             TileOutput::Stopped(r) => self.stopped = Some(r),
             TileOutput::Preparing => self.preparing = true,
@@ -863,6 +912,7 @@ impl Session {
     /// due meanwhile fire in order, each at its time, while the tile is
     /// shown); on the wall clock by waiting.
     pub fn advance(&mut self, time: Duration) -> &mut Self {
+        self.advance_programs(time);
         if self.clock.is_manual() {
             self.check_running();
             assert!(self.handle.advance(time), "the tile isn't running");
@@ -999,6 +1049,7 @@ impl Session {
                         if input.multiline { " multiline" } else { "" }
                     )
                 }
+                Element::SecretField(s) => format!("secret-field key={:?} set={}", s.key, self.secrets.secret(self.ext.id(), &s.key).is_some()),
                 Element::SearchField(s) => {
                     let text = self.texts.get(&(view.to_string(), paths[i].clone())).filter(|t| !t.is_empty());
                     format!("search-field{}{}", s.placeholder.as_ref().map(|p| format!(" placeholder={p:?}")).unwrap_or_default(), text.map(|t| format!(" text={t:?}")).unwrap_or_default())
@@ -1323,6 +1374,34 @@ impl Session {
         self.settle()
     }
 
+    /// Enter (or remove with `None`) a secret through a host-owned field.
+    /// Unlike `type_text`, the value never becomes an input event.
+    pub fn enter_secret(&mut self, path: &str, value: Option<&str>) -> &mut Self {
+        let field = self.find_key(path).expect("a secure field at this path");
+        let Element::SecretField(spec) = field.node.element else { panic!("that node is not a secure field") };
+        assert!(self.ext.manifest().settings.iter().any(|s| s.key == spec.key && s.kind == pitwall_core::extensions::SettingKind::Secret), "the key must name a declared secret");
+        self.store.protect_secret(&spec.key).expect("the reference-only marker saved before the secret");
+        assert!(value.is_none_or(|v| v.len() <= 4096 && !v.chars().any(char::is_control)), "a secure field takes one line of at most 4096 bytes");
+        let mut secrets = self.secrets.0.lock().unwrap();
+        match value {
+            Some(v) => { secrets.insert(spec.key.clone(), v.to_string()); }
+            None => { secrets.remove(&spec.key); }
+        }
+        drop(secrets);
+        self.handle.send(Event::SecretChanged(ui::SecretChange { key: spec.key, set: value.is_some() }));
+        self.settle()
+    }
+
+    /// Open its Setup view too, as its page in the Extensions tile does
+    /// (view id: the id `contributes.setup.view` names; read it with
+    /// [`Session::find_key_in`] and the other `_in` and `_of` methods).
+    /// The Setup view's id. Panics when its manifest names none.
+    pub fn open_setup(&mut self) -> String {
+        let Some(view) = self.ext.setup_view().map(str::to_string) else { panic!("its extension.json names no Setup view (\"contributes.setup\")") };
+        self.open_view(&view, &view, None);
+        view
+    }
+
     /// Give view `view` new content, as an agent showing something new in
     /// the same place.
     pub fn set_content(&mut self, view: &str, content: serde_json::Value) -> &mut Self {
@@ -1527,9 +1606,27 @@ impl Session {
         self.check_running();
         // A `{setting:KEY}` host of `net` follows the address, as in Pitwall.
         self.handle.set_grants(self.grants_now(&self.ext));
-        self.handle.settings_changed();
+        self.handle.setting_changed(key);
         self.settle()
     }
+
+    /// Commit text in a host-owned setting field. The value is validated
+    /// and saved by the host; no input event carries it to the component.
+    pub fn enter_setting(&mut self, key_path: &str, text: &str) -> Result<&mut Self, String> {
+        let found = self.find_key(key_path).ok_or("No such setting field.")?;
+        let Element::SettingField(field) = found.node.element else { return Err("That node isn't a host-owned setting field.".into()) };
+        let m = self.ext.manifest();
+        let def = m.settings.iter().find(|d| d.key == field.key).ok_or("No such schema key.")?;
+        let net = m.net_setting_hosts.iter().any(|k| k == &field.key);
+        let value = pitwall_core::extensions::setting_fields::check_text(def, text, net)?;
+        if value.is_none() && def.kind == pitwall_core::extensions::SettingKind::Url {
+            if let Some(default) = &def.default { pitwall_core::extensions::setting_fields::check_url(default, net)?; }
+        }
+        Ok(self.set_setting(&field.key, value.as_deref()))
+    }
+
+    /// A setting as saved by the host (without its schema default).
+    pub fn saved_setting(&self, key: &str) -> Option<String> { self.store.settings().get(key).cloned() }
 
     /// Show the tile (after [`Harness::hidden`] or [`Session::hide`]).
     pub fn show(&mut self) -> &mut Self {
@@ -1682,6 +1779,7 @@ impl Session {
     /// with `files.read`, its badges on agents or projects go with
     /// `agents.read` or `projects.read`.
     pub fn revoke(&mut self, name: &str) -> &mut Self {
+        if name == "programs" { self.stop_programs(); }
         self.grants.retain(|g| g != name);
         self.check_running();
         self.handle.set_grants(self.grants_now(&self.ext));

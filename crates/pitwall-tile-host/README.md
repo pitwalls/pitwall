@@ -22,7 +22,7 @@ own compile cache, and the host side of `ui`, `log`, `tasks`, `storage` and
 | `log.wit` | `log` | `debug`, `info`, `warn`, `error` |
 | `tasks.wit` | `tasks` | `timer(ms, repeat)`, `cancel` |
 | `storage.wit` | `storage` | key-value: `get`, `get-many` (≤ 1024 keys, one call), `set`, `delete`, `list`, `usage` (10 MiB) |
-| `settings.wit` | `settings` | `get`, `secret`, `open` |
+| `settings.wit` | `settings` | `get`, typed `set` for ordinary schema values, `secret-set`, legacy `secret`, `open` |
 | `agents.wit` | `agents` | `list` (`agents.read`), `queue-add` (`agents.queue`, ≤ 4 000 characters): the daemon's `agent.list` and `queue.add` through `HostConfig::methods`, called as the extension |
 | `badges.wit` | `badges` | `set`: the whole set of sidebar badges (`"badges": true`), checked and cut here, handed to the app as `UiRequest::Badges` |
 | `asks.wit` | `asks` | `set` (`"asks": true`) and `reply`: questions for the floating control (`UiRequest::Asks`, `UiRequest::AskResult`); answers come back as the `ask-answered` event |
@@ -133,7 +133,11 @@ address is reachable over http without `net`.
 `ExtensionData` (`host.extension_data(id)` or `ExtensionData::new(data_dir,
 id)`): `settings()`, `set_setting(key, Option<&str>)` (values as
 `SettingDef::check_value` returns them; never secrets), `storage_bytes()`,
-`dir()`. After writing a setting, call `handle.settings_changed()`.
+`dir()`. After writing one setting, call `handle.setting_changed(key)`;
+`settings_changed()` is a bulk refresh. The component receives
+`settings-changed(some(key))` or `settings-changed(none)` respectively.
+The component's `settings.set` validates, persists and reports ordinary
+values itself; secret and permission-bearing keys are denied.
 Secrets come from the `Secrets` trait in `HostConfig` (the app's secure
 store; called on the worker thread). The agents' calls go through the
 `Methods` trait (`call(extension, method, params)`: the daemon's method
@@ -222,3 +226,21 @@ load, render, click round trip, storage across restarts, settings and
 `settings-changed`, views with content, hidden start and `save-state`,
 deadline stop, user stop during a hang, tree-limit refusal, panic and
 memory traps, bad manifests and a non-component file.
+
+### Host-owned secure fields and secret references
+
+`secret-field` nodes name a declared secret; the app owns their masked
+input and secure-store writes. Before saving or removing one, call
+`ExtensionData::protect_secret(key)`: it durably marks the key as
+reference-only outside the component's `files/` folder. Failure refuses
+the write. The legacy `settings.secret` getter checks this marker on
+every call and fails closed, including after restart; `secret-set`, the
+host's HTTP resolver and Log redaction still access the trusted backend.
+Untouched legacy keys retain their old value API until its removal.
+
+A header's whole value `secret(key)` or `bearer(key)` is a reference.
+Custom trusted `Fetcher` implementations must use
+`Outgoing::headers_for_send()` immediately before each send/redirect; it
+checks the current explicit host grant before resolving a value. The
+production fetcher and test fake do this. Do not log resolved headers;
+`Outgoing` keeps references and its `Debug` omits host credential state.

@@ -44,7 +44,7 @@ fn files_shots() {
     // A project with the C4 spec's own architecture doc.
     let project = t.path().join("c4-tile");
     std::fs::create_dir_all(project.join("docs")).unwrap();
-    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tiles/c4/tests/fixtures/c4-tile/hla.md"), project.join("docs/hla.md")).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions/c4/documents/c4-tile/hla.md"), project.join("docs/hla.md")).unwrap();
     let project = project.canonicalize().unwrap().to_string_lossy().into_owned();
 
     let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());

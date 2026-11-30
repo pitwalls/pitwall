@@ -213,6 +213,11 @@ pub mod storage {
 /// form and sends [`Event::SettingsChanged`](crate::events::Event) when
 /// they change.
 pub mod settings {
+    /// Whether the declared secret is set, without reading its value.
+    pub fn secret_set(key: &str) -> bool {
+        crate::bindings::pitwall::tile::settings::secret_set(key)
+    }
+
     use super::wit::settings;
     use super::HostError;
 
@@ -236,6 +241,19 @@ pub mod settings {
             settings::SettingValue::Number(n) => Value::Number(n),
             settings::SettingValue::Flag(b) => Value::Flag(b),
         })
+    }
+
+    /// Save an ordinary setting using its schema's type. Secrets and
+    /// grant-bearing settings are denied; place `setting_field` for
+    /// values which grant network or program access. Empty text restores
+    /// the schema default. Every view hears `SettingsChanged(Some(key))`.
+    pub fn set(key: &str, value: Value) -> Result<(), HostError> {
+        let value = match value {
+            Value::Text(s) => settings::SettingValue::Text(s),
+            Value::Number(n) => settings::SettingValue::Number(n),
+            Value::Flag(b) => settings::SettingValue::Flag(b),
+        };
+        settings::set(key, &value).map_err(HostError::from)
     }
 
     /// A `text`, `url` or `choice` setting's value.
@@ -265,12 +283,15 @@ pub mod settings {
     /// The value of `secret` setting `key`, from the system's secure
     /// store; `None` when the user hasn't set it. Keep it in memory only:
     /// never store, log or show it.
+    /// Legacy only: secure-field keys return `Denied`. Use `secret_set`
+    /// and HTTP header references for new Setup views.
     pub fn secret(key: &str) -> Result<Option<String>, HostError> {
         settings::secret(key).map_err(HostError::from)
     }
 
-    /// Open the extension's card in Settings (for a "Set up" button when a
-    /// required setting is missing).
+    /// Open the extension's page in the Extensions tile, at its Setup view
+    /// when it has one ([`SETUP_VIEW`](crate::SETUP_VIEW)); for a "Set up"
+    /// button when something it needs isn't set.
     pub fn open() {
         settings::open();
     }

@@ -99,6 +99,28 @@ fn files_and_pages_open_through_pitwall() {
 }
 
 #[test]
+fn external_links_are_granted_validated_and_redacted() {
+    let mut t = Harness::load(services()).open("main");
+    t.click_key("do/browser");
+    assert!(status(&t).contains("not allowed"));
+    assert!(!t.ui_requests().iter().any(|r| matches!(r, UiRequest::OpenBrowser { .. })));
+    // The existing in-app show grant must not silently widen to an
+    // external app that can take focus.
+    t.grant("show").click_key("do/browser");
+    assert!(status(&t).contains("not allowed"));
+    t.grant("show.browser").click_key("do/browser");
+    assert_eq!(status(&t), "browser: ok");
+    assert!(t.ui_requests().iter().any(|r| matches!(r, UiRequest::OpenBrowser { url } if url.as_str() == "https://example.com/sign-in/one-time-token")));
+    assert!(!format!("{:?}", t.ui_requests()).contains("one-time-token"));
+    assert!(!t.log_text().contains("one-time-token"));
+    let before = t.ui_requests().iter().filter(|r| matches!(r, UiRequest::OpenBrowser { .. })).count();
+    t.click_key("do/browser-bad");
+    assert!(status(&t).contains("must be HTTPS"));
+    assert!(!status(&t).contains("one-time-token"));
+    assert_eq!(t.ui_requests().iter().filter(|r| matches!(r, UiRequest::OpenBrowser { .. })).count(), before);
+}
+
+#[test]
 fn a_file_is_shown_in_the_viewer_with_the_show_grant() {
     let mut t = Harness::load(services()).open("main");
     t.click_key("do/view-file");
@@ -182,4 +204,20 @@ fn a_revoke_drops_the_fetch_on_its_way() {
     reply(Ok(NetResponse { status: 200, headers: vec![], body: b"late".to_vec(), url: "https://api.example.com/items?x=1".into() }));
     t.settle();
     assert_eq!(status(&t), "fetch failed: not allowed to reach api.example.com", "the late answer isn't delivered");
+}
+
+#[test]
+fn secret_headers_are_host_resolved_and_ungranted_destinations_send_nothing() {
+    let mut t = Harness::load(services()).secret("token", "fixture-api-key-91").respond("https://api.example.com/secret", 200, "ok").open("main");
+    t.click_key("do/fetch-secret");
+    assert!(t.requests().is_empty(), "no grant: nothing sent");
+    t.grant("net").click_key("do/fetch-secret");
+    assert_eq!(status(&t), "fetched 200: ok");
+    assert!(t.requests()[0].headers.iter().any(|h| h.name == "Authorization" && h.value == "Bearer fixture-api-key-91"));
+    assert!(!t.text_snapshot().contains("fixture-api-key-91"));
+    t.click_key("do/fetch-secret-other").click_key("do/fetch-secret-unknown");
+    assert_eq!(t.requests().len(), 1, "neither an ungranted host nor an undeclared key is sent");
+    t.click_key("do/log-secret");
+    assert!(!t.log_text().contains("fixture-api-key-91"), "{}", t.log_text());
+    assert!(t.log_text().contains("[redacted]"));
 }

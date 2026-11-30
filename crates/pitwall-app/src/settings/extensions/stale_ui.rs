@@ -38,7 +38,7 @@ impl SettingsView {
     /// its previous setup.
     pub(super) fn stale_notes(&mut self, ui: &Ui, m: &Manifest, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
-        if m.agent_env.is_empty() && !m.actions.iter().any(|a| a.setup) {
+        if m.agent_env.is_empty() && m.env_names.is_empty() && !m.actions.iter().any(|a| a.setup) {
             return out;
         }
         let own = crate::ui_state::get(cx).extension(&m.id).restart_after_update.as_deref().and_then(Restart::parse);

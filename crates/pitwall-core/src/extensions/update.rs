@@ -240,7 +240,7 @@ pub fn backup_of<'a>(old: &'a Manifest, new: &'a Manifest) -> Option<(&'a Manife
 /// Whether an update backs up `old`'s service data: it is on, Pitwall runs
 /// its service here and its data folder has something.
 pub fn backs_up(old: &Manifest, i: &PlanInput) -> bool {
-    i.on && old.service.is_some() && i.service_here && i.has_data
+    i.has_data && (old.programs.is_some() || (i.on && old.service.is_some() && i.service_here))
 }
 
 /// Whether an update starts the service and checks it: it is on and
@@ -253,7 +253,7 @@ pub fn runs_service(old: &Manifest, new: &Manifest, i: &PlanInput) -> bool {
 /// commands: what the review lists and the run follows.
 pub fn plan(old: &Manifest, new: &Manifest, i: &PlanInput) -> Vec<Planned> {
     let mut out = Vec::new();
-    let label = |m: &Manifest| m.service.as_ref().map_or_else(|| "its service".to_string(), |s| s.label.clone());
+    let label = |m: &Manifest| if m.programs.is_some() { "its programs".to_string() } else { m.service.as_ref().map_or_else(|| "its service".to_string(), |s| s.label.clone()) };
     if backs_up(old, i) {
         let (title, lines) = match backup_of(old, new) {
             Some((m, b)) => {
@@ -269,7 +269,7 @@ pub fn plan(old: &Manifest, new: &Manifest, i: &PlanInput) -> Vec<Planned> {
             }
         };
         out.push(Planned { step: Step::Backup, title, lines });
-    } else if i.on && old.service.is_some() && i.service_here {
+    } else if old.programs.is_some() || (i.on && old.service.is_some() && i.service_here) {
         out.push(Planned { step: Step::Backup, title: format!("Stops {} (its data folder is empty: nothing to back up).", label(old)), lines: vec![] });
     }
     let v = |m: &Manifest| m.version.clone().unwrap_or_else(|| "this copy".into());
@@ -719,6 +719,22 @@ mod tests {
         assert_eq!(p[2].lines, ["npm i -g kit-srv@1"]);
         assert!(p[2].title.starts_with("If Kit's server is older than 1.0.0 or isn't installed"), "{}", p[2].title);
         assert_eq!(p[5].lines, ["Claude Code, default: claude plugin add kit#v2 (skipped: Claude Code isn't installed)"]);
+    }
+
+    #[test]
+    fn programs_stop_and_copy_data_even_without_a_managed_service() {
+        let mut old = manifest("");
+        old.service = None;
+        old.programs = Some(super::super::programs::Permission { commands: vec![super::super::programs::Pattern { command: "helper".into(), args: vec![] }], downloads: vec![] });
+        let new = old.clone();
+        let i = PlanInput { service_here: false, ..input(&[]) };
+        let steps = plan(&old, &new, &i);
+        assert_eq!(steps.iter().map(|p| &p.step).collect::<Vec<_>>(), [&Step::Backup, &Step::Install]);
+        assert!(steps[0].title.contains("Stops its programs"));
+        assert_eq!(steps[0].lines, ["/pw/extension-data/kit → /pw/extension-backups/kit/<time>/data"]);
+        assert!(backup_of(&old, &new).is_none(), "programs use a host-owned copy, never an extension command");
+        let empty = PlanInput { has_data: false, ..i };
+        assert_eq!(plan(&old, &new, &empty)[0].step, Step::Backup, "even without data, stop before changing files");
     }
 
     #[test]

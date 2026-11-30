@@ -23,6 +23,7 @@ pub fn run(cmd: &ExtensionCmd) -> Result<(Output, bool), Error> {
         ExtensionCmd::Test { folder } if is_tile_project(folder) => report(crate::tile::test(folder)),
         ExtensionCmd::Test { folder } => report(check::test(folder, None)),
         ExtensionCmd::New { folder, name, template: Some(t), sdk, no_skill, .. } => new_tile(folder, name.as_deref(), *t, sdk.as_deref(), !*no_skill)?,
+        ExtensionCmd::New { folder, name, program: true, sdk, no_skill, .. } => new_tile(folder, name.as_deref(), crate::args::TileTemplate::Program, sdk.as_deref(), !*no_skill)?,
         ExtensionCmd::New { folder, name, protocol, view, service, .. } => {
             let shape = match (view, service) {
                 (_, true) => starter::Shape::Service,
@@ -82,54 +83,39 @@ pub fn pack(folder: &std::path::Path, out: Option<&std::path::Path>) -> Result<O
     Ok(Output { json, human, failed: None })
 }
 
-/// `pitwall extension sign <file> [--key k]`: a minisign signature of the
-/// package's bytes with the author's secret key, written beside it as
-/// `<file>.minisig` with the public key in its untrusted comment, then
-/// checked as Pitwall checks it.
+/// Sign a checked package with an explicitly selected encrypted Pitwall key.
 pub fn sign(file: &std::path::Path, key: Option<&std::path::Path>) -> Result<Output, Error> {
-    use pitwall_core::extensions::package;
-    let bytes = std::fs::read(file).map_err(|e| Error::Server(ErrorBody::new(code::NOT_FOUND, format!("{} can't be read: {e}", file.display()))))?;
+    let key = key.map(std::path::Path::to_path_buf).or_else(|| std::env::var_os("PITWALL_SIGN_KEY").map(std::path::PathBuf::from))
+        .ok_or_else(|| failed("Choose --key or PITWALL_SIGN_KEY. Create keys with `pitwall catalog setup --directory <new-dir>`."))?;
+    if !key.is_file() { return Err(failed(format!("There is no signing key at {}. Create keys with `pitwall catalog setup --directory <new-dir>`, or select yours with --key.", key.display()))); }
+    let password = crate::catalog::password(false).map_err(failed)?;
+    sign_with(file, &key, &password)
+}
+fn sign_with(file: &std::path::Path, key: &std::path::Path, password: &str) -> Result<Output, Error> {
+    use pitwall_core::extensions::{package, signing};
+    use std::io::Read;
+    let opened = std::fs::File::open(file).map_err(|e| Error::Server(ErrorBody::new(code::NOT_FOUND, format!("{} can't be read: {e}", file.display()))))?;
+    let too_large = || failed("The package is larger than 50 MiB. Rebuild it within Pitwall’s package limit before signing.");
+    if opened.metadata().map_err(|e| failed(format!("Cannot check package size: {e}")))?.len() > package::MAX_BYTES { return Err(too_large()); }
+    let mut bytes = Vec::new();
+    opened.take(package::MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|e| failed(format!("Cannot read package: {e}")))?;
+    if bytes.len() as u64 > package::MAX_BYTES { return Err(too_large()); }
     let (m, _) = package::open_bytes(&bytes).map_err(|why| Error::Server(ErrorBody::new(code::BAD_PARAMS, format!("{} isn't a package Pitwall installs, so it isn't signed: {why}", file.display()))))?;
-    let key = match key {
-        Some(k) => k.to_path_buf(),
-        None => std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".minisign/minisign.key")).ok_or_else(|| failed("No --key, and no home folder to look for ~/.minisign/minisign.key in."))?,
-    };
-    if !key.is_file() {
-        return Err(Error::Server(ErrorBody::new(code::NOT_FOUND, format!("There is no secret key at {}: make one with `minisign -G` (keep it out of any repository), or name yours with --key.", key.display()))));
-    }
-    let text = std::fs::read_to_string(&key).map_err(|e| failed(format!("The key {} can't be read: {e}", key.display())))?;
-    // A key without a password, else one with (asked for, or from
-    // PITWALL_SIGN_PASSWORD).
-    let sk = minisign::SecretKeyBox::from_string(&text)
-        .and_then(|b| b.into_unencrypted_secret_key())
-        .or_else(|_| minisign::SecretKeyBox::from_string(&text).and_then(|b| b.into_secret_key(std::env::var("PITWALL_SIGN_PASSWORD").ok())))
-        .map_err(|e| failed(format!("The key {} can't be used: {e}", key.display())))?;
-    let pk = minisign::PublicKey::from_secret_key(&sk).map_err(|e| failed(format!("The key {} can't be used: {e}", key.display())))?;
-    let signer = package::Signer::from_public_key(&pk.to_base64()).map_err(failed)?;
-    let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
-    let trusted = format!("timestamp:{at}\tfile:{name}\tpitwall:{}@{}", m.id, m.version.clone().unwrap_or_default());
-    let sig = minisign::sign(Some(&pk), &sk, std::io::Cursor::new(&bytes), Some(&trusted), Some(&package::signature_comment(&signer))).map_err(|e| failed(format!("Signing failed: {e}")))?;
+    let mut text = String::new();
+    std::fs::File::open(key).and_then(|file| file.take(4097).read_to_string(&mut text)).map_err(|_| failed("The signing key cannot be read as UTF-8."))?;
+    if text.len() > 4096 { return Err(failed("The signing key exceeds 4096 bytes.")); }
+    let sk = signing::decrypt_key(&text, password).map_err(|_| failed("The signing key could not be unlocked. Check the key and password."))?;
+    let signer = package::Signer::from_public_key(&signing::public_key(&sk)).map_err(failed)?;
+    let sig = signing::sign(&sk, signing::Purpose::Package, &bytes).map_err(failed)?;
     let to = package::signature_path(file);
-    let part = to.with_extension("minisig.part");
-    std::fs::write(&part, sig.into_string()).and_then(|()| std::fs::rename(&part, &to)).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        failed(format!("Can't write {}: {e}", to.display()))
-    })?;
-    // Checked as Pitwall will.
+    let parent = to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    let mut part = tempfile::NamedTempFile::new_in(parent).map_err(|e| failed(format!("Cannot stage signature: {e}")))?;
+    use std::io::Write;
+    part.write_all(sig.as_bytes()).and_then(|()| part.as_file().sync_all()).map_err(|e| failed(format!("Cannot write signature: {e}")))?;
+    part.persist(&to).map_err(|e| failed(format!("Cannot publish signature: {}", e.error)))?;
     let back = package::open(file, None).map_err(|why| failed(format!("The signature was written but doesn't check: {why}")))?;
-    if back.signer.as_ref() != Some(&signer) {
-        return Err(failed("The signature was written but names another key."));
-    }
-    let human = format!(
-        "Signed {} {} with key {}: {}\nPublic key (publish it where your users can compare it): {}\nShip both files together; Pitwall checks the signature before it unpacks anything.\n\nFor the extensions index: release both on GitHub, then\n  pitwall extension publish {} --repository https://github.com/<you>/<repo> --author <handle>\n",
-        m.name,
-        m.version.clone().unwrap_or_default(),
-        signer.key_id,
-        to.display(),
-        signer.public_key,
-        file.display()
-    );
+    if back.signer.as_ref() != Some(&signer) { return Err(failed("The signature was written but names another key.")); }
+    let human = format!("Signed {} {} with key {}: {}\nPublic key: {}\nShip both files together; Pitwall checks the signature before unpacking.\n\nFor the extensions index: release both on GitHub, then\n  pitwall extension publish {} --repository https://github.com/<you>/<repo> --author <handle>\n", m.name, m.version.clone().unwrap_or_default(), signer.key_id, to.display(), signer.public_key, file.display());
     Ok(Output { json: json!({ "file": file, "signature": to, "keyId": signer.key_id, "publicKey": signer.public_key, "sha256": back.sha256 }), human, failed: None })
 }
 
@@ -245,7 +231,7 @@ fn install_package(c: &mut pitwall_client::Client, arg: &str, unsigned: bool, ne
     use pitwall_proto::extensions::*;
     use pitwall_proto::{caps, method};
     if arg.starts_with("http://") || arg.starts_with("https://") {
-        return Err(Error::Server(ErrorBody::new(code::UNSUPPORTED, "Installing from an address isn't there yet: download the .pwtile and its .minisig, then run `pitwall extension install <file>`.")));
+        return Err(Error::Server(ErrorBody::new(code::UNSUPPORTED, "Installing from an address isn't there yet: download the .pwtile and its .pwsig, then run `pitwall extension install <file>`.")));
     }
     let file = expand(arg).canonicalize().map_err(|_| Error::Server(ErrorBody::new(code::NOT_FOUND, format!("{arg} isn't there"))))?;
     let bytes = std::fs::read(&file).map_err(|e| Error::Server(ErrorBody::new(code::NOT_FOUND, format!("{arg} can't be read: {e}"))))?;
@@ -341,7 +327,7 @@ mod tests {
     #[test]
     fn install_tells_a_package_from_a_folder() {
         assert!(is_package_arg("./notes-0.1.0.pwtile") && is_package_arg("x.PWTILE") && is_package_arg("~/Downloads/a.pwtile"));
-        assert!(!is_package_arg("./notes") && !is_package_arg("notes") && !is_package_arg("a.pwtile.minisig"));
+        assert!(!is_package_arg("./notes") && !is_package_arg("notes") && !is_package_arg("a.pwtile.pwsig"));
     }
 
     /// The hello fixture packed (the same file twice), signed with a
@@ -370,16 +356,27 @@ mod tests {
         let key = pitwall_core::testing::Signing::new();
         let key_file = t.path().join("test.key");
         std::fs::write(&key_file, key.secret_key_file()).unwrap();
-        let o = sign(&file, Some(&key_file)).unwrap();
+        let o = sign_with(&file, &key_file, pitwall_core::testing::Signing::PASSWORD).unwrap();
         assert_eq!(o.json["keyId"].as_str(), Some(key.signer().key_id.as_str()));
         assert!(package::signature_path(&file).is_file());
         assert_eq!(package::open(&file, None).unwrap().signer, Some(key.signer()));
         // Refused: no key there, not a package, a folder that fails check.
-        assert!(matches!(sign(&file, Some(&t.path().join("nope.key"))), Err(Error::Server(e)) if e.message.contains("minisign -G")));
+        assert!(matches!(sign(&file, Some(&t.path().join("nope.key"))), Err(Error::Server(e)) if e.message.contains("catalog setup")));
         std::fs::write(t.path().join("x.pwtile"), "not a zip").unwrap();
-        assert!(matches!(sign(&t.path().join("x.pwtile"), Some(&key_file)), Err(Error::Server(e)) if e.message.contains("isn't a package")));
+        assert!(matches!(sign_with(&t.path().join("x.pwtile"), &key_file, pitwall_core::testing::Signing::PASSWORD), Err(Error::Server(e)) if e.message.contains("isn't a package")));
         std::fs::write(src.join("tile.wasm"), b"\0asm\x01\0\0\0").unwrap();
         assert!(matches!(pack(&src, None), Err(Error::Server(e)) if e.message.contains("check")));
+    }
+
+    #[test]
+    fn oversized_packages_are_refused_before_reading_the_signing_key() {
+        use pitwall_core::extensions::package;
+        let root = pitwall_core::testing::TempDir::new("cli-sign-size");
+        let file = root.path().join("oversized.pwtile");
+        std::fs::File::create(&file).unwrap().set_len(package::MAX_BYTES + 1).unwrap();
+        let error = sign_with(&file, &root.path().join("never-read.key"), "fixture-only");
+        assert!(matches!(error, Err(Error::Server(error)) if error.message.contains("larger than 50 MiB")));
+        assert!(!package::signature_path(&file).exists());
     }
 
     /// The starter, made and checked as an author would.
@@ -387,7 +384,7 @@ mod tests {
     fn new_then_check_and_test() {
         let t = pitwall_core::testing::TempDir::new("cli-ext");
         let folder = t.path().join("hello-ext");
-        let (o, ok) = run(&ExtensionCmd::New { folder: folder.clone(), name: Some("Hello".into()), protocol: 1, view: false, service: false, template: None, sdk: None, no_skill: false }).unwrap();
+        let (o, ok) = run(&ExtensionCmd::New { folder: folder.clone(), name: Some("Hello".into()), protocol: 1, view: false, service: false, program: false, template: None, sdk: None, no_skill: false }).unwrap();
         assert!(ok);
         assert_eq!((o.json["id"].as_str(), o.json["name"].as_str()), (Some("hello-ext"), Some("Hello")));
         assert!(o.human.contains("pitwall extension check"));
@@ -398,7 +395,7 @@ mod tests {
         let (o, ok) = run(&ExtensionCmd::Test { folder: folder.clone() }).unwrap();
         assert!(ok, "{}", o.human);
         // Made again on the same folder: refused, as bad arguments.
-        let Err(Error::Server(e)) = run(&ExtensionCmd::New { folder, name: None, protocol: 1, view: false, service: false, template: None, sdk: None, no_skill: false }) else { panic!("made twice") };
+        let Err(Error::Server(e)) = run(&ExtensionCmd::New { folder, name: None, protocol: 1, view: false, service: false, program: false, template: None, sdk: None, no_skill: false }) else { panic!("made twice") };
         assert_eq!(e.code, code::BAD_PARAMS);
         // A folder that isn't an extension fails, with exit status 1.
         let (o, ok) = run(&ExtensionCmd::Check { folder: t.path().join("nope") }).unwrap();

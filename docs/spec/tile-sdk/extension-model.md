@@ -97,7 +97,7 @@ The rule for adding to this list stays [14.1](platform-services.md#141-the-rule-
 | The settings form Pitwall generates from the manifest | The Setup view; an extension without one shows only its permissions |
 | `settings.secret` returning a secret's value | Secrets used by reference: a `net` header, a program's environment |
 | `extension.*` acts for actions, the service and connections ("Setup by an agent") | The extension's own `act` tools; install, on, off, update and remove stay |
-| `extensions/demo-inbox`, the Node starter template | The component templates (`pitwall extension new`) |
+| the legacy demo runtime in app assets, the Node starter template | The component templates (`pitwall extension new`) |
 
 Kept as they are: sources and updates from git, npm and the index;
 packages and signatures; grants and Activity; the data folder
@@ -106,6 +106,16 @@ that use an old setup" ([updates.md](../../extensions/updates.md)), now driven b
 environment changes.
 
 ### 15.6 Headless components
+
+**Programs, as built in 8a4.** A live `programs` grant keeps its component
+instance and programs alive while views are hidden or closed. Events and
+network answers continue, hidden timers coalesce to at most one tick per
+second, and hidden views do not render. Turning off the extension or
+permission, update, removal and quit stop native process groups; revoke
+also removes loopback reach and releases this keepalive. Existing toolbar
+keepalive stays as it was. No new generic `background` grant is introduced
+in this step; the broader lifecycle below remains planned.
+
 A component without a tile, or with tiles that aren't shown, may need
 to keep working: poll a service, keep badges and questions current,
 answer agent tools, supervise its programs. So:

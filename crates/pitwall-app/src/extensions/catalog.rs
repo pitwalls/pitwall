@@ -672,8 +672,8 @@ fn outcome(res: Result<(), Refused>) -> Outcome {
     }
 }
 
-/// The repo's `extensions/` (workspace builds and tests).
-const DEV_BUNDLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions");
+/// The app's retained runtime assets (workspace builds and tests).
+const DEV_BUNDLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/extensions");
 
 /// The folder of bundled extensions, like the other things the app ships
 /// (`engineer::find_skills`): `$PITWALL_BUNDLED_EXTENSIONS`; in a macOS
@@ -850,11 +850,13 @@ pub fn remove_one(m: &Manifest, delete_data: bool, cx: &mut App, done: impl FnOn
     let svc = super::service::services(cx);
     svc.update(cx, |s, cx| s.reconcile(cx));
     let stopping = svc.read(cx).stopping(&id);
+    let programs_stopping = super::programs::hold(&id, true, cx);
     // Its service's, and its tiles' storage, settings and database: the
     // same folder (packaging.md §6.5); its tiles stopped with it off.
     let service_data = if delete_data && (m.service.is_some() || !m.contributes.tiles.is_empty()) { super::service::data_dir(&id, cx) } else { None };
     let store = super::secret_store(cx);
     let job = cx.background_executor().spawn(async move {
+        if !super::programs::wait_stopped(&programs_stopping) { return (vec![], Err("Its programs or downloads are still stopping. Its files and data were kept; try Remove again when they have stopped.".into())); }
         let secrets: Vec<String> = accounts.iter().filter_map(|a| store.delete(a).err()).collect();
         let folder = install::remove(&data, &id);
         if let Some(dir) = service_data {
@@ -915,7 +917,7 @@ mod tests {
     fn bundling_lists_the_right_folders() {
         let t = pitwall_core::testing::TempDir::new("ext-stage");
         let dest = t.path().join("extensions");
-        let script = Path::new(DEV_BUNDLE).join("../scripts/stage-extensions.sh");
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/stage-extensions.sh");
         let out = std::process::Command::new("bash").arg(&script).arg(DEV_BUNDLE).arg(&dest).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let mut ids: Vec<String> = std::fs::read_dir(&dest).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -1005,7 +1007,7 @@ mod tests {
         std::fs::write(adapter.join("scripts/a.mjs"), "").unwrap();
         std::fs::write(adapter.join("test/pitwall.json"), "{}").unwrap();
         let dest = t.path().join("out");
-        let script = Path::new(DEV_BUNDLE).join("../scripts/stage-extensions.sh");
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/stage-extensions.sh");
         let out = std::process::Command::new("bash").arg(&script).arg(&src).arg(&dest).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let packed: Vec<String> = pitwall_core::extensions::package::pack(&tile).unwrap().files.into_iter().map(|(n, _)| n).collect();

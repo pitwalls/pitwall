@@ -75,9 +75,9 @@ In tests, `stored(key)` and `stored_json(key)` read what the tile stored, and `H
 
 ## Settings
 
-An extension declares its settings in its manifest's `settings` list. Pitwall draws the form on the extension's card in Settings → Extensions, keeps the values, and tells the tile when they change.
+An extension declares its settings schema in the manifest's `settings` list. Its Setup view draws ordinary controls and places Pitwall's host-owned fields for values that grant access. Pitwall keeps the values and reports changes. Extensions without a Setup view retain the legacy generated form during this preview.
 
-Each setting has a `key`, a `type`, a `label`, and optionally a `default`, a `placeholder` and a `hint` (one line under it). The types:
+Each setting needs a `key` and `type`, with an optional `default`. Legacy `label`, `placeholder`, `hint` and `required` keys are still accepted for the generated form; host-owned fields use the schema key. The types:
 
 | Type | Read with | Drawn as |
 |---|---|---|
@@ -90,11 +90,95 @@ Each setting has a `key`, a `type`, a `label`, and optionally a `default`, a `pl
 
 `settings::get(key)` returns the value as a `Value` (`Text`, `Number` or `Flag`): what the user set, else the manifest's default, else `None`. A secret is never returned by `get`.
 
-`settings::secret(key)` reads a secret from the system's secure store, and returns `None` when the user hasn't set it. Keep a secret in memory only: never store it, log it or show it.
+Use `settings::secret_set(key)` to learn whether a secret is set, and a
+[secure field](components-forms.md#secure-field) in the Setup view to let
+the user enter or remove it. The component receives only
+`Event::SecretChanged { key, set }`, without the value.
 
-`settings::open()` opens the extension's card in Settings, for a "Set up" button when a setting the tile needs is missing.
+For HTTP, reference the secret instead of reading it:
 
-When the user changes a setting, the tile hears `Event::SettingsChanged` and, by default, renders again. The `form` template signs each note with its "Signed as" setting, read while rendering:
+```rust
+let request = net::Request::get("https://api.example.com/items")
+    .bearer("apiKey");
+// Or: .secret_header("X-API-Key", "apiKey")
+```
+
+At the WIT boundary, an entire header value `bearer(apiKey)` means
+`Bearer <value>`; `secret(apiKey)` means the raw value. These two forms
+are reserved for references. Pitwall checks that the key is a declared
+secret and resolves it only for an explicitly granted `net` host,
+immediately before each send, including redirects. A missing secret or
+invalid header value is refused. A denied destination sends nothing;
+the legacy own-server bypass does not authorize secret headers.
+
+Known secret values are redacted from Log lines and request error text.
+A server that echoes a secret in its response can still give that value
+to the component; use hosts you trust with the credential. Ordinary tile
+visuals can imitate a secure field, so enter credentials only through
+Pitwall's field behavior on the extension's page.
+
+The legacy `settings::secret(key)` remains until the adapter migration
+removes it (plan 8c4), but returns `Denied` for a key entered through a
+secure field. Before writing the keychain, Pitwall durably marks that key
+as reference-only in host-owned extension data. A failed marker write
+refuses the secret save. The marker survives restarts, updates, Go back,
+and removing or replacing just the value. Existing legacy keys never
+entered through a secure field keep their old API behavior, so old tiles
+continue working; new extensions should use references.
+
+`settings::open()` opens the extension's page in the Extensions tile, at its Setup view when it has one (below), for a "Set up" button when something the tile needs isn't set.
+
+### The Setup view
+
+An extension can draw its own setup screen: its **Setup view**. Name it in the manifest:
+
+```json
+"contributes": { "setup": { "view": "setup" } }
+```
+
+The extension's page in the [Extensions tile](settings-page.md#an-extension-s-page) then shows, top to bottom: its header (name, version, switch, status), its Setup view, and Pitwall's own parts (permissions, agent tools, Activity, Log). Pitwall draws those parts itself, so a Setup view can't hide or restyle them. An extension without a Setup view shows its header and Pitwall's parts.
+
+The Setup view is an ordinary view of the extension's component (the one its tiles name, so it needs at least one tile). Its view id is the id the manifest gives, and `ViewInfo::tile` is that id too: draw it in `render` like any view (`SETUP_VIEW` is `"setup"`, the usual id). It can use everything a tile can: events, timers, `net`, storage. It is as tall as its content, up to 560 px, then it scrolls inside, and it follows the theme and focus as a tile does. While its first frame is on its way, or while the extension is off, the page shows a placeholder in its place; if the component stops, the page says "Setup stopped" with Restart. It is open while the page shows, and let go when the page closes.
+
+```rust
+fn render(&mut self, view: &str, cx: &mut Cx<Self>) -> impl IntoElement {
+    if view == SETUP_VIEW {
+        return v_flex().gap(px(12.0)).p(px(14.0))
+            .child(text("Hello greets you in its tiles."))
+            .child(key_values().entry("Greeting", self.greeting.clone()))
+            .into_any();
+    }
+    self.main(cx).into_any()
+}
+```
+
+While an extension has a Setup view, Pitwall doesn't draw a form for its settings on its page. In tests, `Harness::setup()` starts it with its Setup view open, and `Session::open_setup()` opens it beside a tile's view.
+
+### Saving settings from a Setup view
+
+The manifest may declare settings with just a key and type. Save ordinary
+settings with `settings::set("greeting", settings::Value::Text("Hi".into()))`.
+The type must match the schema; numbers and choices obey their bounds and
+options, URLs must parse as complete http(s) addresses, and unknown keys
+are refused. Empty text restores a default. Every open view receives
+`Event::SettingsChanged(Some(key))`; `None` means a bulk refresh.
+
+Secrets and settings used in `net` hosts or program patterns cannot be
+changed by the component. Place the host's field instead:
+
+```rust,ignore
+v_flex().child(setting_field("server").placeholder("https://example.com"))
+```
+
+Pitwall owns that field's value and saves it on Enter or blur. A valid URL
+updates the dynamic host of an already-granted network permission. An
+explicit network refusal stays refused. The field cannot edit secrets;
+unknown and secret keys show an error. Program execution is still planned.
+Test a field with `tile.enter_setting("server-field", "https://example.com")`;
+the harness validates and saves it without delivering an input event to
+the component.
+
+When the user changes a setting, the tile hears `Event::SettingsChanged(Some(key))` (`None` for a bulk refresh) and, by default, renders again. The `form` template signs each note with its "Signed as" setting, read while rendering:
 
 ```rust
 {{#include crates/pitwall-cli/templates/tile/form/lib.rs.tmpl#form-setting}}
@@ -163,7 +247,7 @@ When the server is the user's own, name it by a `url` setting instead: `"{settin
 }
 ```
 
-The tile may then reach the host and port of that setting's value: `https://ci.example.com:8443/` allows `ci.example.com:8443`; `http://127.0.0.1:8080` allows this computer on that port. Nothing is allowed while the setting is empty or isn't such an address. The permission screen shows it as "the server in Server address" and, once set, its host. When the user changes the setting, the grant follows the new host and the tile hears `Event::GrantsChanged` and `Event::SettingsChanged`. In the harness, `Harness::build(…).setting("server", "https://ci.example.com")` sets it, and `.serve(|request, reply| …)` answers the tile's requests from a fake server, at once or later (a long poll).
+The tile may then reach the host and port of that setting's value: `https://ci.example.com:8443/` allows `ci.example.com:8443`; `http://127.0.0.1:8080` allows this computer on that port. Nothing is allowed while the setting is empty or isn't such an address. The permission screen shows it as "the server in Server address" and, once set, its host. When the user changes the setting, the grant follows the new host and the tile hears `Event::GrantsChanged` and `Event::SettingsChanged(Some(key))`. In the harness, `Harness::build(…).setting("server", "https://ci.example.com")` sets it, and `.serve(|request, reply| …)` answers the tile's requests from a fake server, at once or later (a long poll).
 
 A request is made on the context, since its answer calls back into the tile:
 
@@ -234,13 +318,15 @@ In tests, `notifications()` lists what it sent.
 
 ## Opening a file or a page
 
-With the `show` permission:
+Files and in-app pages need `show`; the external browser needs its own
+`show.browser` permission. Both start off until the user allows them.
 
 | Call | Does |
 |---|---|
 | `show::file(path, line)` | Opens the file (a whole path) in Pitwall's editor, at the line when given |
 | `show::view(path, line)` | Shows the file in Pitwall's file viewer, scrolled to the line, as an agent's `show_files` does: with its git repository's tree (else its folder's) and git status, in the extension's own viewer window, which opens behind the front window without taking the keyboard. Later calls add tabs to it |
 | `show::web(url)` | Opens the page in a new web tile, in the extension's own browser store. `https` only, `http` only to this computer |
+| `show::browser(url)` | Opens the external browser, which may come forward. Requires the separate `show.browser` permission, off until allowed. Pitwall saves no web location and records no URL in Log, Activity or diagnostics; the browser controls its own history |
 
 None gives the tile anything back. In tests, `ui_requests()` lists them (`OpenFile`, `OpenWeb`, `ViewFile`).
 
@@ -293,7 +379,13 @@ The badge shows only while the tile runs. With `"badge": true`, Pitwall keeps th
 
 In tests, `toolbar()` gives the badge, tooltip and whether the popover is open; `click_toolbar(project)` presses the button and `click_in_popover(key)` clicks inside the popover.
 
-## Its own server
+## Programs and local servers
+
+With the off-by-default `programs` permission, a component asks Pitwall to run a command once or keep a named process group running. Each exact resolved command asks Run, Always or Deny. `programs::Command` builds argv directly, with optional environment references and a folder under `{data}`. Completion is `Event::ProgramFinished`; supervised changes are `Event::ProgramChanged`. A supervised loopback `listen` address gives the component HTTP reach only while that approved program is running. Stop, revoke, off, update, removal and quit end that reach.
+
+`programs::download` fetches a SHA-256-pinned HTTPS file to a new destination under `{data}`, optionally unpacking with the host's bounded readers. Running it still asks. See [Programs and servers](servers.md) for manifest patterns, private one-shot output, limits, lifecycle and harness examples.
+
+## Its own server (legacy)
 
 An extension with a `service` (a program Pitwall keeps running, such as the server its agents talk to) reaches that server from its tile without `net` ([Servers in extensions](servers.md)):
 
@@ -323,7 +415,30 @@ let waiting: Vec<Agent> = agents::list()?.into_iter().filter(|a| a.waiting_on_yo
 agents::queue_add(&waiting[0].id, "Rebase on main and run the tests")?;
 ```
 
-The agents' terminals are never readable, at any grant.
+#### Nudging an agent when something happens
+
+Use `agents::queue_add` to push an event notification to a specific agent. For example, when the extension receives a reply from its service, queue “A reply arrived for item 123; read it through the extension's tool.” The agent does not need to poll the extension to discover the event. Keep the message short, identify the item, and let the agent fetch the current details through the extension's tools.
+
+Pitwall owns delivery through the agent's session. Extensions need no terminal scripts or tmux integration. A successful call means the message was accepted into Next up; it is not a delivery receipt or confirmation that the agent acted on it. Automatic delivery requires both the extension's **send without asking** opt-in and the agent's **Auto-send** setting. It waits until the running agent is Idle or Done and has settled; it does not interrupt Working agents or restart Stopped agents. The user can also send or remove the queued item manually.
+
+Queue once for each relevant event, coalesce bursts, and respect the limits above. Do not repeatedly queue the same event while waiting for a reply. The extension still needs its own supported event source and runtime lifecycle; `queue_add` does not create a webhook receiver or keep an otherwise suspended extension running.
+
+There is no SDK call for reading agents' terminals. Native Programs carry the
+user's OS authority, a separate trust decision described in [Programs and servers](servers.md).
+
+### Variables on agents
+
+With the `agents.env` permission, `agents::set_env(&[(name, value), …])` sets variables on the agents Pitwall starts from now on, in the projects the extension is on for (every project but those unticked on its card). The whole set each time, at most 16; `&[]` sets none. Each name must be one the permission lists ([Permissions](permissions.md#for-authors)). A value is:
+
+- plain text,
+- one of its plain settings, `{setting:KEY}` (its value as the user set it, else its default), never a secret,
+- the agent's own identity, filled in for each agent: `{agent_name}`, `{agent_id}` (its session, kept across restarts) and `{project}` (its project's folder name).
+
+A name it doesn't list, a secret, another placeholder or a brace is `Invalid`, with the reason in its Log, and the set stays as it was. Pitwall keeps the set across restarts and shows it on the extension's card. Agents already running keep what they started with: a new set or a changed setting makes them running agents that use an old setup, restarted as its card's "After its updates" setting says. Agents Pitwall didn't start never get them.
+
+```rust
+agents::set_env(&[("MY_SERVER_URL", "{setting:server}"), ("MY_SESSION", "{agent_id}")])?;
+```
 
 ### Badges
 
@@ -386,7 +501,7 @@ self.sending.hold(text, "Your reply", cx, sending, |d, text, cx| d.post(text, cx
 
 ### In tests
 
-The harness has a fake Pitwall side: `Harness::agent(agent("a1", "web"))` (or `waiting_agent`) adds an agent, `set_agents(…)` changes them and sends `AgentsChanged`, `queued()` lists what the tile queued, `badges()` and `asks()` give its newest sets, `answer(id, &[0])`, `answer_text(id, "…")` and `decline(id)` answer, `reply(id)` says what the tile replied, and `status()` gives the status it reports now (`None` before its first).
+The harness has a fake Pitwall side: `Harness::agent(agent("a1", "web"))` (or `waiting_agent`) adds an agent, `set_agents(…)` changes them and sends `AgentsChanged`, `queued()` lists what the tile queued, `badges()` and `asks()` give its newest sets, `answer(id, &[0])`, `answer_text(id, "…")` and `decline(id)` answer, `reply(id)` says what the tile replied, `agent_env()` gives the variables it sets on agents now, and `status()` gives the status it reports now (`None` before its first).
 
 ```rust
 let mut t = Harness::build(env!("CARGO_MANIFEST_DIR")).grant("agents.read").agent(waiting_agent("a2", "api")).open("main");
@@ -397,11 +512,15 @@ assert_eq!(t.reply("deploy"), Some(None));
 
 ## Not provided
 
-- **Programs, and files outside its project.** `std::fs` fails; use `files`, `storage` or `sql`.
+- **Direct OS file or process access from the component.** Use `files`, `storage`, `sql` or the approved [Programs capability](servers.md).
 - **Raw sockets**, and the network beyond the hosts the manifest names.
-- **Agents' terminals**, at any grant. They carry secrets and prompts.
+- **A terminal-reading host API.** Terminal contents can include secrets and prompts.
 - **Other extensions' data, settings or secrets.**
-- **Background work while hidden**, except a tile kept running for its toolbar badge. Work that must go on belongs in the extension's server.
+- **Unconditional background lifetime.** Toolbar badges can keep a component running; a Programs grant also keeps it available, with hidden timers limited to once a second. Other hidden views follow the normal suspension lifecycle.
+
+These limits describe the component sandbox and host APIs. Approved native
+Programs run as the OS user; the host API restrictions do not confine a helper's
+own file, socket or process access.
 
 ## What comes later
 

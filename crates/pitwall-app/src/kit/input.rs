@@ -197,6 +197,7 @@ pub struct TextInput {
     /// A multi-line input as tall as its box lets it be (at least `rows`).
     fill: bool,
     mono: bool,
+    secure: bool,
     frame: Frame,
     max_len: Option<usize>,
     disabled: bool,
@@ -230,6 +231,7 @@ impl TextInput {
             fill: false,
             grow: None,
             mono: false,
+            secure: false,
             frame: Frame::Boxed,
             max_len: None,
             disabled: false,
@@ -245,6 +247,18 @@ impl TextInput {
             redo: Vec::new(),
             typing: None,
         }
+    }
+
+    /// A host-owned secret field: masked, no copy or surrounding text
+    /// exposed through the platform input handler. Never used for a tile's
+    /// ordinary input nodes.
+    pub fn secure(mut self) -> Self {
+        self.secure = true;
+        self
+    }
+
+    fn displayed_text(&self) -> String {
+        if self.secure { "*".repeat(self.content.len()) } else { self.content.clone() }
     }
 
     /// An empty one-line input with no box (Review's former
@@ -655,12 +669,14 @@ impl TextInput {
     }
 
     fn on_copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.secure { return; }
         if !self.selected.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(self.selected_text().to_string()));
         }
     }
 
     fn on_cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
+        if self.secure { return; }
         if !self.selected.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(self.selected_text().to_string()));
             self.edit(self.selected.clone(), "", cx);
@@ -809,7 +825,9 @@ impl TextInput {
         let i = match line.closest_index_for_position(local, laid.line_height) {
             Ok(i) | Err(i) => i,
         };
-        start + i.min(line.len())
+        let mut offset = (start + i.min(line.len())).min(self.content.len());
+        while !self.content.is_char_boundary(offset) { offset -= 1; }
+        offset
     }
 
     /// Where an offset is drawn, relative to the text origin.
@@ -871,7 +889,7 @@ impl EntityInputHandler for TextInput {
     ) -> Option<String> {
         let r = self.range_from_utf16(&range);
         actual.replace(self.range_to_utf16(&r));
-        Some(self.content[r].to_string())
+        Some(if self.secure { "*".repeat(self.content[r].encode_utf16().count()) } else { self.content[r].to_string() })
     }
 
     fn selected_text_range(
@@ -1029,7 +1047,7 @@ impl Element for Field {
         let (text, color): (String, Hsla) = if empty {
             (f.placeholder.to_string(), t.text_4)
         } else {
-            (f.content.clone(), style.color)
+            (f.displayed_text(), style.color)
         };
         let multiline = f.multiline;
         let marked = f.marked.clone();
@@ -1327,6 +1345,24 @@ impl Render for TextInput {
 mod tests {
     use super::*;
     use gpui::{AppContext, TestAppContext};
+
+    #[gpui::test]
+    fn secure_input_masks_platform_text_and_refuses_copy(cx: &mut TestAppContext) {
+        let (input, cx) = cx.add_window_view(|_, cx| TextInput::new(cx, "key🔑", "API key").secure());
+        cx.update(|window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
+            input.update(cx, |i, cx| {
+                assert_eq!(i.displayed_text(), "*".repeat("key🔑".len()));
+                let mut actual = None;
+                assert_eq!(i.text_for_range(0..5, &mut actual, window, cx), Some("*****".into()));
+                i.select_all_text(cx);
+                i.on_copy(&Copy, window, cx);
+                i.on_cut(&Cut, window, cx);
+                assert_eq!(i.text(), "key🔑");
+                assert_eq!(cx.read_from_clipboard().and_then(|v| v.text()).as_deref(), Some("unchanged"));
+            });
+        });
+    }
 
     #[gpui::test]
     fn edits_and_events(cx: &mut TestAppContext) {

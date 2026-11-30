@@ -350,9 +350,20 @@ fn pad(n: u64) -> u64 {
 /// `dest`: every path is made of plain parts below it, and no link is ever
 /// made. The caller deletes `dest` when this fails.
 pub fn unpack(tgz: &[u8], dest: &Path) -> Result<(), String> {
+    unpack_as(tgz, dest, false)
+}
+
+/// The same bounded tar reader for program downloads: no npm prefix or
+/// skipped source folders. The download installer owns staging/cleanup.
+pub(crate) fn unpack_program(tgz: &[u8], dest: &Path) -> Result<(), String> {
+    unpack_as(tgz, dest, true)
+}
+
+fn unpack_as(tgz: &[u8], dest: &Path, program: bool) -> Result<(), String> {
     std::fs::create_dir(dest).map_err(|e| format!("Can't make {}: {e}", dest.display()))?;
     let mut r = flate2::read::GzDecoder::new(tgz).take(MAX_TAR);
     let (mut files, mut bytes, mut entries) = (0usize, 0u64, 0usize);
+    let mut seen = std::collections::HashSet::new();
     let mut long_name: Option<String> = None;
     let mut pax_path: Option<String> = None;
     loop {
@@ -430,8 +441,17 @@ pub fn unpack(tgz: &[u8], dest: &Path) -> Result<(), String> {
             b'6' => return Err(format!("It has a pipe ({name}), which Pitwall doesn't unpack. Not installed.")),
             other => return Err(format!("It has an entry of a kind Pitwall doesn't unpack ({name}, type {}). Not installed.", other as char)),
         };
-        let parts = inner(&name)?;
-        let skipped = parts.iter().any(|p| SKIPPED.contains(&p.as_str())) || (parts.len() == 1 && parts[0] == MARKER);
+        let parts = if program {
+            let n = name.trim_end_matches('/');
+            if what == "folder" && n == "." {
+                Vec::new()
+            } else {
+                super::downloads::relative_parts(n.trim_start_matches("./"))?
+            }
+        } else {
+            inner(&name)?
+        };
+        let skipped = !program && (parts.iter().any(|p| SKIPPED.contains(&p.as_str())) || (parts.len() == 1 && parts[0] == MARKER));
         if what == "folder" {
             if size != 0 {
                 return Err("It isn't a package Pitwall can unpack (a folder with contents). Not installed.".into());
@@ -448,6 +468,9 @@ pub fn unpack(tgz: &[u8], dest: &Path) -> Result<(), String> {
         if skipped {
             copy_n(&mut r, size + pad(size), None)?;
             continue;
+        }
+        if program && !seen.insert(parts.join("/").to_lowercase()) {
+            return Err(format!("It has {name} twice, apart from upper and lower case."));
         }
         files += 1;
         bytes += size;
@@ -477,6 +500,20 @@ pub fn unpack(tgz: &[u8], dest: &Path) -> Result<(), String> {
         if mode & 0o111 != 0 {
             crate::platform::make_executable(&path).map_err(|e| format!("Can't unpack {name}: {e}"))?;
         }
+    }
+    if program {
+        // Reach gzip's trailer, checking its checksum and the bounded
+        // decompression even when tar ended early. Only tar padding may
+        // follow the end block.
+        let mut tail = [0u8; 8192];
+        loop {
+            let n = r.read(&mut tail).map_err(|e| format!("The downloaded archive is damaged: {e}"))?;
+            if n == 0 { break; }
+            if tail[..n].iter().any(|b| *b != 0) {
+                return Err("The downloaded archive has content after its end.".into());
+            }
+        }
+        if r.limit() == 0 { return Err("The downloaded archive is too large unpacked.".into()); }
     }
     Ok(())
 }

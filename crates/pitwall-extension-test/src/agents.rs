@@ -142,6 +142,16 @@ impl Session {
             .unwrap_or_default()
     }
 
+    /// The variables it sets on agents now (`agents::set_env`, as checked
+    /// by Pitwall: a refused set leaves the one before), as `(name,
+    /// value)` with the values as it wrote them; `None` before it set any.
+    pub fn agent_env(&self) -> Option<Vec<(String, String)>> {
+        self.ui.iter().rev().find_map(|r| match r {
+            UiRequest::AgentEnv(v) => Some(v.iter().map(|v| (v.name.clone(), v.value.clone())).collect()),
+            _ => None,
+        })
+    }
+
     /// The questions it shows in the floating control now (its newest set,
     /// as checked by Pitwall).
     pub fn asks(&self) -> Vec<ui::Ask> {

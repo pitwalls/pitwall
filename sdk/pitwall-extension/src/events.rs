@@ -316,9 +316,9 @@ pub enum Event {
     },
     /// The user changed their appearance settings.
     Theme(Theme),
-    /// The user changed the tile's settings; read them again with
-    /// [`settings`](crate::settings).
-    SettingsChanged,
+    /// A schema setting changed: its key, or `None` for a bulk refresh.
+    /// Read its value again with [`settings`](crate::settings).
+    SettingsChanged(Option<String>),
     /// The user granted or took back permissions; the list is what is
     /// granted now.
     GrantsChanged(Vec<String>),
@@ -363,6 +363,14 @@ pub enum Event {
     /// project: read [`files::project`](crate::files::project) again. Its
     /// watches on the old project ended.
     ProjectChanged(String),
+    /// A secret was saved or removed by the user; its value stays in Pitwall.
+    SecretChanged { key: String, set: bool },
+    /// A supervised native program changed state.
+    ProgramChanged(crate::programs::Changed),
+    /// A one-shot run ended, with redacted output.
+    ProgramFinished(crate::programs::Finished),
+    /// A pinned download finished.
+    DownloadFinished(crate::programs::Downloaded),
 }
 
 /// A listener's event: what the SDK hands a closure made with

@@ -963,6 +963,39 @@ mod tests {
         assert_eq!(env_of(last, "INBOX_AGENT"), None);
     }
 
+    /// A component's variables (`agents.env`): agents started in a project
+    /// the extension is on for get them, filled in for each; agents in a
+    /// project it is off for get none; a changed set makes agents started
+    /// before stale.
+    #[test]
+    fn components_set_variables_only_in_their_projects() {
+        use crate::extensions::env::{TileEnv, Var};
+        let h = Harness::new(vec![]);
+        let (on, off) = (TempDir::new("tile-env-on"), TempDir::new("tile-env-off"));
+        let [p_on, p_off] = [&on, &off].map(|d| d.path().to_string_lossy().into_owned());
+        let env = |url: &str| TileEnv {
+            ext: "kit".into(),
+            vars: vec![Var { name: "KIT_URL".into(), value: "{setting:server}".into() }, Var { name: "KIT_SESSION".into(), value: "{agent_id}".into() }],
+            settings: [("server".to_string(), url.to_string())].into(),
+            projects_off: vec![p_off.clone()],
+        };
+        h.engine.set_tile_env(vec![env("http://127.0.0.1:7001")]);
+        let a = create(&h.engine, req("claude", &p_on, false)).unwrap();
+        create(&h.engine, req("claude", &p_off, false)).unwrap();
+        let env_of = |n: usize, key: &str| h.provider.launched()[n].env.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        assert_eq!(env_of(0, "KIT_URL").as_deref(), Some("http://127.0.0.1:7001"));
+        assert_eq!(env_of(0, "KIT_SESSION"), Some(crate::extensions::name_form(&a.id)));
+        assert_eq!((env_of(1, "KIT_URL"), env_of(1, "KIT_SESSION")), (None, None), "off in that project");
+
+        let stale = |id: &str| h.engine.views().into_iter().find(|v| v.id == id).unwrap().stale_for;
+        assert!(stale(&a.id).is_empty());
+        h.engine.set_tile_env(vec![env("http://127.0.0.1:7002")]);
+        assert_eq!(stale(&a.id), ["kit"], "a new value: started under the old one");
+        restart(&h.engine, &a.id, None).unwrap();
+        assert!(stale(&a.id).is_empty());
+        assert_eq!(env_of(2, "KIT_URL").as_deref(), Some("http://127.0.0.1:7002"));
+    }
+
     /// An agent keeps the extension setup it started under: once that
     /// setup changes (its setup ran with other steps after an update, a
     /// setting its variables use), the running agents started before say

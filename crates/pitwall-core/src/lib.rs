@@ -41,7 +41,7 @@ pub mod usage;
 pub mod vcs;
 pub mod worktrees;
 
-mod platform;
+pub mod platform;
 mod slug;
 
 /// This machine's local sockets (Unix sockets; named pipes reachable only by

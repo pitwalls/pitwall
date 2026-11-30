@@ -61,6 +61,16 @@
 //! starts, through its MCP server: `<extension-id>__open` (the tile's
 //! `"input"` as content, no code needed) and the show tools a tile
 //! declares with [`tools`] (`#[pitwall_extension::tools]`).
+//!
+//! **The Setup view.** An extension's page in Pitwall's Extensions tile
+//! shows its header, then its own Setup view, then Pitwall's parts
+//! (permissions, Activity, Log). Name the view in the manifest,
+//! `"contributes": {"setup": {"view": "setup"}}`, and draw it in
+//! [`Tile::render`] like any view: its view id (and [`ViewInfo::tile`])
+//! is that id, [`SETUP_VIEW`] when you follow the convention. It is an
+//! ordinary view (events, timers, `net`), open while the page shows;
+//! [`settings::open`] opens the page at it. Test it with the harness's
+//! `Harness::setup()`.
 
 // So the WIT glue's paths resolve inside this crate as they do in a tile's.
 extern crate self as pitwall_extension;
@@ -89,15 +99,16 @@ pub mod tools;
 /// [`tools`]). `export!` finds it.
 pub use pitwall_extension_macros::tools;
 pub mod widgets;
+pub mod programs;
 
-pub use element::{button, div, h_flex, icon, icon_button, input, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, Interactive, IntoElement, ParentElement, Text};
+pub use element::{button, div, h_flex, icon, icon_button, input, secret_field, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, SecretField, Interactive, IntoElement, ParentElement, Text};
 pub use blocks::{code_view, diff_view, diff_view_unified, CodeView, DiffView};
 pub use canvas::{canvas, Canvas, TextFont, TextWeight, Viewport};
 pub use group::{agents, asks, badges};
 pub use report::status;
 pub use take_back::TakeBack;
 pub use events::{Blur, Dismissed, Event, Focused};
-pub use widgets::{avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
+pub use widgets::{setting_field, SettingField, avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
 pub use host::{log, settings, storage, ui, HostError, Tone};
 pub use services::{net, notify, service, show, sql, toolbar};
 pub use style::{px, relative, rems, Align, Length, Styled, Token};
@@ -109,9 +120,24 @@ pub use events::{ColumnWidth, LinkClick, Picked, SortChange, SortDirection, Togg
 /// names it (`"world"`).
 pub const WORLD: &str = "pitwall:tile@0.1.0";
 
+/// The Setup view's id by convention: what `"contributes": {"setup":
+/// {"view": "setup"}}` names, and so the view id [`Tile::render`] gets
+/// for it on the extension's page. A manifest may name another id; the
+/// view's id is then that one.
+///
+/// ```ignore
+/// fn render(&mut self, view: &str, cx: &mut Cx<Self>) -> impl IntoElement {
+///     if view == SETUP_VIEW {
+///         return self.setup(cx).into_any();
+///     }
+///     self.main(cx).into_any()
+/// }
+/// ```
+pub const SETUP_VIEW: &str = "setup";
+
 /// Everything a tile usually needs: `use pitwall_extension::prelude::*;`.
 pub mod prelude {
-    pub use crate::element::{button, div, h_flex, icon, icon_button, input, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, Interactive, IntoElement, ParentElement, Text};
+    pub use crate::element::{button, div, h_flex, icon, icon_button, input, secret_field, text, v_flex, AnyElement, Button, Div, Handler, Icon, IconElement, Input, SecretField, Interactive, IntoElement, ParentElement, Text};
     pub use crate::blocks::{code_view, diff_view, diff_view_unified, CodeView, DiffView, Mark};
     pub use crate::canvas::{canvas, Canvas, Label, Paint, Region, Shape, TextFont, TextWeight, Viewport};
     pub use crate::group::agents::{self, Agent};
@@ -119,13 +145,15 @@ pub mod prelude {
     pub use crate::group::badges::{self, Badge, Row};
     pub use crate::report::status;
     pub use crate::take_back::TakeBack;
-    pub use crate::widgets::{avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
+    pub use crate::widgets::{setting_field, SettingField, avatar, badge, banner, bar_chart, breadcrumbs, card, checkbox, chip, confirm_sheet, copyable, disclosure, divider, empty_state, form_row, h_split, kbd, key_values, line_chart, link, number_field, popover, progress, radio_group, relative_time, relative_time_ms, search_field, segmented, skeleton, slider, sparkline, spinner, status_timeline, switch, toolbar, v_split, vertical_divider, Orientation, Placement, SkeletonShape};
     pub use crate::events::{Dismissed, Blur, Click, CodeSelection, Dropped, Event, Focused, Hover, InputChange, KeyPress, LineClick, Pointer, PointerKind, Side, Submit, Theme, ThemeMode};
     pub use crate::host::{log, settings, storage, ui, HostError, Tone};
     pub use crate::services::{net, notify, service, show, sql, toolbar};
     pub use crate::files;
+    pub use crate::programs;
     pub use crate::style::{px, relative, rems, Length, Styled, Token};
     pub use crate::tile::{Content, Cx, SavedState, Tile, Timer, ViewInfo};
+    pub use crate::SETUP_VIEW;
     pub use std::time::Duration;
     pub use crate::components::{choice, column, image_asset, image_data, markdown, menu_button, menu_icon_button, menu_item, select, separator, tab, table, tabs, tree, tree_row, virtual_list, Column, MenuEntry, Rows, TreeRow};
     pub use crate::events::{ColumnWidth, LinkClick, Picked, SortChange, SortDirection, Toggled};

@@ -158,3 +158,53 @@ fn bars_editor_screenshots() {
         cx.capture_screenshot(win.into()).unwrap().save(out.join(format!("bars-editor-{name}.png"))).unwrap();
     }
 }
+
+#[test]
+fn account_usage_placements_persist_without_crossing_isolated_profiles() {
+    use crate::main_screen::workspace::{load, save};
+    let first = pitwall_core::testing::TempDir::new("bars-profile-first");
+    let second = pitwall_core::testing::TempDir::new("bars-profile-second");
+    let work = Item::Usage { provider: "claude".into(), account: Some("fixture-work".into()) };
+    let personal = Item::Usage { provider: "claude".into(), account: Some("fixture-personal".into()) };
+    let mut original = load(first.path());
+    original.bars.set(work.clone(), Place::Bottom);
+    original.bars.set(personal.clone(), Place::Top);
+    original.bars.set(Item::Review, Place::Hidden);
+    original.bars.set(Item::Wall, Place::Bottom);
+    save(first.path(), &original).unwrap();
+    let reopened = load(first.path());
+    assert_eq!(reopened.bars.place(&work, Place::Hidden), Place::Bottom);
+    assert_eq!(reopened.bars.place(&personal, Place::Hidden), Place::Top);
+    assert_eq!(reopened.bars.place(&Item::Review, Place::Top), Place::Hidden);
+    assert_eq!(reopened.bars.place(&Item::Wall, Place::Top), Place::Bottom);
+    let mut other = load(second.path());
+    assert_eq!(other.bars.place(&work, Place::Hidden), Place::Hidden);
+    other.bars.set(work, Place::Top);
+    save(second.path(), &other).unwrap();
+    assert_eq!(load(first.path()).bars, reopened.bars, "another data profile cannot overwrite these choices");
+}
+
+#[cfg(not(windows))]
+#[gpui::test]
+fn capture_opt_in_updates_the_engine_with_its_usage_widget_hidden(cx: &mut TestAppContext) {
+    let h = pitwall_core::testing::Harness::new(vec![]);
+    cx.update(|cx| {
+        crate::kit::init(cx);
+        crate::ui_state::init(None, cx);
+        cx.set_global(crate::main_screen::EngineHandle(h.engine.clone()));
+        set(cx, usage(), Place::Hidden);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| Editor);
+    cx.run_until_parked();
+    assert!(!h.engine.claude_plan_limits());
+    for wanted in [true, false] {
+        let control = cx.debug_bounds("bar-capture").expect("capture control is drawn");
+        cx.simulate_click(control.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(h.engine.claude_plan_limits(), wanted);
+        cx.update(|_, cx| {
+            assert_eq!(crate::ui_state::get(cx).claude_plan_limits, wanted);
+            assert_eq!(crate::ui_state::get(cx).bars.place(&usage(), Place::Top), Place::Hidden);
+        });
+    }
+}

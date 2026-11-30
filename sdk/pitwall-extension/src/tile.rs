@@ -53,7 +53,9 @@ pub trait Tile: Sized + 'static {
     /// shows and its content). Called after the view opens, after a
     /// listener or timer called [`Cx::notify`], and when the tile is shown
     /// again. Keep it quick (under 8 ms; the deadline is 250 ms): read
-    /// state, don't compute it here.
+    /// state, don't compute it here. The Setup view is rendered here too,
+    /// with its own id (`if view == SETUP_VIEW`, see
+    /// [`SETUP_VIEW`](crate::SETUP_VIEW)).
     fn render(&mut self, view: &str, cx: &mut Cx<Self>) -> impl IntoElement;
 
     /// A view was opened (by the user, an agent, or
@@ -79,7 +81,7 @@ pub trait Tile: Sized + 'static {
     /// the theme, settings or grants changed. By default the tile renders
     /// again when the theme, its settings or its grants change.
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {
-        if matches!(event, Event::Theme(_) | Event::SettingsChanged | Event::GrantsChanged(_)) {
+        if matches!(event, Event::Theme(_) | Event::SettingsChanged(_) | Event::SecretChanged { .. } | Event::GrantsChanged(_)) {
             cx.notify();
         }
     }
@@ -228,13 +230,15 @@ impl From<wit::Content> for Content {
 }
 
 /// One open view: a place in the layout showing one of the extension's
-/// tiles.
+/// tiles, or its Setup view on its page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViewInfo {
     /// The view's id, chosen by Pitwall: the tile's id for a tile opened
-    /// once, another for each further place.
+    /// once, another for each further place; the Setup view's id for the
+    /// Setup view.
     pub id: String,
-    /// Which of the manifest's tiles it shows.
+    /// Which of the manifest's tiles it shows; for the Setup view, the id
+    /// `contributes.setup.view` names ([`SETUP_VIEW`](crate::SETUP_VIEW)).
     pub tile: String,
     /// Its content, if it was given any.
     pub content: Option<Content>,
@@ -639,6 +643,7 @@ impl<T: 'static> Cx<T> {
                 disabled,
             }),
             Kind::Icon(i) => wit::Element::Icon(wit::Icon::Named(i.name().to_string())),
+            Kind::SecretField { key, placeholder } => wit::Element::SecretField(wit::SecretField { key, placeholder }),
             Kind::Input(spec) => {
                 // Every field reports its edits, so the SDK knows what it
                 // holds and sends `value` only when it differs.
@@ -1090,7 +1095,7 @@ pub fn handle<T: Tile>(event: wit::Event) -> bool {
                 let theme = cx.theme;
                 tile.on_event(&Event::Theme(theme), cx);
             }
-            wit::Event::SettingsChanged => tile.on_event(&Event::SettingsChanged, cx),
+            wit::Event::SettingsChanged(key) => tile.on_event(&Event::SettingsChanged(key), cx),
             wit::Event::GrantsChanged(g) => {
                 cx.granted = g.clone();
                 tile.on_event(&Event::GrantsChanged(g), cx);
@@ -1116,6 +1121,10 @@ pub fn handle<T: Tile>(event: wit::Event) -> bool {
             wit::Event::ToolCancelled(call) => tile.on_event(&Event::ToolCancelled(call), cx),
             wit::Event::FilesChanged(c) => tile.on_event(&Event::FilesChanged { watch: crate::files::WatchId(c.watch), paths: c.paths }, cx),
             wit::Event::ProjectChanged(view) => tile.on_event(&Event::ProjectChanged(view), cx),
+            wit::Event::SecretChanged(s) => tile.on_event(&Event::SecretChanged { key: s.key, set: s.set }, cx),
+            wit::Event::ProgramChanged(event) => tile.on_event(&Event::ProgramChanged(event.into()), cx),
+            wit::Event::ProgramFinished(event) => tile.on_event(&Event::ProgramFinished(event.into()), cx),
+            wit::Event::DownloadFinished(event) => tile.on_event(&Event::DownloadFinished(event.into()), cx),
         }
         std::mem::take(&mut cx.notified)
     })

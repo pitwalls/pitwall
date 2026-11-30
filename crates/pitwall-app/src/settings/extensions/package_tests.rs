@@ -125,7 +125,7 @@ fn a_package_installs_updates_goes_back_and_is_removed(cx: &mut TestAppContext) 
     std::fs::write(&tampered, &bytes).unwrap();
     std::fs::copy(package::signature_path(&v1), package::signature_path(&tampered)).unwrap();
     let (note, id) = look(&view, &tampered, cx);
-    assert!(id.is_none() && note.as_deref().is_some_and(|n| n.contains("doesn't match the file")), "{note:?}");
+    assert!(id.is_none() && note.as_deref().is_some_and(|n| n.contains("does not match the signed bytes")), "{note:?}");
     assert!(cx.debug_bounds("extension-add-file-note").is_some());
 
     // Unsigned: shown as such, "Install unsigned".

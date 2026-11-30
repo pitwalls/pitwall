@@ -4,13 +4,18 @@
   "name": "Release desk",
   "version": "0.1.0",
   "icon": "inbox",
-  "description": "A test fixture of the agents' questions group: agents, badges, questions and Next up; a status, a shortcut and take-back",
+  "description": "A test fixture of the agents' questions group: agents, badges, questions and Next up; a status, a shortcut, take-back and variables on agents",
   "license": "Apache-2.0",
   "permissions": {
     "agents.read": "To list your agents and show which one it asks about",
     "agents.queue": "To put a prompt in an agent's Next up, waiting for your Send",
-    "shortcut": "To open the release desk from anywhere"
+    "shortcut": "To open the release desk from anywhere",
+    "agents.env": { "reason": "So agents find the release server and say which session they are", "names": ["RELEASE_URL", "RELEASE_AGENT", "RELEASE_SESSION"] }
   },
+  "settings": [
+    { "key": "server", "type": "url", "label": "Release server", "default": "http://127.0.0.1:7300" },
+    { "key": "token", "type": "secret", "label": "Release token" }
+  ],
   "contributes": {
     "tiles": [
       { "id": "main", "title": "Release desk", "icon": "inbox", "wasm": "tile.wasm", "world": "pitwall:tile@0.1.0", "shortcut": "cmd-shift-y" }

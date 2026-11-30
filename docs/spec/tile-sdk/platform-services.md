@@ -97,6 +97,20 @@ The tile gets `ask-answered(ask-answer { id, picks, text, declined })`
 and `agents-changed` (coalesced; only with `agents.read`) as events.
 `queue-add` returns at once (no task): the daemon's checks are
 synchronous.
+
+**Event-driven nudges.** An extension receiving an external event can use
+`queue-add` to notify a specific agent, so the agent need not poll for
+events. The notification should identify the item and the tool to read
+its current details. This is the public SDK path; Pitwall owns session
+delivery. Success acknowledges queue acceptance, not delivery or action.
+Automatic sending requires the extension's send-without-asking opt-in
+and the agent's Auto-send setting. It waits for a settled Idle or Done
+agent, does not interrupt Working agents, and does not restart Stopped
+agents. Existing queue limits apply; authors should coalesce bursts and
+avoid duplicate nudges. Receiving external events still depends on the
+extension's supported event source and runtime lifecycle; this call does
+not grant a background lifetime or an inbound listener.
+
 Pitwall keeps the last set while the tile is suspended or dropped ([2.3](runtime.md#23-lifecycle)),
 so questions stay in the control; an answer to a dropped tile
 instantiates it first. "Open in inbox" on the card becomes "Open
@@ -183,15 +197,18 @@ built only when its trigger happens.
   payments or push.** These need a server, and Pitwall runs none. A
   tile that needs them talks to its own backend through `net`, or brings
   a service ([13](services.md#13-tile-apps-with-a-server)).
-- **Terminal contents, at any grant.** Agents' screens and scrollback
-  carry what passes through them: secrets printed by tools, prompts,
-  approval text, other people's code. A tile that could read them would
-  be a keylogger with a reason field. The same limit holds for adapters
-  [today] and agents' tools ([11.9](agent-tools.md#119-built-in-tiles-same-model)).
+- **A terminal-reading host API.** Agents' screens and scrollback can
+  contain credentials, prompts, approval text and code. No structured
+  host call exposes them to a component or agent tool.
 - **Other tiles' or extensions' data, settings or secrets.**
 - **Credentials**: account logins, tool logins, Pitwall's own settings.
-- **Background work while hidden** for a tile ([2.3](runtime.md#23-lifecycle)): that is a
-  service's job ([13](services.md#13-tile-apps-with-a-server)).
+- **Unconditional background lifetime.** Toolbar badge lifetimes and
+  granted Programs components are kept; Programs' hidden timers are
+  limited to 1 Hz. Other views follow [2.3](runtime.md#23-lifecycle).
+
+These restrictions apply to the sandbox and host APIs. Programs is a
+separate native-authority grant: approved helpers run as the OS user,
+whose file, network and process access the host API does not constrain.
 
 ### 14.5 Files in projects, as built
 Built in #136 (`files.wit`, the SDK's `files` module), for the C4 tile's
@@ -261,6 +278,24 @@ changed only by the user in a **host-drawn field** the Setup view places
   hosts or `programs` patterns. A component that could set them could
   point its own `net` grant, or a confirmed command, anywhere.
 
+**As built (8a a3).** `set` takes a typed `setting-value` (text, number,
+flag); a type mismatch, out-of-range number, unknown choice, invalid URL
+or unknown key is `invalid`. Empty text restores the default. The host
+saves ordinary values before returning success, then sends
+`settings-changed(some(key))` to the component, reaching all open views.
+Legacy bulk refreshes send `settings-changed(none)`. Secret and
+permission-bearing keys return `denied`, as do writes during a read-only
+agent call. The host mirrors the saved value into the app's settings.
+
+A valid host-owned `setting-field` edit updates the dynamic `net` host
+while `net` is granted. It **preserves an explicit permission refusal**:
+editing an address never grants the other hosts declared by the same
+permission. Program-pattern references are classified as grant-bearing
+now; running/confirming programs remains item 8a a4. Legacy UI metadata
+is accepted but not required; the host-owned field uses the schema key,
+not the component's label or value. The legacy generated form retains
+its metadata until 8c4.
+
 **Secrets by reference.** `settings.secret` (which returned the value)
 is removed ([plan](plan.md) 8c4, once Agention 3.0.0 no longer uses it). The component learns only whether a secret is set:
 ```wit
@@ -278,12 +313,30 @@ the component. A service that answers with the secret in its body
 defeats this; that is the service's bug, and the threat model says so
 ([5.5](permissions.md#55-threat-model-and-outside-review)).
 
+**As built (8a a2).** `secret-field` is host-owned, masked, and saves on
+Enter or blur; Paste, Replace and Remove never deliver an input-change
+event. `settings.secret-set` and `secret-changed(key, set)` expose presence
+only. Header references are reserved whole strings `secret(key)` and
+`bearer(key)`, with SDK `Request::secret_header` and `Request::bearer`.
+Only declared secret keys are accepted. A current explicit `net` host
+grant is checked before each send, including redirects; the legacy own
+server exception does not authorize secret headers. Known secret values
+are redacted from Log and request errors. The value-returning legacy
+`settings.secret` remains until 8c4 for untouched legacy keys. A key saved
+or removed through a secure field is durably marked reference-only before
+the keychain write and its raw getter returns `denied`, including after a
+restart or update. Marker errors fail closed; marker persistence failures
+refuse the secret write. Programs' environment references
+come with 8a a4. Arbitrary tile visuals remain capable of imitation, as
+[the threat model](permissions.md#55-threat-model-and-outside-review) notes.
+
 **The Setup view.** One of the component's views, named in the manifest:
 ```json
 "contributes": { "setup": { "view": "setup" } }
 ```
 drawn on the extension's page ([3.12](ui.md#312-the-setup-view-and-host-drawn-fields)) whenever the page is shown,
-with `init`'s view kind `setup`. `settings.open()` opens the page at it.
+with its declared id in `view-opened`'s `tile` field (the usual id is
+`setup`, SDK `SETUP_VIEW`). `settings.open()` opens the page at it.
 It is an ordinary view (any component, events, tasks, `net`, programs),
 held while the page is open and let go as a hidden tile is. An extension
 without a Setup view shows only the host's parts of its page.
@@ -307,3 +360,27 @@ Applied to agents started after the call; agents already running with
 an older set are "running agents that use an old setup"
 ([updates.md](../../extensions/updates.md)), handled as today. The page shows the names and values.
 
+**As built** ([plan](plan.md) 8a a6). "The projects the extension is on
+for" are the ticks on its card (Projects), which also decide where its
+skill for agents goes: every project is ticked, projects added later
+too; an unticked one is kept in `ui.json` (`projectsOff`, which replaced
+the opt-in `skillProjects`, carried over at start). The set is kept in
+`ui.json` (`agentVars`) so agents started before the tile runs again get
+it; `{setting:KEY}` takes the user's value, else the schema's default. A
+set is checked against the names the manifest lists now, so an update
+that drops a name drops that variable. The adapter-era `agentEnv` keeps
+working beside it until [plan](plan.md) 8c3 (its variables win a clash).
+
+
+### 14.7 External browser links (as built)
+
+`show.browser(url)` opens an HTTPS (or loopback HTTP) URL outside Pitwall. Its
+separate `show.browser` permission starts off; opening the external browser may
+activate it, so this does not widen existing `show` grants. Pitwall stores no
+web tile/location and records only a generic Activity line, with no URL in
+Log or Debug/error diagnostics. The browser controls its own history.
+
+This is the generic SDK gap required for one-time program-produced sign-in
+links in plan item8b b3. Components must not log or persist such links themselves.
+Harness tests cover grant isolation, validation and redaction; a headless app
+test opens the link and verifies it never enters saved layout state.

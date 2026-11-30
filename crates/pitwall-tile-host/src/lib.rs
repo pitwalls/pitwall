@@ -28,6 +28,7 @@ pub mod files;
 pub mod frame;
 mod group;
 mod host;
+mod settings_api;
 mod ignore;
 /// Key bindings and the keys Pitwall keeps (shared with the manifest's
 /// shortcuts, in `pitwall-core`).
@@ -37,6 +38,7 @@ pub mod measure;
 pub mod net;
 mod platform;
 mod services;
+pub mod programs;
 pub mod sql;
 mod stdio;
 pub mod widgets;
@@ -63,7 +65,7 @@ pub use worker::TileHandle;
 /// Rust types (generated from `wit/`; each item's WIT doc comment says
 /// what it means).
 pub mod ui {
-    pub use crate::bindings::pitwall::tile::agents::{Agent, AgentState};
+    pub use crate::bindings::pitwall::tile::agents::{Agent, AgentState, EnvVar};
     pub use crate::bindings::pitwall::tile::asks::{Ask, Suggestion};
     pub use crate::bindings::pitwall::tile::badges::{Badge, Row};
     /// A row of a virtual list, table or tree (`Row` is a badge's row).
@@ -159,6 +161,7 @@ pub struct Grants {
     hosts: Vec<pitwall_core::extensions::net::HostPattern>,
     sql_mib: Option<u32>,
     own_server: Option<std::net::SocketAddr>,
+    program_servers: Vec<std::net::SocketAddr>,
 }
 
 impl Grants {
@@ -188,10 +191,15 @@ impl Grants {
         Grants { own_server: addr.filter(|a| a.ip().is_loopback()), ..self }
     }
 
+    /// Only currently running, supervised loopback programs.
+    pub fn with_program_servers(self, addresses: Vec<std::net::SocketAddr>) -> Grants {
+        Grants { program_servers: addresses.into_iter().filter(|a| a.ip().is_loopback()).collect(), ..self }
+    }
+
     /// Where its tiles' requests may go.
     pub fn reach(&self) -> net::Reach {
         let hosts = if self.has(NET_PERMISSION) { self.hosts.clone() } else { vec![] };
-        net::Reach { hosts, own_server: self.own_server }
+        net::Reach { hosts, own_server: self.own_server, programs: self.program_servers.clone(), programs_allowed: self.has(pitwall_core::extensions::permissions::PROGRAMS) }
     }
 
     /// The most its database may take, in bytes.
@@ -204,12 +212,12 @@ impl Grants {
 
     /// These grants without the acting ones (`net` and the tile's own
     /// server, `show`, `notify`, `agents.queue`, `agents.start`,
-    /// `agents.focus`, `files.write`): what an agent's `show`, `present` or `read` call
+    /// `agents.focus`, `agents.env`, `files.write`): what an agent's `show`, `present` or `read` call
     /// runs with (agent-tools.md §11.2).
     pub fn without_acting(&self) -> Grants {
         use pitwall_core::extensions::permissions as p;
-        let acting = [p::NET, p::SHOW, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::FILES_WRITE];
-        Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, ..self.clone() }
+        let acting = [p::NET, p::SHOW, p::SHOW_BROWSER, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::AGENTS_ENV, p::PROGRAMS, p::FILES_WRITE];
+        Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, program_servers: Vec::new(), ..self.clone() }
     }
 
     /// Whether `permission` is granted.
@@ -338,6 +346,13 @@ impl Extension {
         &self.manifest.contributes.tiles
     }
 
+    /// Its Setup view's id (`contributes.setup.view`), when it has one:
+    /// open it with [`ViewSpec::tile`] of this id, on the extension's
+    /// page (ui.md §3.12).
+    pub fn setup_view(&self) -> Option<&str> {
+        self.manifest.contributes.setup.as_ref().map(|s| s.view.as_str())
+    }
+
     /// Its component file.
     pub fn wasm_path(&self) -> &Path {
         &self.wasm
@@ -412,7 +427,7 @@ pub struct ViewSpec {
 
 impl ViewSpec {
     /// Tile `tile` opened once, with no content: its view id is the tile's
-    /// id.
+    /// id. Also the Setup view, by its id ([`Extension::setup_view`]).
     pub fn tile(tile: &str) -> ViewSpec {
         ViewSpec { id: tile.to_string(), tile: tile.to_string(), content: None, project: None }
     }
@@ -446,10 +461,26 @@ pub struct LogLine {
     pub from_host: bool,
 }
 
+/// A browser URL may be a one-time credential. Keep its value out of
+/// generic request diagnostics; only the trusted opener reads it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BrowserUrl(String);
+
+impl BrowserUrl {
+    pub(crate) fn new(url: String) -> Self { Self(url) }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl std::fmt::Debug for BrowserUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("BrowserUrl([redacted])") }
+}
+
 /// Something the tile asked of the UI; the app applies it later (with
 /// `cx.defer`, runtime.md §2.4).
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiRequest {
+    /// An ordinary setting saved by the component; mirror in app state.
+    SettingChanged { key: String, value: Option<String> },
     /// Show a toast, labelled with the extension's name.
     Toast { text: String, tone: ui::Tone },
     /// Open one of its tiles (a tile id from the manifest), or focus a
@@ -481,6 +512,8 @@ pub enum UiRequest {
     OpenFile { path: String, line: Option<u32> },
     /// Open `url` in a new web tile (`show.web`, granted `show`).
     OpenWeb { url: String },
+    /// Open externally, without keeping a web tile or the URL in logs.
+    OpenBrowser { url: BrowserUrl },
     /// A change to its toolbar button (ui.md §3.9).
     Toolbar(ToolbarRequest),
     /// Start its own server again (`service.restart`).
@@ -492,6 +525,12 @@ pub enum UiRequest {
     /// project's files (`files.write`, `files.rename`…; `detail` names
     /// the project and the path), or one that was refused and why.
     Activity { method: String, detail: String, refused: Option<String> },
+    /// The variables it sets on agents now (`agents.set-env`, granted
+    /// `agents.env`): the whole set, checked against the names its
+    /// permission lists and its settings (never a secret).
+    AgentEnv(Vec<pitwall_core::extensions::env::Var>),
+    /// A native program or pinned download, checked at the worker boundary.
+    Program(programs::Request),
 }
 
 /// Rows of a virtual list, table or tree, as the tile returned them for
@@ -708,7 +747,7 @@ impl TileHost {
     /// thread that can't be made; a component that fails to load arrives
     /// as `Stopped(LoadFailed)`.
     pub fn start(&self, ext: &Extension, options: StartOptions, sink: impl FnMut(TileOutput) + Send + 'static) -> Result<TileHandle, LoadError> {
-        if let Some(v) = options.views.iter().find(|v| ext.manifest.contributes.tile(&v.tile).is_none()) {
+        if let Some(v) = options.views.iter().find(|v| ext.manifest.contributes.tile(&v.tile).is_none() && ext.setup_view() != Some(v.tile.as_str())) {
             return Err(LoadError::UnknownTile(v.tile.clone()));
         }
         worker::spawn(self.clone(), ext.clone(), options, Box::new(sink))
@@ -807,6 +846,17 @@ impl Drop for EpochTicker {
 #[cfg(test)]
 mod grants_tests {
     use super::*;
+
+    /// An agent's show, present or read tool must not change the
+    /// environment future agents start with, even if its tile may.
+    #[test]
+    fn show_and_read_calls_cannot_set_agent_variables() {
+        let grants = Grants::new(["agents.env", "agents.read"]);
+        assert!(grants.has("agents.env"), "the tile itself may set them");
+        let call = grants.without_acting();
+        assert!(!call.has("agents.env"));
+        assert!(call.has("agents.read"));
+    }
 
     /// `{setting:KEY}` in `net`'s hosts: the host of the address the user
     /// set, reached once `net` is granted; nothing until it is set.

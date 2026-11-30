@@ -15,7 +15,7 @@ use std::time::Duration;
 use pitwall_core::extensions::index::repo::{self, Checked, EntryReview};
 use pitwall_core::extensions::index::{self, Index};
 use pitwall_core::extensions::npm::{GetError, Http};
-use pitwall_core::extensions::package;
+use pitwall_core::extensions::{package, signing};
 
 /// Downloads over https (ureq, rustls): no credentials or cookies,
 /// redirects only to https (GitHub's release assets redirect to its
@@ -161,22 +161,33 @@ pub fn check(head: &Path, base: Option<&Path>, login: &str, previous: Option<&In
     r
 }
 
-/// A minisign secret key read from `path` (no password, or the one in
-/// environment variable `password_env`).
-pub fn secret_key(path: &Path, password_env: &str) -> Result<minisign::SecretKey, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{} can't be read: {e}", path.display()))?;
-    minisign::SecretKeyBox::from_string(&text)
-        .and_then(|b| b.into_unencrypted_secret_key())
-        .or_else(|_| minisign::SecretKeyBox::from_string(&text).and_then(|b| b.into_secret_key(std::env::var(password_env).ok())))
-        .map_err(|e| format!("{} can't be used: {e}", path.display()))
+/// Read an explicitly selected encrypted Pitwall key. Existing role-specific
+/// password variables take precedence over PITWALL_SIGN_PASSWORD.
+pub fn secret_key(path: &Path, password_env: &str) -> Result<signing::SecretKey, String> {
+    let mut text = String::new();
+    std::fs::File::open(path).and_then(|file| file.take(4097).read_to_string(&mut text)).map_err(|_| "The signing key cannot be read as UTF-8.".to_string())?;
+    if text.len() > 4096 { return Err("The signing key exceeds 4096 bytes.".into()); }
+    let password = signing_password(password_env)?;
+    signing::decrypt_key(&text, &password).map_err(|_| "The signing key could not be unlocked. Check the key and password.".into())
+}
+fn signing_password(variable: &str) -> Result<zeroize::Zeroizing<String>, String> {
+    use std::io::IsTerminal;
+    let password = match std::env::var(variable).or_else(|error| match error { std::env::VarError::NotPresent => std::env::var("PITWALL_SIGN_PASSWORD"), other => Err(other) }) {
+        Ok(password) => zeroize::Zeroizing::new(password),
+        Err(std::env::VarError::NotUnicode(_)) => return Err("The signing password must be UTF-8.".into()),
+        Err(_) => {
+            if !std::io::stdin().is_terminal() { return Err(format!("A signing password is required: use a terminal or set {variable} or PITWALL_SIGN_PASSWORD.")); }
+            zeroize::Zeroizing::new(rpassword::prompt_password("Signing key password: ").map_err(|_| "Could not read the signing key password.".to_string())?)
+        }
+    };
+    if password.is_empty() || password.len() > 4096 { return Err("The signing password must contain 1–4096 UTF-8 bytes.".into()); }
+    Ok(password)
 }
 
-/// A minisign signature of `bytes` by `sk`, its trusted comment naming
-/// `file`.
-pub fn sign(sk: &minisign::SecretKey, bytes: &[u8], file: &str, now: &str) -> Result<String, String> {
-    let pk = minisign::PublicKey::from_secret_key(sk).map_err(|e| e.to_string())?;
-    let trusted = format!("file:{file}\tgenerated:{now}");
-    minisign::sign(Some(&pk), sk, std::io::Cursor::new(bytes), Some(&trusted), Some("pitwall extensions index")).map(|s| s.into_string()).map_err(|e| e.to_string())
+/// Sign an index artifact with its domain-separated Pitwall purpose.
+pub fn sign(sk: &signing::SecretKey, bytes: &[u8], file: &str, _now: &str) -> Result<String, String> {
+    let purpose = match file { "index.json" => signing::Purpose::Index, "blocked.json" => signing::Purpose::Blocked, _ => return Err("Only index.json and blocked.json are catalog signing artifacts.".into()) };
+    signing::sign(sk, purpose, bytes)
 }
 
 /// What a build wrote.
@@ -191,9 +202,9 @@ pub struct Written {
 /// what is there already read as the previous index, every new version
 /// downloaded and checked (and run headless with `run`), then
 /// `index.json` and `blocked.json` signed by `key` and written with their
-/// `.minisig`, and new screenshots under `screens/`. Nothing is written
+/// `.pwsig`, and new screenshots under `screens/`. Nothing is written
 /// unless all of it checks.
-pub fn build(repo_dir: &Path, out: &Path, key: &minisign::SecretKey, http: &dyn Http, now: &str, run: bool) -> Result<Written, Vec<String>> {
+pub fn build(repo_dir: &Path, out: &Path, key: &signing::SecretKey, http: &dyn Http, now: &str, run: bool) -> Result<Written, Vec<String>> {
     let r = repo::load(repo_dir)?;
     let previous = std::fs::read(out.join("index.json")).ok().and_then(|b| index::parse_index(&b).ok());
     let b = repo::build(&r, previous.as_ref(), http, now)?;
@@ -215,7 +226,7 @@ pub fn build(repo_dir: &Path, out: &Path, key: &minisign::SecretKey, http: &dyn 
         write_atomic(&to, bytes).map_err(err)?;
     }
     for (name, bytes, sig) in [("blocked.json", &b.blocked_json, &blocked_sig), ("index.json", &b.index_json, &index_sig)] {
-        write_atomic(&out.join(format!("{name}.minisig")), sig.as_bytes()).map_err(err)?;
+        write_atomic(&out.join(format!("{name}.pwsig")), sig.as_bytes()).map_err(err)?;
         write_atomic(&out.join(name), bytes).map_err(err)?;
     }
     Ok(Written { extensions: b.index.extensions.len(), new_versions: b.checked.iter().map(|c| (c.id.clone(), c.version.clone())).collect(), screens: b.screens.len() })
@@ -230,7 +241,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// signature by review key `key` over the review statement, with `date`;
 /// `reproducible` as the rebuild found. Refused when the key isn't `by`'s
 /// in `maintainers.toml`, or a version that didn't rebuild the same.
-pub fn review(repo_dir: &Path, id: &str, version: &str, by: &str, key: &minisign::SecretKey, date: &str, reproducible: bool) -> Result<(), String> {
+pub fn review(repo_dir: &Path, id: &str, version: &str, by: &str, key: &signing::SecretKey, date: &str, reproducible: bool) -> Result<(), String> {
     if !reproducible {
         return Err("A version is Verified only when it rebuilds to the same component (marketplace.md §7.3).".into());
     }
@@ -239,13 +250,13 @@ pub fn review(repo_dir: &Path, id: &str, version: &str, by: &str, key: &minisign
     let mut e = repo::parse_entry(&text)?;
     let r = repo::load(repo_dir).map_err(|p| p.join("\n"))?;
     let m = r.maintainers.maintainers.iter().find(|m| m.handle == by).ok_or_else(|| format!("{by} isn't in maintainers.toml."))?;
-    let pk = minisign::PublicKey::from_secret_key(key).map_err(|e| e.to_string())?;
-    if pk.to_base64() != m.review_key {
+    let pk = signing::public_key(key);
+    if pk != m.review_key {
         return Err(format!("That key isn't {by}'s review key in maintainers.toml."));
     }
     let v = e.versions.iter_mut().find(|v| v.version == version).ok_or_else(|| format!("{id} has no version {version}."))?;
     let statement = index::review_statement(id, version, &v.sha256);
-    let signature = minisign::sign(Some(&pk), key, std::io::Cursor::new(statement.as_bytes()), Some(statement.trim()), None).map_err(|e| e.to_string())?.into_string();
+    let signature = signing::sign(key, signing::Purpose::Review, statement.as_bytes())?;
     v.review = Some(EntryReview { by: by.into(), date: date.into(), reproducible, signature });
     write_atomic(&path, repo::entry_toml(&e).as_bytes()).map_err(|e| e.to_string())
 }

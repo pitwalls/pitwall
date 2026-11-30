@@ -94,6 +94,16 @@ pub mod net {
             self
         }
 
+        /// Send a declared secret as this header, filled in by Pitwall.
+        pub fn secret_header(self, name: impl Into<String>, key: &str) -> Request {
+            self.header(name, format!("secret({key})"))
+        }
+
+        /// Send `Authorization: Bearer <secret>`, filled in by Pitwall.
+        pub fn bearer(self, key: &str) -> Request {
+            self.header("Authorization", format!("bearer({key})"))
+        }
+
         /// The body.
         pub fn body(mut self, body: impl Into<Vec<u8>>) -> Request {
             self.body = Some(body.into());
@@ -574,7 +584,8 @@ pub mod notify {
 
 /// Show the user a file or a page in Pitwall. The manifest asks for
 /// `show`, which the user turns on; without it, [`HostError::Denied`].
-/// These only show: the tile gets nothing back.
+/// These only show: the tile gets nothing back. External browser links
+/// use the separate `show.browser` grant, as [`show::browser`] describes.
 pub mod show {
     use crate::HostError;
 
@@ -588,6 +599,14 @@ pub mod show {
     /// tile.
     pub fn web(url: &str) -> Result<(), HostError> {
         super::wit::show::web(url).map_err(HostError::from)
+    }
+
+    /// Open an HTTPS (or loopback HTTP) link in the external browser.
+    /// Pitwall keeps no tile, location or URL in its logs. The browser
+    /// controls its own history and may come forward. Requires the separate
+    /// `show.browser` permission, off until the user allows it.
+    pub fn browser(url: &str) -> Result<(), HostError> {
+        super::wit::show::browser(url).map_err(HostError::from)
     }
 
     /// Show the file at `path` (absolute) in Pitwall's file viewer,

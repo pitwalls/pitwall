@@ -65,9 +65,11 @@ folder and turn it on. Its threads show in the inbox (⌘I). Edit, press
   `test/pitwall.json`.
 
 The full specification, with every limit, is
-[`docs/spec/extensions.md`](../spec/extensions.md). Two extensions in
-this repository are worth reading: [`extensions/demo-inbox`](../../extensions/demo-inbox/)
-(a fake adapter with made-up threads) and
-[`extensions/agention`](../../extensions/agention/) (a real service as a
-tile, with settings, a secret, setup actions, a local server Pitwall keeps
-running, and a fake server for its tests).
+[`docs/spec/extensions.md`](../spec/extensions.md). The independently maintained
+[Agention source](https://github.com/pitwalls/pitwall-agention),
+[Notes source](https://github.com/pitwalls/pitwall-notes), and
+[C4 source](https://github.com/pitwalls/pitwall-c4) use the public SDK and harness.
+The legacy [demo adapter runtime](../../crates/pitwall-app/assets/extensions/demo-inbox/adapter.mjs)
+stays in the app’s assets until adapter support is removed. Main keeps the SDK,
+starters, generic host and compatibility fixtures; it does not build these three
+extensions from authoring sources.

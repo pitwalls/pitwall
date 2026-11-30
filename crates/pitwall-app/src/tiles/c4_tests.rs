@@ -1,4 +1,4 @@
-//! The C4 seed tile (tiles/c4, its committed tile.wasm) end to end,
+//! The C4 seed tile (the retained opaque compatibility component) end to end,
 //! headless (GPUI's test platform): an agent calls `c4__show` through
 //! Pitwall's MCP server, as `pitwall-cli mcp` passes it on. The tools list
 //! has it; a call with `where: right` draws the diagram right of the
@@ -85,10 +85,10 @@ fn call(s: &Arc<Server>, name: &str, arguments: Value, cx: &mut TestAppContext) 
 
 /// The C4 tile as committed: its manifest, input schema and tile.wasm.
 pub(super) fn copy_c4(to: &Path) {
-    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tiles/c4");
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions/c4");
     std::fs::create_dir_all(to).unwrap();
     for f in ["extension.json", "input.schema.json", "tile.wasm"] {
-        std::fs::copy(from.join(f), to.join(f)).unwrap_or_else(|e| panic!("tiles/c4/{f}: {e}"));
+        std::fs::copy(from.join(f), to.join(f)).unwrap_or_else(|e| panic!("C4 compatibility fixture/{f}: {e}"));
     }
 }
 

@@ -16,6 +16,10 @@
 
 mod group;
 pub(crate) use group::*;
+mod privacy;
+pub use privacy::{private_dir, publish_dir_new};
+mod publish;
+pub(crate) use publish::rename_new;
 
 #[cfg(unix)]
 mod unix;

@@ -150,7 +150,7 @@ fn blocks_shots() {
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).unwrap();
     // `PITWALL_C4_TILE=<folder>`: instead, the C4 demo tile built from
-    // tiles/c4/examples/shop_tile.rs, in a folder with its manifest (id
+    // a standalone C4 example in a folder with its manifest (id
     // `c4-demo`, tile `main`).
     let c4 = std::env::var("PITWALL_C4_TILE").ok().map(PathBuf::from);
     let ext: &'static str = if c4.is_some() { "c4-demo" } else { "blocks" };

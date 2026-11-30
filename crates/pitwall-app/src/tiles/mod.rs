@@ -61,6 +61,11 @@ mod guard_tests;
 mod guard_shots;
 pub mod render;
 pub mod shortcuts;
+pub mod setting_field;
+#[cfg(test)]
+mod setting_field_tests;
+#[cfg(test)]
+mod setting_field_shots;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -196,6 +201,8 @@ pub struct Tiles {
     /// Extensions whose component runs without a view, for their toolbar
     /// badge ([`Tiles::keep`]): never suspended or dropped.
     kept: BTreeSet<String>,
+    /// Components kept by the live programs grant, independently of toolbar badges.
+    program_kept: BTreeSet<String>,
     /// Agents' calls by extension: ids, items per agent, the items the
     /// user edited, the rate (kept while the app runs, also across the
     /// component's restarts).
@@ -268,7 +275,7 @@ pub fn tiles(cx: &mut App) -> Entity<Tiles> {
             })
             .detach();
         }
-        Tiles { host: None, data_dir: None, tx, running: HashMap::new(), next_gen: 1, secrets: Arc::new(AppSecrets { store, accounts: Mutex::new(HashMap::new()) }), seq: 0, methods: Default::default(), agents_seen: 0, next_req: 0, kept: BTreeSet::new(), calls: HashMap::new(), waiting: HashMap::new(), pending: HashMap::new(), origins: HashMap::new(), last_present: HashMap::new(), hints: HashMap::new(), view_projects: HashMap::new() }
+        Tiles { host: None, data_dir: None, tx, running: HashMap::new(), next_gen: 1, secrets: Arc::new(AppSecrets { store, accounts: Mutex::new(HashMap::new()) }), seq: 0, methods: Default::default(), agents_seen: 0, next_req: 0, kept: BTreeSet::new(), program_kept: BTreeSet::new(), calls: HashMap::new(), waiting: HashMap::new(), pending: HashMap::new(), origins: HashMap::new(), last_present: HashMap::new(), hints: HashMap::new(), view_projects: HashMap::new() }
     });
     cx.set_global(Handle(e.clone()));
     // Turned off: its component stops at once (runtime.md §2.3).
@@ -290,6 +297,7 @@ pub fn tiles(cx: &mut App) -> Entity<Tiles> {
                 cx.emit(group::MarksChanged);
                 cx.defer(crate::float::sync);
                 t.kept.remove(&id);
+                t.program_kept.remove(&id);
                 t.fail_waiting(&id, "it was turned off");
                 cx.notify();
             }
@@ -454,14 +462,17 @@ pub fn service_info(m: &Manifest, cx: &App) -> Option<ui::ServiceInfo> {
     Some(ui::ServiceInfo { state, address, version, why })
 }
 
-/// The view spec of view `view` of `m`: a tile's own view, or its toolbar
-/// popover ([`POPOVER_VIEW`], of the tile its manifest names).
+/// The view spec of view `view` of `m`: a tile's own view, its toolbar
+/// popover ([`POPOVER_VIEW`], of the tile its manifest names), or its
+/// Setup view.
 fn spec_of(m: &Manifest, view: &str) -> Option<ViewSpec> {
     if view == POPOVER_VIEW {
         let pitwall_core::extensions::toolbar::Action::Popover { tile, .. } = &m.contributes.toolbar.as_ref()?.action else { return None };
         return Some(ViewSpec { id: view.to_string(), tile: tile.to_string(), content: None, project: None });
     }
-    m.contributes.tile(view).map(|_| ViewSpec::tile(view))
+    // Its Setup view, on its page (ui.md §3.12), is a view like a tile's.
+    let setup = m.contributes.setup.as_ref().is_some_and(|s| s.view == view);
+    (m.contributes.tile(view).is_some() || setup).then(|| ViewSpec::tile(view))
 }
 
 /// Secrets from the app's secure store: each running extension's secret
@@ -494,6 +505,19 @@ impl Tiles {
         };
         self.host = Some(made.clone());
         made
+    }
+
+    /// Program replies are tied to the component generation that asked.
+    pub fn program_reply(&self, id: &str, generation: u64, reply: pitwall_tile_host::programs::Reply) {
+        if let Some(h) = self.running.get(id).filter(|r| r.gen == generation).and_then(|r| r.handle.as_ref()) { h.program_reply(reply); }
+    }
+
+    pub fn program_secrets(&self, id: &str) -> Arc<dyn pitwall_core::extensions::programs::supervisor::Secrets> {
+        struct Scoped { id: String, secrets: Arc<AppSecrets> }
+        impl pitwall_core::extensions::programs::supervisor::Secrets for Scoped {
+            fn get(&self, key: &str) -> Option<String> { pitwall_tile_host::Secrets::secret(self.secrets.as_ref(), &self.id, key) }
+        }
+        Arc::new(Scoped { id: id.into(), secrets: self.secrets.clone() })
     }
 
     /// Extension `id`'s component, if it was started.
@@ -765,7 +789,7 @@ impl Tiles {
         self.origins.remove(&(id.to_string(), view.to_string()));
         self.view_projects.remove(&(id.to_string(), view.to_string()));
         self.hints.remove(&(id.to_string(), view.to_string()));
-        if r.views.is_empty() && !self.kept.contains(id) {
+        if r.views.is_empty() && !self.kept.contains(id) && !self.program_kept.contains(id) {
             // Its badges and questions go with it.
             self.running.remove(id);
             cx.emit(group::MarksChanged);
@@ -863,6 +887,11 @@ impl Tiles {
         }
         r.hidden_seq += 1;
         if !now {
+            if self.program_kept.contains(id) {
+                r.suspended = false;
+                if let Some(h) = &r.handle { h.set_visible(false); }
+                return;
+            }
             self.time_hiding(id, cx);
             return;
         }
@@ -898,7 +927,7 @@ impl Tiles {
     /// and hasn't been shown since: whether it was. One kept for its
     /// badge is neither suspended nor dropped.
     fn hidden_step(&mut self, id: &str, gen: u64, seq: u64, step: Hidden, cx: &mut Context<Self>) -> bool {
-        if self.kept.contains(id) {
+        if self.kept(id) {
             return false;
         }
         let Some(r) = self.running.get_mut(id).filter(|r| r.gen == gen && r.hidden_seq == seq && r.shown.is_empty()) else { return false };
@@ -958,11 +987,11 @@ impl Tiles {
     /// with its open views.
     pub fn restart(&mut self, id: &str, cx: &mut Context<Self>) {
         let (views, shown) = self.running.remove(id).map(|r| (r.views, r.shown)).unwrap_or_default();
-        if !views.is_empty() || self.kept.contains(id) {
+        if !views.is_empty() || self.kept(id) {
             self.start(id, views, None, cx);
             // The views shown stay shown: drawn as soon as it starts.
-            if let Some(r) = self.running.get_mut(id) {
-                r.shown = shown;
+            if let Some(n) = self.running.get_mut(id) {
+                n.shown = shown;
             }
         }
         cx.notify();
@@ -988,10 +1017,33 @@ impl Tiles {
         cx.notify();
     }
 
+    /// The live programs grants keep their components without forcing
+    /// hidden views to render. Other keep reasons (toolbar badges) stay.
+    pub fn keep_programs(&mut self, ids: BTreeSet<String>, cx: &mut Context<Self>) {
+        let gained: Vec<String> = ids.difference(&self.program_kept).cloned().collect();
+        let lost: Vec<String> = self.program_kept.difference(&ids).cloned().collect();
+        self.program_kept = ids;
+        for id in gained {
+            if !self.running.contains_key(&id) { self.start(&id, BTreeSet::new(), None, cx); }
+            else if self.running.get(&id).is_some_and(|r| r.state == State::Dropped) {
+                let state = self.running.get_mut(&id).and_then(|r| r.saved.take());
+                self.revive(&id, state, cx);
+            }
+            if let Some(r) = self.running.get_mut(&id) {
+                r.suspended = false;
+                r.hidden_seq += 1;
+                if let Some(h) = &r.handle { h.set_visible(!r.shown.is_empty()); }
+            }
+        }
+        for id in lost {
+            if !self.kept.contains(&id) && self.running.get(&id).is_some_and(|r| r.shown.is_empty()) { self.time_hiding(&id, cx); }
+        }
+    }
+
     /// Bench and tests: whether extension `id`'s component is kept for its
     /// badge.
     pub fn kept(&self, id: &str) -> bool {
-        self.kept.contains(id)
+        self.kept.contains(id) || self.program_kept.contains(id)
     }
 
     /// Send each running component its server's state.
@@ -1039,6 +1091,20 @@ impl Tiles {
         self.settings_changed(id);
     }
 
+    /// Persist the secure-field boundary before writing to the keychain.
+    /// The worker's legacy getter checks this same host-owned marker on
+    /// every call, so no delayed UI-state save or message can reopen it.
+    pub fn protect_secret(&mut self, id: &str, key: &str, cx: &App) -> Result<(), String> {
+        self.host(cx)?.extension_data(id).protect_secret(key).map_err(|_| "The secret's protection could not be saved. Nothing was changed.".to_string())
+    }
+
+    /// One declared secret changed: keep the legacy bulk refresh and
+    /// send only its key and presence to the component.
+    pub fn secret_changed(&mut self, id: &str, key: &str, set: bool, cx: &mut Context<Self>) {
+        self.secrets_changed(id, cx);
+        self.send(id, ui::Event::SecretChanged(ui::SecretChange { key: key.to_string(), set }));
+    }
+
     /// Give each running component its grants as they are now, when they
     /// changed since it was last told (permissions.md §5.4): a switch on
     /// the card, a permission an update added allowed there, a setting
@@ -1066,7 +1132,7 @@ impl Tiles {
         // Where it may reach can follow a setting (a `{setting:KEY}` host
         // of `net`, its server's address): its grants again, first.
         self.sync_grants(cx);
-        self.settings_changed(id);
+        if let Some(h) = self.running.get(id).and_then(|r| r.handle.as_ref()) { h.setting_changed(key); }
         Ok(())
     }
 
@@ -1154,7 +1220,10 @@ impl Tiles {
                 // Shown views are drawn at once; none shown, the steps of
                 // hiding are timed from now. One kept for its badge runs
                 // as if shown.
-                if self.kept.contains(id) && r.shown.is_empty() {
+                if self.program_kept.contains(id) && r.shown.is_empty() {
+                    r.suspended = false;
+                    if let Some(h) = &r.handle { h.set_visible(false); }
+                } else if self.kept.contains(id) && r.shown.is_empty() {
                     r.suspended = false;
                     if let Some(h) = &r.handle {
                         h.set_visible(true);
@@ -1202,6 +1271,11 @@ impl Tiles {
             TileOutput::Rows(u) => r.comps.rows_arrived(u),
             TileOutput::Ui(UiRequest::PutImage { name, format, bytes }) => r.comps.put_image(name, format, &bytes),
             TileOutput::Ui(UiRequest::DropImage(name)) => r.comps.drop_image(&name),
+            TileOutput::Ui(UiRequest::Program(request)) => {
+                let id = id.to_string();
+                cx.defer(move |cx| crate::extensions::programs::request(&id, gen, request, cx));
+                return;
+            }
             TileOutput::Ui(req) => {
                 let id = id.to_string();
                 cx.defer(move |cx| ui_request(&id, req, cx));
@@ -1305,6 +1379,11 @@ fn note(text: &str) -> LogLine {
 fn ui_request(id: &str, req: UiRequest, cx: &mut App) {
     let name = crate::extensions::manifest_of(id, cx).map(|m| m.name).unwrap_or_else(|| id.to_string());
     match req {
+        UiRequest::SettingChanged { key, value } => {
+            if let Err(why) = crate::extensions::connections::mirror_tile_setting(id, &key, value, cx) {
+                crate::windows::extension_toast(id, name, why, None, cx);
+            }
+        }
         UiRequest::Toast { text, .. } => crate::windows::extension_toast(id, name, text, None, cx),
         UiRequest::OpenView(tile) => crate::windows::open_extension_view(id, &tile, cx),
         UiRequest::OpenSettings => crate::windows::open_extension_settings(id, cx),
@@ -1313,6 +1392,9 @@ fn ui_request(id: &str, req: UiRequest, cx: &mut App) {
         UiRequest::ScrollTo { .. } | UiRequest::Badges(_) | UiRequest::Asks(_) | UiRequest::AskResult { .. } | UiRequest::Status { .. } | UiRequest::PutImage { .. } | UiRequest::DropImage(_) => {}
         // As for an agent that needs the user (not while Pitwall is in
         // front), and a toast with Open in the main window.
+        // Its variables on agents, kept for the agents started from now on.
+        UiRequest::Program(_) => {},
+        UiRequest::AgentEnv(vars) => crate::extensions::agent_env::set(id, vars, cx),
         UiRequest::Notify { title, body } => {
             crate::platform::notify_attention(format!("{name}: {title}"), body.clone(), cx);
             let open = crate::extensions::manifest_of(id, cx).and_then(|m| m.contributes.tiles.first().map(|t| t.id.clone())).map(|view| pitwall_core::extensions::view::Open::View { view, item: None });
@@ -1320,6 +1402,7 @@ fn ui_request(id: &str, req: UiRequest, cx: &mut App) {
         }
         UiRequest::OpenFile { path, line } => crate::main_screen::editor_tile::open_path(&path, line, cx),
         UiRequest::OpenWeb { url } => crate::windows::open_extension_page(id, &url, cx),
+        UiRequest::OpenBrowser { url } => cx.open_url(url.as_str()),
         UiRequest::ViewFile { path, line } => {
             if let Err(why) = crate::explorer::show::show_for_tile(id, &name, std::path::Path::new(&path), line, cx) {
                 crate::windows::extension_toast(id, name, format!("Couldn't show {}: {why}", pitwall_core::paths::tildify(&path)), None, cx);

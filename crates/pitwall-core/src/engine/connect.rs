@@ -385,7 +385,9 @@ mod tests {
         assert!(!far.caps.restart && !far.caps.input, "nothing to restart or type into while it may attach");
 
         let live = |e: &Engine| (0..8).all(|i| view(e, &format!("l{i}")).running);
-        assert!(wait_until(2, || live(&w.engine)), "this Mac's agents are live at once");
+        // The ended session is resolved by its own attach worker. All live
+        // sessions being ready does not imply that worker has answered yet.
+        assert!(wait_until(2, || live(&w.engine) && view(&w.engine, "gone").status == Status::Stopped), "this Mac's live and ended sessions resolve at once");
         assert!(t.elapsed() < Duration::from_secs(2));
         assert_eq!(view(&w.engine, "gone").status, Status::Stopped, "an ended session: stopped, as before");
         assert_eq!(view(&w.engine, "far").status_detail.as_deref(), Some(CONNECTING), "the slow one is still connecting");

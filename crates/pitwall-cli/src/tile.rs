@@ -38,7 +38,7 @@ pub const DEV_RELOAD: &str = "extension.devReload";
 pub const REPO: &str = "https://github.com/pitwalls/pitwall";
 
 /// The interfaces of `pitwall:tile@0.1.0` a component may import.
-const INTERFACES: [&str; 18] = ["types", "ui", "log", "tasks", "storage", "settings", "agents", "badges", "asks", "net", "sql", "notify", "show", "toolbar", "service", "agent-tools", "files", "status"];
+const INTERFACES: [&str; 19] = ["types", "ui", "log", "tasks", "storage", "settings", "agents", "badges", "asks", "net", "sql", "notify", "show", "toolbar", "service", "agent-tools", "files", "status", "programs"];
 
 // ---- new --------------------------------------------------------------------
 
@@ -46,6 +46,7 @@ const CARGO: &str = include_str!("../templates/tile/common/Cargo.toml.tmpl");
 const GITIGNORE: &str = include_str!("../templates/tile/common/gitignore.tmpl");
 const README: &str = include_str!("../templates/tile/common/README.md.tmpl");
 const AGENTS: &str = include_str!("../templates/tile/common/AGENTS.md.tmpl");
+const LICENSE: &str = include_str!("../../../LICENSE");
 /// The authoring skill, shipped with the SDK (authoring.md §9.5).
 pub const SKILL: &str = include_str!("../../../sdk/pitwall-extension/skills/pitwall-extension-authoring/SKILL.md");
 const SKILL_PATH: &str = "skills/pitwall-extension-authoring/SKILL.md";
@@ -74,6 +75,13 @@ fn files_of(t: TileTemplate) -> Files {
             schema: Some(include_str!("../templates/tile/list/input.schema.json.tmpl")),
             about: "A checklist you add to, tick and filter; an agent can open it with a list to show (input.schema.json).",
         },
+        TileTemplate::Program => Files {
+            manifest: include_str!("../templates/tile/program/extension.json.tmpl"),
+            lib: include_str!("../templates/tile/program/lib.rs.tmpl"),
+            test: include_str!("../templates/tile/program/test.rs.tmpl"),
+            schema: None,
+            about: "A Setup view that checks Git's version through the Programs SDK, after the user grants Programs and approves the exact command. Its tests use fake programs and run no native helper.",
+        },
         TileTemplate::Form => Files {
             manifest: include_str!("../templates/tile/form/extension.json.tmpl"),
             lib: include_str!("../templates/tile/form/lib.rs.tmpl"),
@@ -90,6 +98,7 @@ pub fn template_name(t: TileTemplate) -> &'static str {
         TileTemplate::Blank => "blank",
         TileTemplate::List => "list",
         TileTemplate::Form => "form",
+        TileTemplate::Program => "program",
     }
 }
 
@@ -197,6 +206,7 @@ pub fn new_project(folder: &Path, name: Option<&str>, t: TileTemplate, sdk: Opti
         ("src/lib.rs".into(), fill(f.lib)),
         ("tests/tile.rs".into(), fill(f.test)),
         ("README.md".into(), fill(README)),
+        ("LICENSE".into(), LICENSE.to_string()),
         ("AGENTS.md".into(), fill(AGENTS)),
         (".gitignore".into(), GITIGNORE.to_string()),
     ];
@@ -696,7 +706,7 @@ mod tests {
     /// use all of them between them, pass.
     #[test]
     fn every_interface_of_the_world_is_provided() {
-        for f in ["hello", "blocks", "questions", "services"] {
+        for f in ["hello", "blocks", "questions", "services", "files", "settings", "programs"] {
             let wasm = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pitwall-tile-host/tests/fixtures").join(f).join("tile.wasm");
             let shape = inspect(&std::fs::read(wasm).unwrap()).unwrap();
             assert!(shape.imports.iter().all(|i| provided(i)), "{f}: {shape:?}");
@@ -767,7 +777,7 @@ mod tests {
         let channel = toolchain.lines().find_map(|l| l.strip_prefix("channel = ")).unwrap().to_string();
         let target_dir = repo.join("target/tile-templates");
         let t = pitwall_core::testing::TempDir::new("cli-tile-templates");
-        for tpl in [TileTemplate::Blank, TileTemplate::List, TileTemplate::Form] {
+        for tpl in [TileTemplate::Blank, TileTemplate::List, TileTemplate::Form, TileTemplate::Program] {
             let dir = t.path().join(format!("tpl-{}", template_name(tpl)));
             new_project(&dir, None, tpl, Some(&repo), true).unwrap();
             // This checkout's compiler, and one build folder for all.
@@ -800,7 +810,7 @@ mod tests {
     fn templates_are_written_and_named() {
         let t = pitwall_core::testing::TempDir::new("cli-tile-new");
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for tpl in [TileTemplate::Blank, TileTemplate::List, TileTemplate::Form] {
+        for tpl in [TileTemplate::Blank, TileTemplate::List, TileTemplate::Form, TileTemplate::Program] {
             let dir = t.path().join(format!("my-{}", template_name(tpl)));
             let files = new_project(&dir, Some("My \"quoted\" tile"), tpl, Some(&repo), true).unwrap();
             assert!(files.iter().any(|f| f.ends_with(".claude/skills/pitwall-extension-authoring/SKILL.md")));
@@ -808,6 +818,7 @@ mod tests {
             let m = extensions::read_in_place(&dir).unwrap();
             assert_eq!((m.id.as_str(), m.name.as_str()), (dir.file_name().unwrap().to_str().unwrap(), "My \"quoted\" tile"));
             assert_eq!(m.contributes.tiles[0].world.as_deref(), Some(WORLDS[0]));
+            assert_eq!(std::fs::read_to_string(dir.join("LICENSE")).unwrap(), LICENSE);
             let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
             assert!(cargo.contains("crate-type = [\"cdylib\"]") && cargo.contains("sdk/pitwall-extension\" }"), "{cargo}");
             let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();

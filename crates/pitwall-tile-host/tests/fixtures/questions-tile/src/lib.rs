@@ -9,6 +9,9 @@
 //! its status (`status.set`: connected once it read the agents, else an
 //! error), and a note written under it is sent with take-back (Undo for 5
 //! seconds, then "Sent: …"). Its manifest suggests a shortcut for it.
+//! "Set variables" sets the release server, the agent's project and its
+//! session on agents (`agents.env`); "Try a secret" and "Try PATH" ask
+//! for what Pitwall refuses, to test the refusals.
 
 use pitwall_extension::prelude::*;
 
@@ -145,6 +148,21 @@ impl Tile for Desk {
                 });
             })));
         let held = self.sending.view(cx, sending, |d, text, _| d.note = text);
+        let mut env = |label: &'static str, id: &'static str, vars: &'static [(&'static str, &'static str)]| {
+            button(label).id(id).small().on_click(cx.listener(move |d: &mut Desk, _, cx| {
+                d.last = match agents::set_env(vars) {
+                    Ok(()) => format!("Variables set: {}", vars.len()),
+                    Err(e) => format!("Variables not set: {e}"),
+                };
+                cx.notify();
+            }))
+        };
+        let vars = h_flex()
+            .id("env")
+            .gap_2()
+            .child(env("Set variables", "set", &[("RELEASE_URL", "{setting:server}"), ("RELEASE_AGENT", "{project}"), ("RELEASE_SESSION", "{agent_id}")]))
+            .child(env("Try a secret", "secret", &[("RELEASE_URL", "{setting:token}")]))
+            .child(env("Try PATH", "path", &[("PATH", "/tmp")]));
         let mut list = v_flex().id("agents").gap_1();
         for a in &self.agents {
             let id = a.id.clone();
@@ -205,6 +223,7 @@ impl Tile for Desk {
             .child(list)
             .child(note)
             .child(held)
+            .child(vars)
     }
 
     fn on_event(&mut self, event: &Event, cx: &mut Cx<Self>) {

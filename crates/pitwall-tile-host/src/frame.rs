@@ -134,6 +134,7 @@ fn node_bytes(n: &Node) -> usize {
         Element::Button(b) => b.label.len() + b.icon.as_ref().map_or(0, icon),
         Element::Icon(i) => icon(i),
         Element::Scroll(_) => 4,
+        Element::SecretField(s) => s.key.len() + s.placeholder.as_ref().map_or(0, String::len),
         Element::Input(i) => i.value.as_ref().map_or(0, String::len) + i.placeholder.as_ref().map_or(0, String::len) + 32,
         e => crate::components::bytes(e),
     } + crate::blocks::bytes(n)

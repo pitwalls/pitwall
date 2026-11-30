@@ -447,7 +447,7 @@ pub enum ExtOp {
         default: Option<String>,
     },
     /// Install or update an extension of tiles from the package file
-    /// `path` (`.pwtile`, its signature beside it as `.minisig`;
+    /// `path` (`.pwtile`, its signature beside it as `.pwsig`;
     /// docs/spec/tile-sdk/packaging.md §6.3). `unsigned`: one without a
     /// signature may install (as a preview); `newKey`: one signed by
     /// another key than the installed version (or not signed while it

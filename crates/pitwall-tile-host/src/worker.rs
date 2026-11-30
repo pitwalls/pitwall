@@ -31,13 +31,14 @@ pub(crate) type Sink = Box<dyn FnMut(TileOutput) + Send>;
 /// threads: their answers).
 pub(crate) enum Msg {
     Event(Event),
+    Program(crate::programs::Reply),
     OpenView(ViewSpec),
     SetContent(String, Content),
     CloseView(String),
     Visible(bool),
     Theme(ThemeInfo),
     Grants(Grants),
-    SettingsChanged,
+    SettingsChanged(Option<String>),
     SaveState,
     Advance(Duration),
     Stop,
@@ -63,6 +64,7 @@ pub struct TileHandle {
     id: String,
     tx: mpsc::Sender<Msg>,
     stop: Arc<AtomicBool>,
+    secret_reach: Arc<std::sync::RwLock<crate::net::Reach>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -101,6 +103,15 @@ impl TileHandle {
 
     /// Shown or hidden (runtime.md §2.3: hidden pauses timers and renders;
     /// the guest gets `visibility`).
+    /// Deliver a program event or its current loopback addresses.
+    pub fn program_reply(&self, reply: crate::programs::Reply) -> bool {
+        if let crate::programs::Reply::Listening(addresses) = &reply {
+            let mut live = self.secret_reach.write().unwrap_or_else(|e| e.into_inner());
+            if live.programs_allowed { live.programs = addresses.iter().filter(|a| a.ip().is_loopback()).copied().collect(); }
+        }
+        self.post(Msg::Program(reply))
+    }
+
     pub fn set_visible(&self, visible: bool) -> bool {
         self.post(Msg::Visible(visible))
     }
@@ -118,13 +129,25 @@ impl TileHandle {
     /// badges on rows it may no longer see go. (The memory limit and the
     /// database's size are set at start: they apply after a restart.)
     pub fn set_grants(&self, grants: Grants) -> bool {
+        // Secret-bearing sends observe a revoke immediately, even while
+        // the component is busy and has not handled the queued update.
+        let mut live = self.secret_reach.write().unwrap_or_else(|e| e.into_inner());
+        let mut reach = grants.reach();
+        if reach.programs_allowed && live.programs_allowed { reach.programs = live.programs.clone(); }
+        *live = reach;
+        drop(live);
         self.post(Msg::Grants(grants))
     }
 
-    /// The extension's settings changed on disk ([`ExtensionData::set_setting`]):
-    /// the worker reads them again and the guest gets `settings-changed`.
+    /// One setting changed on disk ([`ExtensionData::set_setting`]): read
+    /// values again and deliver `settings-changed(some(key))`.
+    pub fn setting_changed(&self, key: &str) -> bool {
+        self.post(Msg::SettingsChanged(Some(key.to_string())))
+    }
+
+    /// Bulk refresh: read settings again and deliver `settings-changed(none)`.
     pub fn settings_changed(&self) -> bool {
-        self.post(Msg::SettingsChanged)
+        self.post(Msg::SettingsChanged(None))
     }
 
     /// Ask for `save-state`; the bytes arrive as
@@ -212,18 +235,20 @@ pub(crate) fn spawn(host: TileHost, ext: Extension, options: StartOptions, mut s
     let stop = Arc::new(AtomicBool::new(false));
     let id = ext.id().to_string();
     let flag = stop.clone();
+    let secret_reach = Arc::new(std::sync::RwLock::new(options.grants.reach()));
+    let live_reach = secret_reach.clone();
     let done = tx.clone();
     let thread = std::thread::Builder::new()
         .name(format!("tile:{id}"))
         .spawn(move || {
-            let reason = match Worker::start(&host, &ext, options, rx, done, flag, &mut sink) {
+            let reason = match Worker::start(&host, &ext, options, rx, done, (flag, live_reach), &mut sink) {
                 Ok(mut w) => w.run().err().unwrap_or(StopReason::Stopped),
                 Err(reason) => reason,
             };
             sink(TileOutput::Stopped(reason));
         })
         .map_err(|e| LoadError::Host(e.to_string()))?;
-    Ok(TileHandle { id, tx, stop, thread: Some(thread) })
+    Ok(TileHandle { id, tx, stop, secret_reach, thread: Some(thread) })
 }
 
 struct Worker<'a> {
@@ -236,6 +261,8 @@ struct Worker<'a> {
     views: BTreeMap<String, View>,
     dirty: BTreeSet<String>,
     visible: bool,
+    background: bool,
+    last_background_tick: Instant,
     /// When the current batch of messages was taken (a frame's `took`).
     batch: Instant,
     /// Reserved keys a frame bound, told in the Log once each.
@@ -247,6 +274,9 @@ struct Worker<'a> {
     /// held back until then.
     appended: BTreeMap<String, Instant>,
     held: BTreeMap<String, Instant>,
+    /// The manifest's Setup view (`contributes.setup.view`): a view the
+    /// app may open besides its tiles.
+    setup: Option<String>,
 }
 
 struct View {
@@ -270,7 +300,8 @@ fn stop_reason(e: &wasmtime::Error, call: &'static str, limit: Duration, stop: &
 }
 
 impl<'a> Worker<'a> {
-    fn start(host: &TileHost, ext: &Extension, options: StartOptions, rx: mpsc::Receiver<Msg>, done: mpsc::Sender<Msg>, stop: Arc<AtomicBool>, sink: &'a mut Sink) -> Result<Worker<'a>, StopReason> {
+    fn start(host: &TileHost, ext: &Extension, options: StartOptions, rx: mpsc::Receiver<Msg>, done: mpsc::Sender<Msg>, control: (Arc<AtomicBool>, Arc<std::sync::RwLock<crate::net::Reach>>), sink: &'a mut Sink) -> Result<Worker<'a>, StopReason> {
+        let (stop, secret_reach) = control;
         let inner = host.inner();
         let data_dir = &inner.config.data_dir;
         let wasm = ext.read_wasm().map_err(|e| StopReason::LoadFailed(e.to_string()))?;
@@ -310,14 +341,19 @@ impl<'a> Worker<'a> {
             extension: ext.id().to_string(),
             known_views: ext.tiles().iter().map(|t| t.id.clone()).collect(),
             setting_defs: manifest.settings.clone(),
+            grant_settings: manifest.grant_settings.iter().chain(&manifest.net_setting_hosts).cloned().collect(),
+            settings_data: data.clone(),
+            programs: crate::programs::Programs { permission: manifest.programs.clone(), data: extension_data_dir(data_dir, ext.id()), ..Default::default() },
             settings: data.settings(),
+            secret_data: data.clone(),
             secrets: inner.config.secrets.clone(),
             grants: options.grants.clone(),
+            secret_reach,
             kv,
             stdout,
             stderr,
             clock: options.clock.clone(),
-            group: crate::group::Group::new(manifest.contributes.badges, manifest.contributes.asks, inner.config.methods.clone()).with_status(manifest),
+            group: crate::group::Group::new(manifest.contributes.badges, manifest.contributes.asks, inner.config.methods.clone()).with_status(manifest).with_env(manifest),
             fetcher: host.fetcher(),
             done: done.clone(),
             db: crate::sql::Db::new(&extension_data_dir(data_dir, ext.id()), options.grants.sql_quota()),
@@ -347,7 +383,7 @@ impl<'a> Worker<'a> {
             StopReason::Crashed(why) => StopReason::LoadFailed(why),
             other => other,
         })?;
-        let mut w = Worker { store, tile, sink, rx, data, views: BTreeMap::new(), dirty: BTreeSet::new(), visible: options.visible, batch: Instant::now(), told_keys: HashSet::new(), row_asks: Vec::new(), appended: BTreeMap::new(), held: BTreeMap::new() };
+        let mut w = Worker { store, tile, sink, rx, data, views: BTreeMap::new(), dirty: BTreeSet::new(), visible: options.visible, background: manifest.programs.is_some() && options.grants.has(pitwall_core::extensions::permissions::PROGRAMS), last_background_tick: options.clock.now(), batch: Instant::now(), told_keys: HashSet::new(), row_asks: Vec::new(), appended: BTreeMap::new(), held: BTreeMap::new(), setup: manifest.contributes.setup.as_ref().map(|s| s.view.clone()) };
         let cx = InitContext {
             extension: ext.id().to_string(),
             version: manifest.version.clone().unwrap_or_default(),
@@ -383,6 +419,13 @@ impl<'a> Worker<'a> {
     /// wait for messages or the next timer, handle them as one batch.
     fn run(&mut self) -> Result<(), StopReason> {
         loop {
+            // A setting written in guest code is reported after that code
+            // returned, before drawing or answering the next barrier.
+            while !self.store.data().setting_changes.is_empty() {
+                for key in std::mem::take(&mut self.store.data_mut().setting_changes) {
+                    self.handle(Event::SettingsChanged(Some(key)))?;
+                }
+            }
             // Images put during the calls go out before the frames that
             // show them.
             self.flush();
@@ -395,7 +438,9 @@ impl<'a> Worker<'a> {
             }
             // A virtual clock's timers fire only when it is moved.
             let manual = self.store.data().clock.is_manual();
-            let timer = if self.visible && !manual { self.store.data().next_due() } else { None };
+            let timer = if (self.visible || self.background) && !manual {
+                self.store.data().next_due().map(|at| if self.visible { at } else { at.max(self.last_background_tick + Duration::from_secs(1)) })
+            } else { None };
             let held = if manual { None } else { self.held.values().min().copied() };
             let due = match (timer, held) {
                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -418,8 +463,9 @@ impl<'a> Worker<'a> {
             for msg in batch {
                 self.apply(msg)?;
             }
-            if self.visible {
-                let now = self.store.data().clock.now();
+            let now = self.store.data().clock.now();
+            if self.visible || (self.background && now >= self.last_background_tick + Duration::from_secs(1)) {
+                if !self.visible { self.last_background_tick = now; }
                 for id in self.store.data_mut().due_timers(now) {
                     self.handle(Event::Timer(id))?;
                 }
@@ -458,7 +504,19 @@ impl<'a> Worker<'a> {
                 r
             }
             Msg::Theme(t) => self.handle(Event::Theme(t)),
+            Msg::Program(reply) => {
+                if let Some(event) = self.store.data_mut().program_reply(reply) { self.handle(event)?; }
+                Ok(())
+            }
             Msg::Grants(g) => {
+                self.background = self.store.data().programs.permission.is_some() && g.has(pitwall_core::extensions::permissions::PROGRAMS);
+                let g = if g.has(pitwall_core::extensions::permissions::PROGRAMS) {
+                    g.with_program_servers(self.store.data().grants.program_servers.clone())
+                } else {
+                    self.store.data_mut().programs.tasks.clear();
+                    self.store.data_mut().programs.statuses.clear();
+                    g
+                };
                 let names = g.names();
                 let dropped = self.store.data_mut().set_grants(g);
                 self.handle(Event::GrantsChanged(names))?;
@@ -470,9 +528,9 @@ impl<'a> Worker<'a> {
                 }
                 Ok(())
             }
-            Msg::SettingsChanged => {
+            Msg::SettingsChanged(key) => {
                 self.store.data_mut().settings = self.data.settings();
-                self.handle(Event::SettingsChanged)
+                self.handle(Event::SettingsChanged(key))
             }
             Msg::SaveState => {
                 arm(&mut self.store, SAVE_STATE_DEADLINE);
@@ -581,8 +639,9 @@ impl<'a> Worker<'a> {
             return Ok(());
         };
         let end = self.store.data().clock.now() + time;
-        while self.visible {
-            let Some(next) = self.store.data().next_due().filter(|n| *n <= end) else { break };
+        while self.visible || self.background {
+            let Some(next) = self.store.data().next_due().map(|at| if self.visible { at } else { at.max(self.last_background_tick + Duration::from_secs(1)) }).filter(|n| *n <= end) else { break };
+            if !self.visible { self.last_background_tick = next; }
             m.advance_to(next);
             for id in self.store.data_mut().due_timers(next) {
                 self.handle(Event::Timer(id))?;
@@ -593,7 +652,7 @@ impl<'a> Worker<'a> {
     }
 
     fn open_view(&mut self, mut v: ViewSpec) -> Result<(), StopReason> {
-        if !self.store.data().known_views.contains(&v.tile) {
+        if !self.store.data().known_views.contains(&v.tile) && self.setup.as_ref() != Some(&v.tile) {
             self.store.data_mut().host_log(LogLevel::Warn, format!("the app opened an unknown tile “{}”", v.tile));
             return Ok(());
         }
@@ -861,4 +920,22 @@ fn coalesce(batch: &mut Vec<Msg>) {
     let keep: Vec<bool> = batch.iter().rev().map(|m| key(m).is_none_or(|k| seen.insert(k))).collect();
     let mut keep = keep.into_iter().rev();
     batch.retain(|_| keep.next().unwrap_or(true));
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn revoking_secret_reach_does_not_wait_for_the_worker() {
+        let (tx, rx) = mpsc::channel();
+        let reach = Arc::new(std::sync::RwLock::new(crate::net::Reach {
+            hosts: pitwall_core::extensions::net::parse_hosts(&["api.example.com"]).unwrap(), own_server: None, ..Default::default()
+        }));
+        let handle = TileHandle { id: "hello".into(), tx, stop: Arc::new(AtomicBool::new(false)), secret_reach: reach.clone(), thread: None };
+        assert!(reach.read().unwrap().check(&url::Url::parse("https://api.example.com").unwrap()).is_ok());
+        handle.set_grants(Grants::default());
+        assert!(reach.read().unwrap().check(&url::Url::parse("https://api.example.com").unwrap()).is_err(), "the worker has not received the queued grant update yet");
+        assert!(matches!(rx.recv().unwrap(), Msg::Grants(_)));
+    }
 }

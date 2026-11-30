@@ -135,3 +135,13 @@ fn freedesktop_trash(path: &Path) -> std::io::Result<()> {
     }
     Err(std::io::Error::other("the Trash has too many items of that name"))
 }
+
+/// Commit a directory entry after a durable file write/rename where the
+/// platform supports directory fsync. Windows' file sync uses
+/// FlushFileBuffers; opening directories for fsync is not supported there.
+pub fn sync_directory(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    { std::fs::File::open(path)?.sync_all() }
+    #[cfg(not(unix))]
+    { let _ = path; Ok(()) }
+}

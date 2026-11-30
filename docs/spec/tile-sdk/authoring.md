@@ -393,7 +393,7 @@ fn shows_a_failed_run() {
 | `test [folder]` | `cargo test` with the harness, plus a smoke run (init, render, no traps) |
 | `install <dir or url>` | Installs an unsigned folder (or one served over HTTPS) as a developer preview, with the permission screen and an "Unsigned, preview" warning, so authors on the SDK preview can share tiles before packages exist (phase 1, [6.3](packaging.md#63-install)) |
 | `pack [folder]` | A deterministic `.pwtile` (sorted entries, fixed times) and its SHA-256 |
-| `sign <file>` | A `.minisig` with the author's key (`pitwall extension key new` makes one; or use `minisign`) |
+| `sign <file>` | A `.pwsig` with the author's key (`pitwall catalog setup --directory <new-directory>` makes keys) |
 | `publish` | Prints the index entry and opens the pull request (via `gh` when installed, else a link) |
 
 The Rust target `wasm32-wasip2` is a tier 2 target in the Rust

@@ -15,6 +15,9 @@
 
 pub mod actions;
 pub mod adapter;
+pub mod agent_env;
+pub mod programs;
+mod program_download;
 pub mod agent_setup;
 pub mod calls;
 pub mod catalog;
@@ -64,6 +67,12 @@ impl Global for Secrets {}
 /// set: tests).
 pub fn secret_store(cx: &mut App) -> Arc<dyn SecretStore> {
     secrets(cx).store
+}
+
+/// Tests inject an in-memory store; never opens the user's keychain.
+#[cfg(test)]
+pub(crate) fn set_test_secret_store(store: Arc<dyn SecretStore>, cx: &mut App) {
+    cx.set_global(Secrets { store, scope: String::new() });
 }
 
 fn secrets(cx: &mut App) -> Secrets {
@@ -126,6 +135,10 @@ pub fn start(root: Option<&std::path::Path>, engine: Option<pitwall_core::engine
         calls::set_api(s, cx);
     }
     connections::migrate(cx);
+    if let Some(e) = self::engine(cx) {
+        let projects: Vec<String> = e.projects().list().into_iter().map(|p| p.path).collect();
+        agent_env::migrate_projects(&projects, cx);
+    }
     follow(cx);
 }
 
@@ -174,6 +187,9 @@ pub fn follow(cx: &mut App) {
             e.set_extension_env(env_sources(cx));
             calls::sync_queue(&e, cx);
         }
+        // Components' variables on agents (`agents.env`).
+        agent_env::sync(cx);
+        programs::reconcile(cx);
         // Extensions' skills for agents, for the projects given them.
         crate::tiles::agents::sync_skills(cx);
         // Which setup agents start under now: the ones before are stale.
@@ -359,6 +375,7 @@ pub fn inboxes(cx: &App) -> Vec<Manifest> {
 
 /// Pitwall quits: every adapter is killed.
 pub fn quit(cx: &mut App) {
+    programs::quit(cx);
     if let Some(h) = hub::try_hub(cx) {
         h.update(cx, |h, _| h.quit());
     }
@@ -554,6 +571,10 @@ pub fn set_found(found: Vec<Found>, cx: &mut App) {
 }
 
 #[cfg(test)]
+mod agent_env_tests;
+#[cfg(test)]
+mod programs_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::ui_state::UiState;
@@ -587,7 +608,7 @@ mod tests {
         assert!(!UiState::sanitize(serde_json::json!({"v": 1, "extensions": {"beta": {"enabled": "yes"}}})).extension_on("beta"));
     }
 
-    /// Every extension in the repo passes `pitwall extension check` and
+    /// Every bundled runtime passes `pitwall extension check` and
     /// `test` (`pitwall_core::extensions::check`): its manifest and files,
     /// and what its `test/pitwall.json` expects (its actions' exact command
     /// lines, the variables Settings shows, its adapter's run and its
@@ -595,7 +616,7 @@ mod tests {
     /// the checks for a real extension out of the crate's source.
     #[test]
     fn each_shipped_extension_passes_its_checks() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/extensions");
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.path()).filter(|p| p.join(pitwall_core::extensions::MANIFEST).is_file()).collect();
         dirs.sort();
         assert!(!dirs.is_empty(), "no extensions in {}", root.display());
@@ -603,8 +624,25 @@ mod tests {
         for dir in dirs {
             let r = pitwall_core::extensions::check::check(&dir, path.as_deref());
             assert!(r.passed(), "{}", r.text());
-            let r = pitwall_core::extensions::check::test(&dir, path.as_deref());
-            assert!(r.passed(), "{}", r.text());
+            let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions").join(dir.file_name().unwrap()).join("test/pitwall.json");
+            if fixture.is_file() {
+                // Host expectations stay outside runtime assets. Combine them
+                // only in temporary test data, never in a shipped bundle.
+                fn copy(from: &std::path::Path, to: &std::path::Path) {
+                    std::fs::create_dir_all(to).unwrap();
+                    for entry in std::fs::read_dir(from).unwrap().flatten() {
+                        if entry.path().is_dir() { copy(&entry.path(), &to.join(entry.file_name())); }
+                        else { std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap(); }
+                    }
+                }
+                let temp = pitwall_core::testing::TempDir::new("extension-host-check");
+                let staged = temp.path().join("payload");
+                copy(&dir, &staged);
+                std::fs::create_dir_all(staged.join("test")).unwrap();
+                std::fs::copy(fixture, staged.join("test/pitwall.json")).unwrap();
+                let r = pitwall_core::extensions::check::test(&staged, path.as_deref());
+                assert!(r.passed(), "{}", r.text());
+            }
         }
     }
 

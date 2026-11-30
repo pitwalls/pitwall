@@ -1,3 +1,5 @@
+> Historical implementation layout: source paths in this design refer to the [frozen Pitwall tree](https://github.com/pitwalls/pitwall/tree/8006f85652110e870242ddd1c13e97011c9f91d1). Current source and build instructions live in [pitwall-c4](https://github.com/pitwalls/pitwall-c4); main retains only app compatibility assets.
+
 Status: built in phase A ([plan.md](plan.md)). Code: `tiles/c4/src/blocks.rs`,
 `tiles/c4/src/mermaid/`, `tiles/c4/src/c4.rs`.
 

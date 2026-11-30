@@ -1247,3 +1247,24 @@ mod tests {
         assert_eq!(t.at, 2000);
     }
 }
+
+/// A host-owned editor of a manifest setting, including a URL which
+/// grants network access. Pitwall owns its text, validation and save;
+/// the tile receives only the setting's keyed change event.
+#[derive(Debug, Clone)]
+pub struct SettingField(AnyElement);
+builder!(SettingField);
+
+impl SettingField {
+    /// A hint while empty (the value always comes from Pitwall).
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        spec!(self, SettingField).placeholder = Some(text.into());
+        self
+    }
+}
+
+/// Place the host's editor for `key` in the manifest's settings schema.
+/// Secrets require the separate secure field.
+pub fn setting_field(key: impl Into<String>) -> SettingField {
+    SettingField(widget(wit::Element::SettingField(wit::SettingField { key: key.into(), placeholder: None })))
+}

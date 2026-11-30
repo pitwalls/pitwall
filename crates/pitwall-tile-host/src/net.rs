@@ -10,7 +10,7 @@
 //! [`TileHost::set_fetcher`]: crate::TileHost::set_fetcher
 
 use std::io::Read;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use pitwall_core::extensions::net::{allows, HostPattern};
@@ -35,13 +35,18 @@ pub struct Reach {
     pub hosts: Vec<HostPattern>,
     /// The extension's own server: `127.0.0.1:8790`, over http.
     pub own_server: Option<std::net::SocketAddr>,
+    /// Supervised programs, over HTTP and only while running.
+    pub programs: Vec<std::net::SocketAddr>,
+    /// Live authority to add supervised loopback addresses (no address
+    /// is granted until its exact start request is approved).
+    pub programs_allowed: bool,
 }
 
 impl Reach {
     /// Whether this reach lost anything `old` allowed: a host pattern,
     /// or its own server's address.
     pub fn narrows(&self, old: &Reach) -> bool {
-        !old.hosts.iter().all(|h| self.hosts.contains(h)) || (old.own_server.is_some() && old.own_server != self.own_server)
+        !old.hosts.iter().all(|h| self.hosts.contains(h)) || (old.own_server.is_some() && old.own_server != self.own_server) || !old.programs.iter().all(|a| self.programs.contains(a))
     }
 
     /// Whether `url` may be requested; else the host it names, for the
@@ -57,7 +62,7 @@ impl Reach {
         if allows(&self.hosts, url.scheme(), &host, port) {
             return Ok(());
         }
-        if let Some(own) = self.own_server {
+        for own in self.own_server.into_iter().chain(self.programs.iter().copied()) {
             // Its own address, or `localhost` for it; http only (a
             // service's `ready.listen` is on this computer only).
             let ip = own.ip();
@@ -81,6 +86,63 @@ pub struct Outgoing {
     pub headers: Vec<Header>,
     pub body: Option<Vec<u8>>,
     pub timeout: Duration,
+    /// Host-only references; debug output never contains their values.
+    pub secret_headers: Option<SecretHeaders>,
+}
+
+/// Secret header references, resolved by the trusted fetcher for each send.
+#[derive(Clone)]
+pub struct SecretHeaders {
+    pub(crate) extension: String,
+    pub(crate) store: Arc<dyn crate::Secrets>,
+    pub(crate) reach: Arc<RwLock<Reach>>,
+    pub(crate) used: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl std::fmt::Debug for SecretHeaders {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretHeaders(<host-owned>)")
+    }
+}
+
+/// An entire header value may name a declared secret. Other text stays
+/// literal; references are never expanded in URLs or bodies.
+pub fn secret_reference(value: &str) -> Option<(&str, bool)> {
+    value.strip_prefix("secret(").and_then(|s| s.strip_suffix(')')).map(|k| (k, false))
+        .or_else(|| value.strip_prefix("bearer(").and_then(|s| s.strip_suffix(')')).map(|k| (k, true)))
+}
+
+impl SecretHeaders {
+    pub(crate) fn check_reach(&self, url: &url::Url) -> Result<(), FetchError> {
+        let hosts = self.reach.read().unwrap_or_else(|e| e.into_inner()).hosts.clone();
+        Reach { hosts, own_server: None, ..Default::default() }.check(url).map_err(FetchError::Denied)
+    }
+}
+
+impl Outgoing {
+    /// Headers ready for this exact destination. Called immediately
+    /// before sending, including every redirect. Secrets require an
+    /// explicit current `net` host grant, never the legacy service bypass.
+    pub fn headers_for_send(&self) -> Result<Vec<Header>, FetchError> {
+        let Some(secrets) = &self.secret_headers else { return Ok(self.headers.clone()) };
+        secrets.check_reach(&self.url)?;
+        // Never hold the grant lock during a keychain call: the UI must
+        // be able to revoke while the secure store is taking its time.
+        let headers = self.headers.iter().map(|h| {
+            let value = if let Some((key, bearer)) = secret_reference(&h.value) {
+                let value = secrets.store.secret(&secrets.extension, key).ok_or_else(|| FetchError::Invalid(format!("secret “{key}” is not set")))?;
+                secrets.used.lock().unwrap_or_else(|e| e.into_inner()).push(value.clone());
+                if value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
+                    return Err(FetchError::Invalid(format!("secret “{key}” is not a valid header value")));
+                }
+                if bearer { format!("Bearer {value}") } else { value }
+            } else { h.value.clone() };
+            Ok(Header { name: h.name.clone(), value })
+        }).collect::<Result<Vec<_>, _>>()?;
+        // A grant could have changed while the secure store answered.
+        secrets.check_reach(&self.url)?;
+        Ok(headers)
+    }
 }
 
 /// Check a tile's request against its reach and the limits.
@@ -110,7 +172,7 @@ pub(crate) fn check(req: Request, reach: &Reach) -> Result<Outgoing, FetchError>
         return Err(FetchError::TooLarge);
     }
     let timeout = req.timeout_ms.map_or(FETCH_TIMEOUT, |ms| Duration::from_millis(u64::from(ms)).clamp(Duration::from_millis(1), MAX_FETCH_TIMEOUT));
-    Ok(Outgoing { method, url, headers: req.headers, body: req.body, timeout })
+    Ok(Outgoing { method, url, headers: req.headers, body: req.body, timeout, secret_headers: None })
 }
 
 /// Called with a request's answer, on any thread.
@@ -118,7 +180,9 @@ pub type Done = Box<dyn FnOnce(Result<Response, FetchError>) + Send>;
 
 /// Makes the requests tiles ask for. Called on the tile's worker: start
 /// the request and return at once, then call `done` (from any thread)
-/// with the answer. `reach` checks each redirect's address.
+/// with the answer. `reach` checks each redirect's address. Before every
+/// send, including redirects, call [`Outgoing::headers_for_send`] to
+/// resolve host-owned secret references against the current grant.
 pub trait Fetcher: Send + Sync {
     fn fetch(&self, request: Outgoing, reach: Reach, done: Done);
 }
@@ -148,11 +212,31 @@ impl Fetcher for HttpFetcher {
     }
 }
 
-fn send(mut req: Outgoing, reach: &Reach) -> Result<Response, FetchError> {
+fn send(req: Outgoing, reach: &Reach) -> Result<Response, FetchError> {
+    let secrets = req.secret_headers.clone();
+    send_inner(req, reach).map_err(|error| {
+        let redact = |mut text: String| {
+            if let Some(secrets) = &secrets {
+                for value in secrets.used.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|v| !v.is_empty()) {
+                    text = text.replace(value, "[redacted]");
+                }
+            }
+            text
+        };
+        match error {
+            FetchError::Failed(s) => FetchError::Failed(redact(s)),
+            FetchError::Invalid(s) => FetchError::Invalid(redact(s)),
+            FetchError::Denied(s) => FetchError::Denied(redact(s)),
+            other => other,
+        }
+    })
+}
+
+fn send_inner(mut req: Outgoing, reach: &Reach) -> Result<Response, FetchError> {
     let agent = ureq::AgentBuilder::new().timeout(req.timeout).redirects(0).user_agent(concat!("pitwall-tile/", env!("CARGO_PKG_VERSION"))).build();
     for _ in 0..=MAX_REDIRECTS {
         let mut r = agent.request_url(&req.method, &req.url);
-        for h in &req.headers {
+        for h in req.headers_for_send()? {
             r = r.set(&h.name, &h.value);
         }
         let resp = match &req.body {
@@ -264,7 +348,8 @@ impl FakeFetcher {
 }
 
 impl Fetcher for FakeFetcher {
-    fn fetch(&self, request: Outgoing, _reach: Reach, done: Done) {
+    fn fetch(&self, mut request: Outgoing, _reach: Reach, done: Done) {
+        request.headers = match request.headers_for_send() { Ok(h) => h, Err(e) => return done(Err(e)) };
         let url = request.url.to_string();
         if let Ok(mut s) = self.seen.lock() {
             s.push(request.clone());
@@ -288,7 +373,7 @@ mod tests {
     use pitwall_core::extensions::net::parse_hosts;
 
     fn reach(hosts: &[&str]) -> Reach {
-        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None }
+        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None, programs: vec![], programs_allowed: false }
     }
 
     fn req(url: &str) -> Request {
@@ -342,11 +427,109 @@ mod tests {
 
     #[test]
     fn its_own_server_only() {
-        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()) };
+        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()), programs: vec![], programs_allowed: false };
         assert!(check(req("http://127.0.0.1:8790/api/items"), &r).is_ok());
         assert!(check(req("http://localhost:8790/api/items"), &r).is_ok());
         assert!(check(req("http://127.0.0.1:8791/"), &r).is_err());
         assert!(check(req("https://127.0.0.1:8790/"), &r).is_err(), "it serves http");
         assert!(check(req("http://127.0.0.2:8790/"), &r).is_err());
     }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Store(AtomicUsize);
+    impl crate::Secrets for Store {
+        fn secret(&self, _: &str, key: &str) -> Option<String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            (key == "token").then(|| "opaque-fixture-key".to_string())
+        }
+    }
+
+    fn outgoing(url: &str, hosts: &[String]) -> (Outgoing, Arc<RwLock<Reach>>, Arc<Store>) {
+        let hosts = pitwall_core::extensions::net::parse_hosts(&hosts.iter().map(String::as_str).collect::<Vec<_>>()).unwrap();
+        let reach = Reach { hosts, own_server: None, ..Default::default() };
+        let live = Arc::new(RwLock::new(reach.clone()));
+        let store = Arc::new(Store(AtomicUsize::new(0)));
+        let request = Request { method: "GET".into(), url: url.into(), headers: vec![Header { name: "Authorization".into(), value: "bearer(token)".into() }], body: None, timeout_ms: Some(2000) };
+        let mut out = check(request, &reach).unwrap();
+        out.secret_headers = Some(SecretHeaders { extension: "hello".into(), store: store.clone(), reach: live.clone(), used: Default::default() });
+        (out, live, store)
+    }
+
+    #[test]
+    fn secret_headers_require_a_current_explicit_host_grant() {
+        let (mut req, live, store) = outgoing("https://api.example.com/", &["api.example.com".into()]);
+        assert_eq!(req.headers[0].value, "bearer(token)", "kept as a reference");
+        assert!(!format!("{req:?}").contains("opaque-fixture-key"));
+        assert_eq!(req.headers_for_send().unwrap()[0].value, "Bearer opaque-fixture-key");
+        let before = store.0.load(Ordering::SeqCst);
+        *live.write().unwrap() = Reach::default();
+        assert!(matches!(req.headers_for_send(), Err(FetchError::Denied(_))));
+        assert_eq!(store.0.load(Ordering::SeqCst), before, "no secret read before grant check");
+        req.headers[0].value = "secret(token)".into();
+        live.write().unwrap().hosts = pitwall_core::extensions::net::parse_hosts(&["api.example.com"]).unwrap();
+        assert_eq!(req.headers_for_send().unwrap()[0].value, "opaque-fixture-key");
+        req.headers[0].value = "secret(missing)".into();
+        assert!(matches!(req.headers_for_send(), Err(FetchError::Invalid(_))));
+    }
+
+    #[test]
+    fn a_redirect_after_revocation_sends_no_secret_or_request() {
+        let first = TcpListener::bind("127.0.0.1:0").unwrap();
+        let second = TcpListener::bind("127.0.0.1:0").unwrap();
+        second.set_nonblocking(true).unwrap();
+        let a = first.local_addr().unwrap();
+        let b = second.local_addr().unwrap();
+        let (req, live, _) = outgoing(&format!("http://{a}/"), &[a.to_string(), b.to_string()]);
+        let snapshot = live.read().unwrap().clone();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = first.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut seen = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() { break; }
+                seen.push_str(&line);
+            }
+            assert!(seen.contains("Bearer opaque-fixture-key"));
+            *live.write().unwrap() = Reach::default();
+            write!(stream, "HTTP/1.1 302 Found\r\nLocation: http://{b}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        assert!(matches!(send(req, &snapshot), Err(FetchError::Denied(_))));
+        server.join().unwrap();
+        assert!(second.accept().is_err(), "no connection to the redirected host");
+    }
+    #[test]
+    fn revocation_during_a_keychain_read_never_blocks_the_ui_or_sends() {
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        struct SlowStore {
+            entered: std::sync::mpsc::Sender<()>,
+            release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        }
+        impl crate::Secrets for SlowStore {
+            fn secret(&self, _: &str, _: &str) -> Option<String> {
+                self.entered.send(()).unwrap();
+                self.release.lock().unwrap().recv_timeout(Duration::from_secs(2)).unwrap();
+                Some("opaque-fixture-key".into())
+            }
+        }
+        let (mut req, live, _) = outgoing("https://api.example.com/", &["api.example.com".into()]);
+        req.secret_headers.as_mut().unwrap().store = Arc::new(SlowStore { entered: entered_tx, release: std::sync::Mutex::new(release_rx) });
+        let sending = std::thread::spawn(move || req.headers_for_send());
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let changed = live.try_write().map(|mut g| *g = Reach::default()).is_ok();
+        release_tx.send(()).unwrap();
+        let result = sending.join().unwrap();
+        assert!(changed, "the UI must not wait for the secure store");
+        assert!(matches!(result, Err(FetchError::Denied(_))), "recheck after the secret read");
+    }
+
 }

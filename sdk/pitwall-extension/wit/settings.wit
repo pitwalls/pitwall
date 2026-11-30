@@ -26,11 +26,23 @@ interface settings {
 
   /// The value of `secret` setting `key`, from the system's secure store:
   /// `none` when the user hasn't set it. `host-error.invalid` when `key`
-  /// isn't one of the manifest's secret settings. Keep it in memory only:
+  /// isn't one of the manifest's secret settings. `denied` for keys the
+  /// user has saved or removed through a host-owned secure field (the
+  /// reference-only boundary persists across restarts and updates).
+  /// Legacy keys keep this API until the adapter migration. Keep it in memory only:
   /// never store it, log it or show it.
   secret: func(key: string) -> result<option<string>, host-error>;
 
-  /// Open the extension's card in Settings, where the user sets these
-  /// (for a "Set up" button when a required setting is missing).
+  /// Open the extension's page in the Extensions tile, at its Setup view
+  /// when the manifest names one (`contributes.setup`), where the user
+  /// sets these (for a "Set up" button when something it needs isn't set).
   open: func();
+
+  /// Whether this declared secret is set; never returns its value.
+  secret-set: func(key: string) -> bool;
+
+  /// Save an ordinary setting, validated against its schema. Secrets and
+  /// keys referenced by net/program permission patterns are denied: only
+  /// the host-owned fields may change those. Empty text restores a default.
+  set: func(key: string, value: setting-value) -> result<_, host-error>;
 }

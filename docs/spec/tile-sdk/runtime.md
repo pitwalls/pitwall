@@ -111,6 +111,12 @@ stateDiagram-v2
   `visibility(false)` is an ordinary call: host calls made while
   handling it complete (storage writes reach the disk), and suspension
   starts when it returns; a timer started then waits until shown.
+- **Programs while hidden (built).** A live `programs` grant keeps the
+  component instance alive and delivers events while hidden. Hidden timers
+  coalesce to at most one tick per second; hidden views never render.
+  Revoking the grant stops programs and ends this keepalive, then the
+  ordinary lifecycle resumes. Off, update, removal and quit stop the native
+  process groups ([13.2](services.md#132-a-programs-the-component-starts)).
 - **Dropped.** After 10 minutes suspended, or when Pitwall's tile
   memory total passes its cap, the host calls `save-state` (≤ 1 MiB,
   ≤ 50 ms) and drops the instance. Showing it again instantiates and
@@ -445,7 +451,9 @@ Reusing the method table means a tile reaches agents' status, Next up
 do, with the same limits, approvals and activity log ([permissions.md]
 (../extensions/permissions.md) [today]). One API, two transports.
 
-Not offered: running programs, raw sockets (TCP to databases is an
+Native commands are offered through the separately granted and confirmed
+[`programs`](services.md#132-a-programs-the-component-starts) interface.
+Not offered: raw sockets (TCP to databases was
 decided in [10.3](README.md#103-decisions): not in v1), other extensions' data, the agents' terminals or
 screens, Pitwall's own settings.
 

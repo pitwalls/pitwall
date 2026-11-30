@@ -9,7 +9,8 @@ This project is a **Pitwall extension with a tile**: Rust, built to a
 WebAssembly component for `wasm32-wasip2`, that Pitwall runs in a sandbox and
 draws in its own theme. The tile describes what to show as a tree of
 elements; Pitwall lays it out and sends back what the user did. It never
-draws pixels and can't reach files, the network or other programs (WIT
+draws pixels and has no direct filesystem, network or process access. Use
+the host services with their grants and approvals (WIT
 `pitwall:tile@0.1.0`, a preview: it may change before 1.0).
 
 ## Commands
@@ -21,8 +22,10 @@ draws pixels and can't reach files, the network or other programs (WIT
 | `pitwall extension check .` | Offline: the manifest, the component's world and imports, limits, input schema, permission reasons. Exit status 1 when something fails |
 | `cargo test` | The tests in `tests/`: they build `tile.wasm` and run it in Pitwall's own tile runtime |
 | `pitwall extension new <id> --template blank\|list\|form` | A new project like this one |
+| `pitwall extension new <id> --program` | A tile and Setup view with an approved `git --version` command and fake Programs tests (`--template program` also works); opening it starts no helper |
 | `pitwall extension pack` | Offline: `<id>-<version>.pwtile` from the built project (manifest, `tile.wasm`, README, input schemas, assets; never sources). The same files always give the same bytes |
-| `pitwall extension sign <file>` | Offline: `<file>.minisig` with the user's minisign key. Only the user signs: never create, read or commit a secret key |
+| `pitwall catalog setup --directory <new-directory>` | Operator-run local setup: encrypted publisher, current/next catalog and review key pairs. No external signing tool; agents use fixture keys only, never production private keys |
+| `pitwall extension sign <file>` | Offline: `<file>.pwsig` with the user's Pitwall signing key (`--key`). Only the user signs: never create, read or commit a secret key |
 | `pitwall extension publish <file> --repository <url> --author <handle> [--category c] [--license SPDX] [--index-dir <clone>]` | Offline: the extensions index entry for a signed package released on GitHub, written beside it or into a clone of the index, and a prefilled pull-request link. Never pushes: the user releases, pushes and opens the pull request. The index needs a `LICENSE` and a `"description"` |
 
 Run `pitwall extension check .` and `cargo test` before you say a change is
@@ -83,6 +86,9 @@ done.
   - `memory` (more than 64 MiB, at most 512) and `sql` (more than 100 MiB,
     at most 2048): `{ "reason": "…", "mib": 128 }`, granted with the
     extension.
+  - `agents.env`: `{ "reason": "…", "names": ["MY_URL"] }`, the variables
+    it may set on agents (≤ 16; `PATH`, `PITWALL_*`, loader, proxy, `GIT_*`
+    and agents' own login variables refused).
 - `"badges": true` and `"asks": true` in `contributes` let the tile put
   badges on sidebar rows and questions in the floating control.
 - **Toolbar button** (at most one): `"contributes": { "toolbar": { "icon":
@@ -90,8 +96,13 @@ done.
   "popover", "tile": "main", "size": { "w": 320, "h": 400 } } } }`; `kind` is
   also `tile`, `command` or `menu`. The user can hide it; an update never
   shows it again.
-- Setting types: `text`, `url`, `number`, `bool`, `choice`, `secret` (kept
-  in the system's secure store, read with `settings::secret`).
+- **Setup view**: `"contributes": { "setup": { "view": "setup" } }` puts a
+  view of the component on the extension's page in the Extensions tile,
+  above Pitwall's permissions and Log. Draw it in `render` when
+  `view == SETUP_VIEW`; test it with `Harness::setup()`. Needs a tile.
+- Setting types: `text`, `url`, `number`, `bool`, `choice`, `secret` (entered
+  through `secret_field`, kept in the system secure store; query
+  `settings::secret_set` and use references in network/program requests).
 
 ## The tile
 
@@ -320,8 +331,8 @@ impl MyTile {
   `Refused` or `Waiting`. The harness refuses more than 10 calls in 10 s as Pitwall
   does: advance its clock between calls, or start from stored data
   (`Harness::stored_json`).
-- A worked `present` tool: the C4 tile's `c4__show` in Pitwall's
-  repository (`tiles/c4/src/tile.rs`, `extension.json`): input read all
+- A worked `present` tool: the C4 tile's `c4__show` in its
+  [standalone source](https://github.com/pitwalls/pitwall-c4/blob/a80e11db0744e555a432a410bdab3ba03b87f72a/src/tile.rs): input read all
   or nothing, items per agent, an update in place, problems with lines.
 - Keep presented items in `tools::Presented<T>` (`present(&call, v)`,
   `append`, `edit_by_user`, `undo(call)`): the user's Undo beside the
@@ -351,8 +362,10 @@ impl MyTile {
   lose goes here.
 - Clocks: `std::time::Instant` and `SystemTime` work. Don't
   `thread::sleep`; use a timer.
-- `settings`: `text(key)`, `number`, `flag`, `secret(key)`, `open()`.
-  `Tile::on_event` gets `Event::SettingsChanged` (by default it renders
+- `settings`: `text(key)`, `number`, `flag`, `secret_set(key)`, `open()`.
+  Use host-owned `setting_field` and `secret_field` editors in Setup;
+  secret values stay in the host.
+  `Tile::on_event` gets `Event::SettingsChanged(Some(key))` (`None` for a bulk refresh; by default it renders
   again).
 - `ui`: `toast(text, Tone::Good)`, `open_view(tile)`, `scroll_to(view,
   key_path)`, `put_image(name, &bytes)`, `drop_image(name)`.
@@ -382,6 +395,18 @@ impl MyTile {
 - `agents::queue_add(&id, text)` (`agents.queue`): into the agent's Next
   up, marked "From <name>", waiting for the user's Send. ≤ 4 000
   characters; 3 waiting per agent; one per agent every 10 s (`Busy`).
+  Use this to push event nudges so agents need not poll: identify the
+  changed item and the tool to fetch its details. Success means queued,
+  not delivered or acted on. Automatic sending needs the extension's
+  send-without-asking opt-in plus the agent's Auto-send; it waits for a
+  settled Idle/Done agent, never interrupts Working or restarts Stopped.
+  Coalesce bursts and avoid duplicate events. This call does not itself
+  keep the extension running or create an inbound event listener.
+- `agents::set_env(&[("MY_URL", "{setting:server}"), ("MY_SESSION", "{agent_id}")])`
+  (`agents.env`): variables on agents Pitwall starts from now on in the
+  projects it is on for; the whole set; values plain text, a plain
+  `{setting:KEY}` (never a secret), `{agent_name}`, `{agent_id}`,
+  `{project}`.
 - `badges::set(&[Badge::count(Row::Agent(id), 2).tone(Tone::Warn)])`
   (`"badges": true`): the whole set each time, `&[]` clears.
 - `asks::set(&[Ask::new("id", "Question?").suggest("Yes").blocking()])`
@@ -408,7 +433,8 @@ impl MyTile {
   `r.text()`); 8 at once, 30 s by default. Only the manifest's hosts.
 - `notify::send(title, body)`: 3 a minute, repeats within 10 minutes
   dropped.
-- `show::file(path, Some(line))` (editor), `show::view(path, Some(line))` (file viewer), `show::web(url)`.
+- `show::file(path, Some(line))` (editor), `show::view(path, Some(line))` (file viewer), `show::web(url)` need `show`.
+- `show::browser(url)` opens externally and needs separate `show.browser` (off by default; may activate the browser). Pitwall keeps no URL in layout/history/logs/diagnostics; the browser has its own history. Use this for one-time sign-in links, and never log or save the link yourself.
 - `files` (`files.read`; `files.write` to change, off by default): only
   the project the view is open in, `files::Root::project(view)`, and the
   extension's own folder `Root::Data` (no permission, 100 MiB).
@@ -421,9 +447,11 @@ impl MyTile {
   `Event::ProjectChanged(view)`: the view moved; read again.
 
 Without the grant a call fails with `HostError::Denied` (`net::Error::
-Denied`); carry on and say what is missing. There is no file access
-outside `files` and no program access, and never agents' terminals;
-don't try (no `std::fs`, no raw sockets): they fail.
+Denied`); carry on and say what is missing. Access from the component
+goes through host services: raw `std::fs`, sockets and process creation
+are unavailable. There is no terminal-reading host API. Approved native
+Programs run outside the sandbox with the OS user's authority; host API
+restrictions do not confine a helper's own file/network/process access.
 
 ## Tests
 
@@ -488,3 +516,89 @@ The design and reference: `docs/spec/tile-sdk/` in Pitwall's repository
 and the WIT files in the SDK's `wit/` folder, every item documented. The
 website's Extensions pages have a page per component group (Form controls,
 Feedback, Layout, Data display, Charts) with screenshots and examples.
+
+For secrets, place `secret_field("apiKey")` in the Setup view and query
+`settings::secret_set`; react to `Event::SecretChanged { key, set }`.
+Never use ordinary `input` for credentials. Use
+`net::Request::bearer("apiKey")` or `.secret_header("X-API-Key", "apiKey")`
+so the host resolves it only for granted hosts, redirects included.
+`session.enter_secret(path, Some("fixture-key"))` exercises the host path
+in harness tests without sending a plaintext input event. Legacy
+`settings::secret` is retained only for the adapter migration.
+
+### Settings you can save
+
+`settings::set(key, settings::Value::{Text, Number, Flag})` saves an
+ordinary schema setting and emits `Event::SettingsChanged(Some(key))`;
+`None` is a bulk refresh. A type mismatch, invalid URL, choice or number
+is refused. Secrets and keys used in network/program grants are denied.
+Use `setting_field("server")` for a host-owned editor of a non-secret
+schema key: Pitwall reads and owns its value and saves on Enter/blur.
+Do not attach listeners or try to set its displayed value. The field
+updates granted dynamic network hosts while preserving explicit refusals.
+Harness: `enter_setting(path, text)`; assert errors and `saved_setting(key)`.
+
+## Native programs and pinned downloads
+
+Use `programs` for new helpers/servers; the legacy `service` block is kept
+only until migration item 8c3. Native programs run as the user outside the
+component sandbox. Declare `permissions.programs` with a reason and 1–16
+`commands` (`{ "command": "helper", "args": ["--version"] }`), plus up to
+16 optional HTTPS `downloads` patterns. Program names resolve on the
+user's login PATH, or name executables under `{data}`. Arguments match
+literals, `*` for one argument or a final `**` for the rest. Shells and
+interpreters cannot use unrestricted `**`. `{data}` and non-secret
+`{setting:KEY}` substitutions are supported; never put secrets in argv.
+
+Request one-shot work with
+`programs::run(&programs::Command::new("helper").arg("--version"), Duration::from_secs(30))`.
+It returns a task id while approval may still be pending; handle
+`Event::ProgramFinished(done)` and match `done.task`. `done.exit` can be
+`None` on refusal/failure. At most four runs/downloads wait or run
+together, with ten minutes per run and 1 MiB per output stream.
+
+For supervision use `programs::start("server", &command, Some("127.0.0.1:8790"))`,
+`status(name)` and `stop(name)`; handle `Event::ProgramChanged(change)`.
+There are four supervised slots, with retries after 1/5/30 seconds.
+Running for ten minutes resets the retry sequence. Check server readiness
+yourself; a running program's approved loopback listen address grants HTTP
+reach only while it runs. An already-listening server still requires the
+exact start approval, is reported with no PID, and is never killed by
+Pitwall; Stop/revoke removes only its temporary reach. Program grants keep
+components available in the background, with no hidden renders and
+hidden timer ticks at most once a second. Revoke/off/update/remove/quit
+stop managed groups, cancel pending work and remove their reach.
+
+Patterns do not replace approval. Pitwall shows Run / Always / Deny for
+the resolved command, folder, environment references, timeout versus
+supervised mode, private-output mode and listen scope. Changed exact
+requests ask again; live grants/settings/patterns/resolved paths are
+rechecked when approval is answered. Removing an Always line affects
+future requests, not a run already delivered.
+
+Use `.env("NAME", "plain value")` or `.env_secret("NAME", "apiKey")` on
+`Command`; the host creates a clean environment and resolves only
+declared secret references after approval, then redacts those values
+from output. `Command::cwd("relative/path")` stays within `{data}`.
+For one-time links/credentials use `.private_output()`: its bounded,
+redacted completion is transient, omitted from Log/Activity/status/Debug.
+Consume and discard it; never save it, render it or include it in an agent
+reply. Do not put credentials in command arguments.
+
+Use `programs::download(url, RELEASE_SHA256, "bin/helper-1.2.3", programs::Unpack::Gzip)`
+with the release's 64-hex SHA-256 pinned in source. Handle
+`Event::DownloadFinished(done)` and its `outcome`. Only declared HTTPS
+origins/paths are allowed, every redirect is checked, compressed/unpacked
+sizes are at most 50 MiB, and archives refuse links or paths out. The
+result must go to a new relative path under `{data}`: never overwrite an
+installed version. Downloading does not run it; a matching command pattern
+and exact approval are still required.
+
+Use the harness fake table, never real native programs in a tile test:
+`Harness::load(".").program("helper", ProgramOutput { exit: 0, stdout: "ok".into(), stderr: String::new() })`,
+`approve_programs(Approval::Deny)` (or `Once` / `Always`), `program_approvals()`,
+`programs_run()`, `revoke_program_always()`, `program_status(name)`,
+`crash_program(name)` plus virtual `advance`, `program_elsewhere(address)`,
+and `download_bytes(url, bytes)`. Test denied/allowed/changed exact lines,
+secret redaction, private-output non-retention, restarts, live revocation,
+a hostile archive, a wrong hash and an existing destination.
