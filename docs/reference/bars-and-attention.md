@@ -27,6 +27,31 @@ again. Hover a usage item for complete values and their source.
 ![Custom bars in dark mode](images/bars/bars-dark.png)
 ![Custom bars in light mode](images/bars/bars-light.png)
 
+### Arrange bars with the CLI or Race Engineer
+
+Ask Race Engineer to move, hide or reorder a control, or add an account's usage.
+It uses the same saved layout as this editor. You can use the commands directly:
+
+```sh
+pitwall bars list
+pitwall bars set engineer --where bottom --before status
+pitwall bars set counts --where hidden
+pitwall bars add-usage usage:codex --where bottom
+```
+
+Use `items[].id` and `usageChoices[].id` returned by `list`; a usage choice
+identifies the exact tool and account, with no credentials exposed. `--before`
+or `--after` orders an item relative to another in the requested visible bar.
+Without either, the item keeps its relative order. Hidden items stay in `list`.
+`remove-usage <id>` removes only that widget, and `reset` restores defaults
+without changing accounts or capture preferences. Invalid requests change nothing.
+JSON positions count from zero within each bar; human output counts from one.
+
+Commands need a running app with the `bars` capability; update/reopen an older
+Pitwall first. Changes apply across windows and spaces and persist after restart.
+Adding a usage widget does not enable Claude plan capture: that is still an
+explicit opt-in below. See [CLI reference](cli.md#bars).
+
 ### Read usage correctly
 
 Usage comes from the tool’s local records. Reported plan limits keep their

@@ -17,6 +17,12 @@ use crate::server::Server;
 /// Where the settings live and how they change (the app's `ui.json`, its
 /// hooks and CLI installers). Called on connection threads; may block.
 pub trait SettingsBackend: Send + Sync {
+    /// Whether this host supports live bar discovery and atomic changes.
+    fn supports_bars(&self) -> bool { false }
+    /// Read or change bars through their UI owner; defaults keep older hosts compatible.
+    fn bars(&self, _: pitwall_proto::bars::BarsRequest) -> Result<pitwall_proto::bars::BarsView, ErrorBody> {
+        Err(ErrorBody::new(code::UNSUPPORTED, "this Pitwall cannot arrange bars"))
+    }
     /// The current value of a registry key (`Null` when it can't be read).
     fn get(&self, s: &'static Setting) -> Result<Value, String>;
     /// Apply an allowed value (already validated, already approved) and
@@ -99,4 +105,16 @@ fn change(s: &Server, caller: &Caller, key: &str, value: Option<Value>) -> Res {
     }
     let got = b.set(def, value).map_err(|e| ErrorBody::new(code::OTHER, e))?;
     ok(def.view(got))
+}
+
+/// Bars use the same UI owner as settings, but are atomic operations on the
+/// current layout rather than client-side read/modify/write of ui.json.
+pub fn bars(s: &Server, request: pitwall_proto::bars::BarsRequest) -> Res {
+    let b = backend(s)?;
+    if !b.supports_bars() {
+        return Err(ErrorBody::new(code::UNSUPPORTED, "Update Pitwall to arrange bars from the CLI"));
+    }
+    // Bad IDs, incompatible placements and ordering are checked atomically
+    // by the app on its UI thread, before any layout change.
+    ok(b.bars(request)?)
 }

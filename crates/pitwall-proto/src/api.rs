@@ -41,6 +41,10 @@ pub mod method {
     /// → [`SettingView`](crate::SettingView)`[]`: every setting with its
     /// current value, allowed values and description.
     pub const SETTINGS_LIST: &str = "settings.list";
+    /// (`caps::BARS`) Current bar items and account-usage choices.
+    pub const BARS_LIST: &str = "bars.list";
+    /// (`caps::BARS`) An atomic change to the live app's bar layout.
+    pub const BARS_CHANGE: &str = "bars.change";
     /// [`SettingKey`](crate::SettingKey) → `SettingView`
     pub const SETTINGS_GET: &str = "settings.get";
     /// [`SettingSet`](crate::SettingSet) → `SettingView` (applied live;
@@ -233,6 +237,7 @@ pub mod method {
 
 /// Feature flags in `welcome.caps`.
 pub mod caps {
+    pub const BARS: &str = "bars";
     pub const AGENTS: &str = "agents";
     pub const SESSIONS: &str = "sessions";
     pub const APPROVALS: &str = "approvals";

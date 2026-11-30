@@ -73,6 +73,8 @@ pub const METHODS: &[(&str, Access, Ext)] = &[
     (method::SESSION_ADD, Access::AskWhen("`start`: starts a stopped session on its machine", Risk::Low), Ext::Never),
     (method::APPROVAL_LIST, Access::Ui, Ext::Never),
     (method::APPROVAL_ANSWER, Access::Ui, Ext::Never),
+    (method::BARS_LIST, Access::Open, Ext::Never),
+    (method::BARS_CHANGE, Access::Open, Ext::Never),
     (method::SETTINGS_LIST, Access::Open, Ext::Never),
     (method::SETTINGS_GET, Access::Open, Ext::Never),
     // `safe` settings (Pitwall's own look) apply directly.
@@ -319,6 +321,8 @@ fn run(s: &Server, caller: &Caller, name: &str, p: Value) -> Res {
             s.approvals.answer(&a).map_err(|e| ErrorBody::new(code::NOT_FOUND, e))?;
             Ok(Value::Null)
         }
+        method::BARS_LIST => crate::settings::bars(s, pitwall_proto::bars::BarsRequest::List),
+        method::BARS_CHANGE => crate::settings::bars(s, pitwall_proto::bars::BarsRequest::Change(required(p)?)),
         method::SETTINGS_LIST => crate::settings::list(s),
         method::SETTINGS_GET => crate::settings::get(s, required(p)?),
         method::SETTINGS_SET => crate::settings::set(s, caller, required(p)?),

@@ -117,3 +117,5 @@ mod ts_export {
 
 pub mod terminal;
 pub use terminal::{TerminalOpen, TerminalOpened, TerminalShow, TerminalTarget, TERMINAL_PROTO};
+
+pub mod bars;
