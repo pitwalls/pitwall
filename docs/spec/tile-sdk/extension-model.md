@@ -97,7 +97,7 @@ The rule for adding to this list stays [14.1](platform-services.md#141-the-rule-
 | The settings form Pitwall generates from the manifest | The Setup view; an extension without one shows only its permissions |
 | `settings.secret` returning a secret's value | Secrets used by reference: a `net` header, a program's environment |
 | `extension.*` acts for actions, the service and connections ("Setup by an agent") | The extension's own `act` tools; install, on, off, update and remove stay |
-| `extensions/demo-inbox`, the Node starter template | The component templates (`pitwall extension new`) |
+| the legacy demo runtime in app assets, the Node starter template | The component templates (`pitwall extension new`) |
 
 Kept as they are: sources and updates from git, npm and the index;
 packages and signatures; grants and Activity; the data folder

@@ -1749,7 +1749,7 @@ mod tests {
     /// Connected; ticked as each is done.
     #[test]
     fn the_checklist_follows_the_manifest() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../extensions/demo-inbox/extension.json")).unwrap();
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/extensions/demo-inbox/extension.json")).unwrap();
         let mut m = pitwall_core::extensions::parse(&text).unwrap();
         m.settings.push(SettingDef { required: true, ..SettingDef::new("apiKey", SettingKind::Secret, "API key") });
         m.actions.push(Action { id: "setup".into(), label: "Set up".into(), description: "d".into(), setup: true, steps: vec![] });

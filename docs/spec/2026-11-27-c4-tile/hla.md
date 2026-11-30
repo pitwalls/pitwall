@@ -1,3 +1,5 @@
+> Historical implementation layout: source paths in this design refer to the [frozen Pitwall tree](https://github.com/pitwalls/pitwall/tree/8006f85652110e870242ddd1c13e97011c9f91d1). Current source and build instructions live in [pitwall-c4](https://github.com/pitwalls/pitwall-c4); main retains only app compatibility assets.
+
 Status: phase A (the core, plain Rust) built in `tiles/c4/`; the tile
 itself waits for the Tile SDK. Started 2026-11-27.
 

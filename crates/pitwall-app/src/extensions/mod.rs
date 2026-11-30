@@ -608,7 +608,7 @@ mod tests {
         assert!(!UiState::sanitize(serde_json::json!({"v": 1, "extensions": {"beta": {"enabled": "yes"}}})).extension_on("beta"));
     }
 
-    /// Every extension in the repo passes `pitwall extension check` and
+    /// Every bundled runtime passes `pitwall extension check` and
     /// `test` (`pitwall_core::extensions::check`): its manifest and files,
     /// and what its `test/pitwall.json` expects (its actions' exact command
     /// lines, the variables Settings shows, its adapter's run and its
@@ -616,7 +616,7 @@ mod tests {
     /// the checks for a real extension out of the crate's source.
     #[test]
     fn each_shipped_extension_passes_its_checks() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/extensions");
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.path()).filter(|p| p.join(pitwall_core::extensions::MANIFEST).is_file()).collect();
         dirs.sort();
         assert!(!dirs.is_empty(), "no extensions in {}", root.display());
@@ -624,8 +624,25 @@ mod tests {
         for dir in dirs {
             let r = pitwall_core::extensions::check::check(&dir, path.as_deref());
             assert!(r.passed(), "{}", r.text());
-            let r = pitwall_core::extensions::check::test(&dir, path.as_deref());
-            assert!(r.passed(), "{}", r.text());
+            let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions").join(dir.file_name().unwrap()).join("test/pitwall.json");
+            if fixture.is_file() {
+                // Host expectations stay outside runtime assets. Combine them
+                // only in temporary test data, never in a shipped bundle.
+                fn copy(from: &std::path::Path, to: &std::path::Path) {
+                    std::fs::create_dir_all(to).unwrap();
+                    for entry in std::fs::read_dir(from).unwrap().flatten() {
+                        if entry.path().is_dir() { copy(&entry.path(), &to.join(entry.file_name())); }
+                        else { std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap(); }
+                    }
+                }
+                let temp = pitwall_core::testing::TempDir::new("extension-host-check");
+                let staged = temp.path().join("payload");
+                copy(&dir, &staged);
+                std::fs::create_dir_all(staged.join("test")).unwrap();
+                std::fs::copy(fixture, staged.join("test/pitwall.json")).unwrap();
+                let r = pitwall_core::extensions::check::test(&staged, path.as_deref());
+                assert!(r.passed(), "{}", r.text());
+            }
         }
     }
 

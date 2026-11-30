@@ -1,3 +1,5 @@
+> Source-layout update: historical root extension paths below refer to the [frozen implementation](https://github.com/pitwalls/pitwall/tree/8006f85652110e870242ddd1c13e97011c9f91d1). Agention source is now maintained in [its standalone repository](https://github.com/pitwalls/pitwall-agention); the legacy demo runtime is retained under `crates/pitwall-app/assets/extensions/demo-inbox/` until the adapter removal step.
+
 Status: proposal. Phases 1 to 5 are built (see "Phased plan"); phase 6 is not.
 
 # Extension API

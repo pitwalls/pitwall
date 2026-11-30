@@ -1652,7 +1652,7 @@ fn extension_commands_parse() {
     assert_eq!(parse(&["log", "inbox", "--lines", "20"]), E::Log { id: "inbox".into(), lines: 20 });
     assert_eq!(parse(&["install", "inbox"]), E::Install { id: "inbox".into(), unsigned: false, new_key: false });
     assert_eq!(parse(&["install", "./notes-1.0.0.pwtile", "--new-key"]), E::Install { id: "./notes-1.0.0.pwtile".into(), unsigned: false, new_key: true });
-    assert_eq!(parse(&["pack", "tiles/notes", "-o", "x.pwtile"]), E::Pack { folder: Some("tiles/notes".into()), out: Some("x.pwtile".into()) });
+    assert_eq!(parse(&["pack", "my-extension", "-o", "x.pwtile"]), E::Pack { folder: Some("my-extension".into()), out: Some("x.pwtile".into()) });
     assert_eq!(parse(&["sign", "x.pwtile", "--key", "k"]), E::Sign { file: "x.pwtile".into(), key: Some("k".into()) });
     assert!(parse(&["pack"]).offline() && parse(&["sign", "x.pwtile"]).offline());
     let p = parse(&["publish", "x.pwtile", "--repository", "https://github.com/o/r", "--author", "o", "--category", "ci", "--category", "git"]);

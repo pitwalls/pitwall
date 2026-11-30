@@ -1,4 +1,4 @@
-//! Screenshots of the C4 seed tile (tiles/c4, its committed tile.wasm)
+//! Screenshots of the C4 seed tile (the retained opaque compatibility component)
 //! drawn by the app after an agent's `c4__show` calls, headless (GPUI's
 //! test platform, no window shown): a diagram drawn, the same after an
 //! update and its Changes (chosen in the bar, then B back to Now), the
