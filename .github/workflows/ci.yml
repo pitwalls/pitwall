@@ -289,6 +289,22 @@ jobs:
       - name: cargo test (terminal task argv)
         run: cargo test -p pitwall-providers --test contract terminal_task_native_argv_roundtrip
 
+      # Race Engineer's bar commands must use live UI state and persist on Windows.
+      - name: cargo test (bar customization)
+        run: |
+          cargo test -p pitwall-cli bars::tests::
+          cargo test -p pitwall-cli args::tests::bar_commands_
+          cargo test -p pitwall-app --lib bars::cli::tests::
+          cargo test -p pitwall-app --lib settings::backend::tests::cli_bars_
+
+      # The extension review and floating card must also work on Windows;
+      # require these even while the older app suite is informational.
+      - name: cargo test (extension approval review)
+        run: >-
+          cargo test -p pitwall-app --lib -- approvals::
+          float::tests::extension_management_approval_is_visible_but_requires_full_review
+          float::tests::a_tiles_approval_is_a_card_answered_here_or_in_the_dialog
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon
@@ -324,12 +340,14 @@ jobs:
       # on Windows (docs/spec/gpui/packaging.md "CI").
       - name: cargo test (pitwall-app) — not yet verified
         continue-on-error: true
-        run: cargo test -p pitwall-app
+        run: |
+          cargo test -p pitwall-app -- --skip bars::cli::tests:: --skip settings::backend::tests::cli_bars_
 
       # TODO(windows): the CLI's tests.
       - name: cargo test (cli) — not yet ported
         continue-on-error: true
-        run: cargo test -p pitwall-cli
+        run: |
+          cargo test -p pitwall-cli -- --skip bars::tests:: --skip args::tests::bar_commands_
 
   web:
     # The React UI is the website's live demo (src/README.md): type-check,

@@ -261,6 +261,41 @@ Worktrees, Open folder…, Up to parent folder; a folder's "Open as root"),
 so never tell them to collapse the tree or start another agent to see a
 worktree.
 
+## Top and bottom bars
+
+Arrange controls and account-usage widgets through the running app. Start with
+`pitwall bars list`: `items` supplies stable item IDs and their current placement;
+`usageChoices` supplies the exact tool/account IDs available to add. Use these
+IDs, not display labels or guessed account names.
+
+```bash
+pitwall bars list
+pitwall bars set engineer --where bottom --before status
+pitwall bars set counts --where hidden
+pitwall bars set engineer --where top --after settings
+pitwall bars add-usage usage:codex --where bottom    # only if listed in usageChoices
+pitwall bars remove-usage usage:codex               # removes the widget, not its account
+pitwall bars reset                                 # only when asked to restore defaults
+```
+
+`--where` is `top`, `bottom` or `hidden`. `--before`/`--after` is optional,
+mutually exclusive, and names an item already in that visible destination bar.
+A bad item, account choice or ordering changes nothing. Add usage again to change
+its placement without creating a duplicate. JSON positions are zero-based within
+each bar; human output numbers them from one. Hidden items stay discoverable.
+Extension buttons appear as `extension:<id>`; use the ID returned by list.
+Window and space navigation stays fixed and is not offered as movable items.
+
+Changes apply across the app's windows and spaces and are saved like the native
+bar editor. Change only the requested items, then list again to verify. Reset
+removes custom usage widgets and restores each extension's saved toolbar
+visibility; it preserves accounts and capture preferences. Adding a usage widget
+does not enable Claude telemetry capture or change account credentials. Claude
+plan capture remains the user's explicit opt-in in Appearance.
+
+This needs a running Pitwall with the `bars` capability. An older host is refused
+before any change: update/reopen Pitwall rather than editing `ui.json` yourself.
+
 ## Extensions (setting one up for the user)
 
 ```bash

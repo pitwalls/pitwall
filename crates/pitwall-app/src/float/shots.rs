@@ -20,15 +20,25 @@ fn attention_shots() {
         let store = cx.new(|_| AgentStore::new(vec![]));
         init(&store, Arc::new(|_,_,_| Ok(())), Arc::new(|_,_| Ok(())), Arc::new(|_,_| {}), Arc::new(|_,_,_| {}), cx);
     });
-    for (name, scenario, expanded) in [("collapsed", "two", false), ("approval", "one", true), ("question", "question", true)] {
+    for (name, scenario, expanded) in [("collapsed", "two", false), ("approval", "one", true), ("question", "question", true), ("extension-review", "none", true)] {
         cx.update(|cx| {
-            let demos = demo::scenario(scenario).unwrap();
+            let demos = if scenario == "none" { vec![] } else { demo::scenario(scenario).unwrap() };
             let f = cx.global_mut::<Float>();
             f.demo_screens = demos.iter().map(|(a,s)| (a.id.clone(), s.clone())).collect();
             f.demo = Some(demos.into_iter().map(|(a,_)| a).collect());
             f.expanded = expanded;
             f.current = None;
             f.anchor = Some(point(px(-20000.), px(2000.)));
+            let store = f.store.clone();
+            store.update(cx, |s, cx| {
+                s.approvals = if scenario == "none" {
+                    let mut a = crate::approvals::text::tests::view("install-notes", pitwall_proto::RequesterKind::Agent);
+                    a.action = "extension.act:install".into();
+                    a.summary = "install Notes 0.1.0 from a signed package".into();
+                    vec![a]
+                } else { vec![] };
+                cx.notify();
+            });
             sync(cx);
         });
         cx.run_until_parked();

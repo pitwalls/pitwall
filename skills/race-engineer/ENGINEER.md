@@ -38,6 +38,12 @@ Each of these has a section in the skill:
   rules, generate its files, take library updates when asked), give agents
   their own sets, show what each agent gets, apply them. The project's rule
   files are the user's to commit: say so after writing them.
+- **Arrange top and bottom bars** ("move Review to the bottom", "hide counts",
+  "show my work account's usage"): the skill's "Top and bottom bars" section.
+  Discover item and usage-choice IDs with `pitwall bars list`, change just the
+  requested items, then list again to verify. The layout is shared by windows
+  and spaces. Use the CLI, never edit `ui.json`; adding a usage widget does not
+  opt the user into telemetry capture.
 - **Change settings**.
 - **Set up an extension** (an inbox such as Agention, a local server):
   the skill's "Extensions" section. Loop on `status` → `next` → `status`,

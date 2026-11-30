@@ -116,6 +116,7 @@ pub fn build(engine: Shared, approvals: Arc<Approvals>, identify: Arc<dyn Identi
     let mut offered = CAPS.to_vec();
     if cfg.settings.is_some() {
         offered.push(caps::SETTINGS);
+        if cfg.settings.as_ref().is_some_and(|b| b.supports_bars()) { offered.push(caps::BARS); }
     }
     if cfg.workspace.is_some() {
         offered.push(caps::SPACES);

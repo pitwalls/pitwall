@@ -8,7 +8,7 @@
 //! The server has already checked the value and, for `approval` settings,
 //! asked the user.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
@@ -26,6 +26,7 @@ use super::cli_install;
 pub enum Change {
     /// A `ui.json` setting.
     Ui(&'static Setting, Value),
+    Bars(pitwall_proto::bars::BarsRequest, mpsc::Sender<Result<pitwall_proto::bars::BarsView, String>>),
     /// A setting outside `ui.json` changed: Settings re-reads it.
     Outside(&'static Setting),
 }
@@ -125,6 +126,15 @@ fn file_kind(key: &str) -> &'static str {
 }
 
 impl SettingsBackend for AppSettings {
+    fn supports_bars(&self) -> bool { true }
+    fn bars(&self, request: pitwall_proto::bars::BarsRequest) -> Result<pitwall_proto::bars::BarsView, pitwall_proto::ErrorBody> {
+        let (tx, rx) = mpsc::channel();
+        self.tx.unbounded_send(Change::Bars(request, tx)).map_err(|_| pitwall_proto::ErrorBody::new(pitwall_proto::code::NOT_RUNNING, "Pitwall is quitting"))?;
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|_| pitwall_proto::ErrorBody::new(pitwall_proto::code::OTHER, "Pitwall did not answer in time; the change may still apply. Inspect pitwall bars list before retrying"))?
+            .map_err(|e| pitwall_proto::ErrorBody::new(pitwall_proto::code::BAD_PARAMS, e))
+    }
+
     fn get(&self, s: &'static Setting) -> Result<Value, String> {
         match s.stored {
             Stored::Ui { .. } => Ok(s
@@ -179,6 +189,7 @@ pub fn attach(backend: Arc<AppSettings>, cx: &mut App) {
 /// Apply one change from the CLI.
 pub fn apply(change: Change, cx: &mut App) {
     match change {
+        Change::Bars(request, reply) => { let _ = reply.send(crate::bars::cli::request(request, cx)); }
         Change::Ui(s, v) => crate::ui_state::update(cx, |state| *state = super::data::with(state, s, &v)),
         Change::Outside(_) => {
             let e = outside(cx);
@@ -224,4 +235,66 @@ mod tests {
         assert_eq!(b.get(find("general.showElsewhere").unwrap()).unwrap(), json!(false));
         assert!(b.get(find("agents.codexHooks").unwrap()).is_err(), "no engine here");
     }
+
+    #[gpui::test]
+    fn cli_bars_use_current_ui_state_validate_atomically_and_persist(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        use pitwall_proto::bars::{BarPlace, BarsChange, BarsRequest, BarsView};
+        fn request(cx: &mut TestAppContext, backend: &Arc<AppSettings>, request: BarsRequest) -> Result<BarsView, pitwall_proto::ErrorBody> {
+            let backend = backend.clone();
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || { let _ = tx.send(backend.bars(request)); });
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                cx.run_until_parked();
+                if let Ok(answer) = rx.try_recv() { return answer; }
+                assert!(std::time::Instant::now() < until, "bar request wasn't applied on the UI thread");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        let dir = pitwall_core::testing::TempDir::new("cli-bars");
+        std::fs::write(dir.path().join("ui.json"), r#"{"v":1,"later":7,"extensions":{"example":{"toolbar":false}}}"#).unwrap();
+        let backend = AppSettings::new(None);
+        cx.update(|cx| {
+            crate::kit::init(cx);
+            crate::ui_state::init(Some(dir.path().into()), cx);
+            let manifest = pitwall_core::extensions::parse(r#"{"v":2,"id":"example","name":"Example","contributes":{"toolbar":{"icon":"grid","tooltip":"Example","action":{"kind":"tile","tile":"main"}},"tiles":[{"id":"main","title":"Example","wasm":"tile.wasm"}]}}"#).unwrap();
+            cx.set_global(crate::extensions::Installed { found: std::rc::Rc::new(vec![pitwall_core::extensions::Found { folder: "example".into(), manifest: Ok(manifest) }]), ..Default::default() });
+            attach(backend.clone(), cx);
+        });
+        let moved = request(cx, &backend, BarsRequest::Change(BarsChange::Set {
+            item: "engineer".into(), place: BarPlace::Bottom, before: None, after: Some("status".into()),
+        })).unwrap();
+        let engineer = moved.items.iter().find(|i| i.id == "engineer").unwrap();
+        assert_eq!((engineer.place, engineer.position), (BarPlace::Bottom, Some(1)));
+        cx.executor().advance_clock(std::time::Duration::from_millis(200));
+        cx.run_until_parked();
+        let reopened = crate::main_screen::workspace::load(dir.path());
+        assert_eq!(reopened.bars.place(&crate::bars::Item::Engineer, crate::bars::Place::Hidden), crate::bars::Place::Bottom);
+        let extension = request(cx, &backend, BarsRequest::Change(BarsChange::Set {
+            item: "extension:example".into(), place: BarPlace::Bottom, before: None, after: None,
+        })).unwrap();
+        assert_eq!(extension.items.iter().find(|i| i.id == "extension:example").unwrap().place, BarPlace::Bottom);
+        let before = cx.update(|cx| crate::ui_state::get(cx));
+        let invalid = request(cx, &backend, BarsRequest::Change(BarsChange::Set {
+            item: "engineer".into(), place: BarPlace::Top, before: Some("status".into()), after: None,
+        })).unwrap_err();
+        assert_eq!(invalid.code, pitwall_proto::code::BAD_PARAMS);
+        cx.update(|cx| assert_eq!(crate::ui_state::get(cx), before));
+        cx.update(|cx| crate::bars::set(cx, crate::bars::Item::Engineer, crate::bars::Place::Hidden));
+        let live = request(cx, &backend, BarsRequest::List).unwrap();
+        assert_eq!(live.items.iter().find(|i| i.id == "engineer").unwrap().place, BarPlace::Hidden);
+        let reset = request(cx, &backend, BarsRequest::Change(BarsChange::Reset {})).unwrap();
+        assert_eq!(reset.items.iter().find(|i| i.id == "extension:example").unwrap().place, BarPlace::Hidden);
+        cx.update(|cx| {
+            let state = crate::ui_state::get(cx);
+            assert_eq!(state.bars, crate::bars::Layout::default());
+            assert_eq!(state.extension("example").toolbar, Some(false));
+            assert_eq!(state.claude_plan_limits, before.claude_plan_limits);
+            assert_eq!(state.theme, before.theme);
+        });
+        let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("ui.json")).unwrap()).unwrap();
+        assert_eq!(saved["later"], 7);
+    }
+
 }

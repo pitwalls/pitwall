@@ -168,3 +168,5 @@ pub fn usage_text(u: Option<&pitwall_core::usage::Usage>, reading: bool, now: u6
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod cli;
