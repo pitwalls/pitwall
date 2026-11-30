@@ -290,6 +290,10 @@ impl Layer {
     /// one Settings at a time, with its unsaved fields).
     pub fn take_settings(&mut self, cx: &mut Context<Self>) -> Option<Entity<SettingsView>> {
         let view = self.settings.take()?;
+        // The destination owns focus now; an unpainted popup must not
+        // steal it on the next frame after its view has been handed over.
+        self.focus_next_render = false;
+        self.settings_focus = None;
         self.close(cx);
         Some(view)
     }

@@ -105,6 +105,71 @@ fn tile_focused(cx: &mut TestAppContext) -> bool {
     main_view(cx).update(cx, |_, window, cx| t.read(cx).focus_handle(cx).contains_focused(window, cx)).unwrap()
 }
 
+/// Settings visibly replaces the focused slot, without adding a tile or
+/// resizing its neighbours. Back restores its contents after a restart too.
+#[gpui::test]
+fn settings_replaces_the_focused_slot_and_back_restores_it(cx: &mut TestAppContext) {
+    let space = app(cx, 1500.);
+    let pane = cx.update(|cx| crate::ui_state::get(cx).space(&space).unwrap().focused_pane_id.clone().unwrap());
+    cx.update(|cx| crate::ui_state::update(cx, |ui| {
+        let layout = super::tree::split_pane(&ui.space(&space).unwrap().layout, &pane, super::tree::Side::Right, None).0;
+        *ui = ui.clone().set_layout(&space, layout).focus_pane(&space, &pane).toggle_maximize(&space, Some(&pane));
+    }));
+    cx.update(|cx| crate::settings::data::set_page(cx, Page::Accounts));
+    frames(cx);
+    let before = cx.update(|cx| crate::ui_state::get(cx).space(&space).unwrap().clone());
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    assert!(!dialog_open(cx));
+    assert!(cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).is_none());
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        let current = ui.space(&space).unwrap();
+        assert!(current.layout.find_pane(&pane).unwrap().settings);
+        assert_eq!(current.layout.leaves().len(), before.layout.leaves().len());
+        assert_eq!(current.maximized_pane_id, before.maximized_pane_id);
+        assert_eq!(current.focused_pane_id.as_deref(), Some(pane.as_str()));
+        assert!(current.members.contains(&"api".into()), "the agent remains in the space");
+        assert_eq!(crate::settings::data::page(cx), Page::Accounts);
+    });
+    assert!(bounds(cx, "settings-tile-back").is_some(), "the visible return action");
+    assert!(tile_focused(cx), "Settings has the keyboard immediately");
+    let tile = cx.update(|cx| super::settings_tile::get(cx)).unwrap();
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    assert_eq!(tiles(cx), 1);
+    assert!(tile_focused(cx), "reopening never leaves focus in the closed popup");
+    assert_eq!(cx.update(|cx| super::settings_tile::get(cx)).unwrap().entity_id(), tile.entity_id());
+    // Save/reload the actual ui.json shape before returning.
+    cx.update(|cx| {
+        let encoded = serde_json::to_value(crate::ui_state::get(cx)).unwrap();
+        let reloaded = super::workspace::UiState::sanitize(encoded);
+        crate::ui_state::update(cx, |ui| *ui = reloaded);
+    });
+    frames(cx);
+    click(cx, "settings-tile-back");
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        assert_eq!(ui.space(&space).unwrap().layout, before.layout);
+        assert_eq!(ui.space(&space).unwrap().maximized_pane_id, before.maximized_pane_id);
+        assert!(!ui.rest.contains_key("settingsReturnSlot"));
+    });
+    assert_eq!(tiles(cx), 0);
+    // A deliberately popped-out Settings is pulled into this slot by the
+    // normal shortcut; popping it out first restores the terminal.
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    click(cx, "settings-tile-undock");
+    assert!(cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).is_some());
+    assert!(cx.update(|cx| crate::ui_state::get(cx).space(&space).unwrap().layout.find_by_agent("api").is_some()));
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    assert!(cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).is_none());
+    assert_eq!(tiles(cx), 1);
+    click(cx, "settings-tile-back");
+    assert_eq!(cx.update(|cx| crate::ui_state::get(cx).space(&space).unwrap().layout.clone()), before.layout);
+}
+
 /// The dialog's "Open as a tile": the same Settings (its unsaved fields
 /// with it) in a tile right of api's, the dialog closed, the keys there.
 /// Then Settings' shortcut focuses the tile instead of opening the dialog,
@@ -112,7 +177,7 @@ fn tile_focused(cx: &mut TestAppContext) -> bool {
 #[gpui::test]
 fn the_dialog_becomes_a_tile_and_there_is_one_settings(cx: &mut TestAppContext) {
     app(cx, 1500.);
-    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    main_view(cx).update(cx, |v, _, cx| v.open_settings_dialog(cx)).unwrap();
     frames(cx);
     assert!(dialog_open(cx));
     let dialog = main_view(cx).update(cx, |v, _, cx| v.layer_settings(cx)).unwrap().expect("the dialog's Settings");
@@ -140,11 +205,11 @@ fn the_dialog_becomes_a_tile_and_there_is_one_settings(cx: &mut TestAppContext) 
     assert_eq!(tiles(cx), 1, "never two");
     assert_eq!(cx.update(|cx| super::settings_tile::get(cx)).map(|t| t.entity_id()), Some(tile.entity_id()));
 
-    // Closed: the shortcut opens the dialog again.
+    // The legacy dialog can still hand its current view to a tile.
     click(cx, "settings-tile-close");
     assert_eq!(tiles(cx), 0);
     assert!(cx.update(|cx| super::settings_tile::get(cx)).is_none());
-    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    main_view(cx).update(cx, |v, _, cx| v.open_settings_dialog(cx)).unwrap();
     frames(cx);
     assert!(dialog_open(cx));
     // Opened as a tile from the palette with the dialog open: the dialog
@@ -269,8 +334,8 @@ fn the_tile_moves_to_a_window_and_comes_back_after_a_restart(cx: &mut TestAppCon
     });
     assert_eq!(tiles(cx), 0);
     assert!(same(cx));
-    // Settings' shortcut finds it there.
-    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    // Explicitly revealing a popped-out Settings focuses that window.
+    cx.update(super::settings_tile::reveal);
     frames(cx);
     assert!(!dialog_open(cx));
     let w = cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).unwrap();
@@ -380,10 +445,10 @@ fn an_agent_shows_settings_without_taking_anything(cx: &mut TestAppContext) {
     assert_eq!(e.code, code::BAD_PARAMS);
     assert_eq!(cx.update(|cx| crate::settings::data::page(cx)), Page::Extensions);
 
-    // A dialog the user left open: it goes into the tile.
+    // A legacy dialog left open: it goes into the tile.
     cx.update(super::settings_tile::close);
     frames(cx);
-    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    main_view(cx).update(cx, |v, _, cx| v.open_settings_dialog(cx)).unwrap();
     frames(cx);
     let dialog = main_view(cx).update(cx, |v, _, cx| v.layer_settings(cx)).unwrap().unwrap();
     cx.update(|cx| super::settings_tile::show_for_agent(&ask(Some("general"), None), cx)).expect("shown");

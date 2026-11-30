@@ -317,6 +317,12 @@ jobs:
         run: >-
           cargo test -p pitwall-app --lib -- tiles::view::button_alignment_tests::
 
+      - name: cargo test (Settings focused slot)
+        run: >-
+          cargo test -p pitwall-app --lib --
+          main_screen::settings_tile_tests::settings_replaces_the_focused_slot_and_back_restores_it
+          main_screen::settings_tile_tests::the_tile_moves_to_a_window_and_comes_back_after_a_restart
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon

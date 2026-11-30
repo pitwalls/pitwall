@@ -363,9 +363,10 @@ marks terminal items. Section 36 lists each component once.
 - [x] Merge conflict: prefilled "Rebase onto <branch> and resolve conflicts." prompt dialog (`src/components/review/ReviewDialogs.tsx`, `src/components/review/comments.ts`) [in-house: modal/dialog]
 - [x] Rules: delete rule set uses a native confirm() (`src/components/rules/RulesSettings.tsx`) [in-house: modal/dialog]
 
-## 19. Settings dialog (each field)
+## 19. Settings (each field)
 
 - [x] Opened by ⌘, (Ctrl+Shift+,), gear button, palette, native menu "Settings…", tray "Settings…", access-hint toast (`src/App.tsx`, `src-tauri/src/menu.rs`) [in-house: modal/dialog] [in-house: scroll view] (done in the settings redesign)
+- [x] Settings replaces the focused workspace slot by default, with a visible Back action that restores its previous content. Neighbouring tile sizes and the agent process are kept. The popup remains for views without a workspace; a separate window is an explicit placement choice.
 - [x] Projects & agents: "Scan again" button opens the rescan screen (`src/components/SettingsDialog.tsx`)
 - [x] Exact Codex status (hooks): installed / not installed chip, hooks file path, "Install hooks…" → confirm box (backup, append, no-op outside Pitwall) → Install/Cancel (`src/components/SettingsDialog.tsx`)
 - [x] Claude Code: "automatic" chip, "Your ~/.claude settings are never edited." (`src/components/SettingsDialog.tsx`)
