@@ -49,8 +49,12 @@ each. The follow-up asserts the disabled lifecycle state before checking actual
 process death and improves timeout diagnostics, preserving the ten-second deadline
 and parent/child checks. Focused tests and app clippy pass. This is not a proven
 production fix. Fresh [follow-up CI](https://github.com/pitwalls/pitwall/actions/runs/46332790432)
-and [packaging](https://github.com/pitwalls/pitwall/actions/runs/46332790410)
-are required before merge; final results are recorded when complete.
+is green at exact `9d32f47e`: all seven jobs passed, including macOS/Linux/Windows,
+SDK/templates and website checks. The previously failing macOS service case passes;
+its app suite reports 963 passed, zero failed and 28 ignored. Existing Windows
+informational groups remain subject to the qualification below.
+[Follow-up packaging](https://github.com/pitwalls/pitwall/actions/runs/46332790410)
+has passed Linux and Windows; macOS is still running.
 
 ## Release lifecycle evidence
 
