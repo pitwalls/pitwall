@@ -13,6 +13,19 @@ Pitwall checks the signature before it unpacks anything. A package that was chan
 
 Installing turns nothing on. Turn the extension on in Settings → Extensions, or with `pitwall extension on <id>`, and answer its permission screen ([Permissions](permissions.md)).
 
+### Approve a terminal or agent request
+
+When a terminal command or an agent requests installation, enabling, or setup,
+Pitwall shows **Approval needed** with the requested change, who asked, and
+the full review details. Read those details, then choose **Install extension**,
+**Enable extension**, **Run setup**, or the action shown for that request.
+**Deny**, the close button, and Esc refuse it. Clicking outside leaves it open.
+The countdown shows how long remains before the request expires without running.
+
+While you are in another app, find the request in the floating **Needs you**
+control and choose **Review in Pitwall**. This opens that request's full review;
+it does not approve it. Installation and enabling are separate approvals.
+
 ![A signed package, dark](images/packages/packages-trust-dark.png) ![A signed package, light](images/packages/packages-trust-light.png)
 
 ## Who signed it

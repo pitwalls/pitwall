@@ -1367,8 +1367,17 @@ fn open_ask(a: &AskItem, cx: &mut App) {
     // An approval: Pitwall forward on the agent that asks, where the
     // dialog shows it.
     if let Some(ap) = &a.approval {
+        if !crate::approvals::review(&ap.id, cx) {
+            return;
+        }
         if let Some(agent) = ap.agent.clone() {
             open(&agent, cx);
+        } else if let Some(handle) = crate::windows::active_or_main(cx) {
+            cx.activate(true);
+            let _ = handle.update(cx, |_, window, _| {
+                crate::platform::unhide(window);
+                window.activate_window();
+            });
         }
         return;
     }
@@ -2353,6 +2362,7 @@ impl FloatView {
         let send_label = if a.ask.multiple && !picked.is_empty() { format!("Send {} picked", picked.len()) } else { "Send".to_string() };
         let (k_send, input_send) = (key.clone(), input.clone());
         let (open_a, decline_a) = (a.clone(), a.clone());
+        let review_a = a.clone();
         let named = |what: &str| {
             let s = sel(what);
             move || s
@@ -2456,6 +2466,12 @@ impl FloatView {
                 )
             })
             .when(!a.ask.suggestions.is_empty(), |d| d.child(div().mb(px(GAP)).child(options)))
+            .when(a.approval.as_ref().is_some_and(|ap| ap.answers.is_empty()), |d| d.child(
+                div().flex().flex_col().gap(px(8.))
+                    .child(div().text_size(px(12.)).text_color(t.text_2).child("Review the full request and its permissions in Pitwall before deciding."))
+                    .child(no_drag(hot(kit::text_button(SharedString::from(sel("review")), "Review in Pitwall", kit::BtnKind::Primary, false, t)
+                        .debug_selector(named("review"))
+                        .on_click(move |_, _, cx| open_ask(&review_a, cx)), format!("review-{key}"))))))
             .when(a.approval.is_none(), |d| d.child(answer))
             .when_some(note, |d, (text, error)| {
                 d.child(

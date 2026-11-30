@@ -7,12 +7,14 @@
 //! dialog shows the first one in Pitwall's windows: "<requester> wants to
 //! <summary>.", the details, who asked, the "remember" checkbox when
 //! allowed, a countdown to the automatic denial and how many more wait.
-//! Allow / Deny answer it; ✕, Esc and a click outside deny. Only this
+//! Allow / Deny answer it; ✕ and Esc deny. Outside clicks deny ordinary
+//! requests; extension reviews stay open until an explicit answer or expiry. Only this
 //! process answers (in-process, never over the socket), so an agent can't
 //! approve its own request. A new request after none bounces the Dock /
 //! flashes the taskbar.
 
 pub mod text;
+pub(crate) mod extension;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -90,6 +92,24 @@ pub fn answer(id: &str, allow: bool, remember: bool, cx: &mut App) -> Result<(),
     d.update(cx, |d, cx| d.reply_to(id, allow, remember, cx))
 }
 
+/// Select a pending request for full review, without answering it. The
+/// floating control can point to any request, not just the oldest one.
+pub fn review(id: &str, cx: &mut App) -> bool {
+    let Some(dialog) = cx.try_global::<Global_>().map(|g| g.0.clone()) else { return false };
+    dialog.update(cx, |d, cx| {
+        if !d.store.read(cx).approvals.iter().any(|a| a.id == id) {
+            return false;
+        }
+        if d.current.as_deref() != Some(id) {
+            d.current = Some(id.to_string());
+            d.remember = false;
+            d.error = None;
+        }
+        cx.notify();
+        true
+    })
+}
+
 /// Answer the request shown, as its buttons do (debug builds' `approval`).
 pub fn debug_answer(allow: bool, cx: &mut App) {
     if let Some(d) = cx.try_global::<Global_>().map(|g| g.0.clone()) {
@@ -127,10 +147,11 @@ impl ApprovalDialog {
     /// The request shown and how many wait (itself included).
     fn pending(&self, cx: &App) -> Option<(ApprovalView, usize)> {
         let list = &self.store.read(cx).approvals;
-        list.first().map(|a| (a.clone(), list.len()))
+        self.current.as_ref().and_then(|id| list.iter().find(|a| &a.id == id)).or_else(|| list.first()).map(|a| (a.clone(), list.len()))
     }
 
-    /// Follow the list: a new first request starts unticked with no error;
+    /// Follow the list or the request selected for review: a different
+    /// request starts unticked with no error;
     /// the countdown ticks only while something waits.
     fn sync(&mut self, cx: &mut Context<Self>) {
         let first = self.pending(cx).map(|(a, _)| a.id);
@@ -159,7 +180,8 @@ impl ApprovalDialog {
         cx.notify();
     }
 
-    /// Answer the request shown (Deny also for ✕, Esc and a click outside).
+    /// Answer the request shown (Deny also for ✕ and Esc; ordinary
+    /// requests also deny on an outside click).
     pub fn answer(&mut self, allow: bool, cx: &mut Context<Self>) {
         let remember = self.remember;
         self.reply(allow, remember, cx);
@@ -247,11 +269,14 @@ impl ApprovalDialog {
 }
 
 impl Render for ApprovalDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::theme(cx).clone();
         let Some((a, waiting)) = self.pending(cx) else {
             return div().id("approval-none").into_any_element();
         };
+        if extension::labels(&a.action).is_some() {
+            return self.extension_view(&a, waiting, window, cx);
+        }
         let backdrop = t.scrim();
         let ask = gpui::StyledText::new(format!("{} wants to {}.", a.requester.name, a.summary))
             .with_highlights([(
