@@ -12,10 +12,9 @@ use pitwall_proto::{AgentView, Status};
 
 use crate::kit::icon;
 use crate::kit::{InputEvent, TextInput};
-use crate::kit::{icon_btn, icon_btn_state, kbd, label_t, tooltip, tracked};
+use crate::kit::{icon_btn_state, label_t, tooltip, tracked};
 use super::workspace::SpaceKind;
 use super::{Breakpoint, MainScreen, Route, ScreenEvent};
-use crate::menu::OpenSettings;
 use crate::platform::decorations::{self, no_drag};
 use crate::theme::{Theme, RADIUS, TOPBAR_H};
 
@@ -180,23 +179,10 @@ impl MainScreen {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let compact = bp.compact();
-        let count = |s: Status| agents.iter().filter(|a| a.status == s).count();
-        let (working, done, blocked) = (
-            count(Status::Working),
-            count(Status::Done),
-            count(Status::Blocked),
-        );
         let sidebar_open =
             self.sidebar_mode(bp) == super::SidebarMode::Full || self.overlay_sidebar;
 
-        let engineer_focused = self
-            .focused_agent_id()
-            .is_some_and(|id| agents.iter().any(|a| a.id == id && a.engineer));
-
-        // aria-pressed: open is the normal colour, closed is dimmer; Wall /
-        // Review on are lit (`.wall-btn[data-on]`).
         let aria = |on: bool| if on { None } else { Some(false) };
-        let lit = |on: bool| Some(on);
         let keys = crate::kit::keys;
 
         let left = div()
@@ -244,125 +230,8 @@ impl MainScreen {
                     }),
             );
 
-        let counts = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .mx(px(4.))
-            .text_size(px(11.5))
-            .font_family(crate::kit::MONO_FONT)
-            .when(!agents.is_empty(), |d| {
-                d.child(count_pill(
-                    "◐",
-                    t.green,
-                    working,
-                    "working",
-                    compact,
-                    false,
-                    t,
-                    "Agents working",
-                ))
-            })
-            .when(done > 0, |d| {
-                d.child(count_pill(
-                    "⚑",
-                    t.flag,
-                    done,
-                    "done",
-                    compact,
-                    false,
-                    t,
-                    "Finished, not looked at yet",
-                ))
-            })
-            .when(blocked > 0, |d| {
-                d.child(count_pill(
-                    "▲",
-                    t.amber,
-                    blocked,
-                    "needs you",
-                    compact,
-                    true,
-                    t,
-                    "Waiting on you",
-                ))
-            });
-
-        // Extensions' buttons, in a group of their own after the counts.
-        let ext_buttons = self.render_toolbar_items(t, cx);
-
-        let right = no_drag(div().id("topbar-right"))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .flex_none()
-            .child(
-                div()
-                    .id("tb-search")
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .h(px(28.))
-                    .pl(px(9.))
-                    .pr(px(6.))
-                    .rounded(if t.is_glass() { px(999.) } else { RADIUS })
-                    .border_1()
-                    .border_color(t.line)
-                    .bg(t.bg)
-                    .text_size(px(12.))
-                    .text_color(t.text_3)
-                    .cursor_pointer()
-                    .hover_text(t.text_2, |s| s.border_color(t.line_strong))
-                    .tooltip(tooltip(keys("Command palette (⌘K)", false)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ScreenEvent::OpenPalette)))
-                    .child(crate::kit::icon("search", 14., t.text_3))
-                    .when(!compact, |d| d.child("Search"))
-                    .child(kbd("⌘K", t)),
-            )
-            .child(counts)
-            .children(ext_buttons)
-            .child(
-                // The Race Engineer (docs/spec/engineer.md): lit while its
-                // pane is the focused one.
-                icon_btn_state(
-                    "tb-engineer",
-                    crate::engineer::ICON,
-                    "Race Engineer: Pitwall's assistant (setup, agw, spaces, settings)",
-                    false,
-                    16.,
-                    lit(engineer_focused),
-                    t,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.open_engineer(window, cx))),
-            )
-            .child(
-                icon_btn_state(
-                    "tb-review",
-                    "review",
-                    keys("Review: what agents changed (⌘R)", false),
-                    false,
-                    16.,
-                    lit(self.route == Route::Review),
-                    t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_route(Route::Review, cx))),
-            )
-            .child(
-                icon_btn_state(
-                    "tb-wall",
-                    "wall",
-                    keys("Wall: every agent at once (⌘E)", false),
-                    false,
-                    16.,
-                    lit(self.route == Route::Wall),
-                    t,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_route(Route::Wall, cx))),
-            )
-            .child(
-                icon_btn("tb-settings", "gear", "Settings", false, t)
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx)),
-            );
+        let right = no_drag(div().id("topbar-right")).flex().items_center().gap(px(6.)).min_w_0()
+            .children(self.render_bar_items(crate::bars::Place::Top, t, bp, cx));
 
         let bar = div()
             .id("topbar")
@@ -863,7 +732,7 @@ fn tab_btn(id: &str, name: &str, tip: String, t: &Theme) -> gpui::Stateful<gpui:
 }
 
 #[allow(clippy::too_many_arguments)]
-fn count_pill(
+pub(super) fn count_pill(
     g: &'static str,
     color: gpui::Hsla,
     n: usize,

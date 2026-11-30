@@ -33,6 +33,7 @@ mod engineer;
 mod menu;
 mod next_up_chip;
 pub mod toolbar_items;
+mod bars;
 pub mod model;
 mod part;
 pub mod peer_term;

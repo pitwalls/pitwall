@@ -61,3 +61,14 @@ pub(crate) use windows_procs::*;
 
 /// This is macOS: shortcuts are read with ⌘ (`extensions::keys`).
 pub const MAC: bool = cfg!(target_os = "macos");
+
+/// Claude's on-disk managed policy folder. Windows also has registry policy,
+/// so a disk-only check cannot safely enable status-line capture there.
+pub(crate) fn claude_managed_settings_dir() -> Option<&'static std::path::Path> {
+    #[cfg(windows)]
+    { None }
+    #[cfg(target_os = "macos")]
+    { Some(std::path::Path::new("/Library/Application Support/ClaudeCode")) }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    { Some(std::path::Path::new("/etc/claude-code")) }
+}

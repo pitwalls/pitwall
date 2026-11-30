@@ -36,6 +36,9 @@ impl UiStore {
             return;
         }
         let looks = next.appearance_inputs() != self.state.appearance_inputs();
+        if let Some(h) = cx.try_global::<crate::main_screen::EngineHandle>() {
+            h.0.set_claude_plan_limits(next.claude_plan_limits);
+        }
         self.state = next;
         if looks {
             crate::theme::apply(self.state.appearance_inputs(), cx);

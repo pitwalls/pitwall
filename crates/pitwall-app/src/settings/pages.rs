@@ -131,6 +131,7 @@ impl SettingsView {
             Page::Appearance => vec![
                 Part::section("appearance", |_, ui, _, cx| any(Self::appearance_section(ui, cx))),
                 Part::section("tiles", |_, ui, _, cx| any(Self::tiles(ui, cx))),
+                Part::section("bars", |_, ui, _, cx| any(crate::bars::editor(&ui.t, cx))),
             ],
             Page::FolderAccess => {
                 if self.perms.as_ref().is_some_and(|s| !s.applies) {

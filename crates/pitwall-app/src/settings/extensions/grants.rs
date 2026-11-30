@@ -366,9 +366,9 @@ impl SettingsView {
                 .pt(px(10.))
                 .border_t_1()
                 .border_color(ui.t.line)
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_size(px(13.)).font_weight(gpui::FontWeight::MEDIUM).text_color(ui.t.text).child("Show in toolbar")).child(crate::kit::hint("Its button in the top bar, after the counts. Right-click it to hide it.", &ui.t)))
+                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_size(px(13.)).font_weight(gpui::FontWeight::MEDIUM).text_color(ui.t.text).child("Show in toolbar")).child(crate::kit::hint("Show its button in a bar. Choose its position in Appearance → Top and bottom bars.", &ui.t)))
                 .child(div().flex_none().mt(px(2.)).child(switch(format!("extension-toolbar-{}", m.id), on, ui).on_click(cx.listener(move |_, _, _, cx| {
-                    crate::ui_state::update(cx, |s| *s = std::mem::take(s).with_extension(&id, |e| e.toolbar = Some(!on)));
+                    crate::bars::set_extension_shown(cx, &id, !on);
                 })))),
         )
     }

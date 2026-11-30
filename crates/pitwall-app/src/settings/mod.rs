@@ -118,7 +118,7 @@ fn page_words(p: pitwall_proto::settings::Page) -> &'static str {
         Page::Accounts => "accounts logins usage tokens limits plan git identity github azure ssh",
         Page::Extensions => "extensions install update remove inbox adapter plugin setup",
         Page::Rules => "rulesync rule sets skills skill.md library",
-        Page::Appearance => "theme dark light glass flat liquid motion density font",
+        Page::Appearance => "theme dark light glass flat liquid motion density font bars toolbar usage limits account top bottom",
         Page::FolderAccess => "full disk access permissions privacy folders",
         Page::Peers => "tailscale other machines mac share pair devices tailnet",
         Page::About => "version licence license",
