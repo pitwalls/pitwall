@@ -360,6 +360,31 @@ fn browse_reads_the_index_and_says_how_it_stands(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, cx| v.offer_of(&v.listing_of("ci-status").unwrap(), cx)), super::browse::Offer::Install("1.0.0".into()));
 }
 
+#[gpui::test]
+fn listing_permission_summary_wraps_within_the_detail_header(cx: &mut TestAppContext) {
+    let t = TempDir::new("listing-summary-wrap");
+    let root = t.path().join("data");
+    std::fs::create_dir_all(root.join("extensions")).unwrap();
+    init(&root, cx);
+    let f = fixture_index();
+    cx.update(|cx| index::set_setup(Some(setup_of(&f)), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::extensions_surface(cx));
+    view.update(cx, |v, cx| v.set_extensions_tab(Tab::Browse, cx));
+    until(cx, "catalog", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    view.update(cx, |v, cx| v.show_listing(Some("ci-status"), cx));
+    for width in [980., 720., 420.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+        frame(cx);
+        let header = cx.debug_bounds("extension-listing-page-ci-status").unwrap();
+        let row = cx.debug_bounds("extension-listing-summary").unwrap();
+        let text = cx.debug_bounds("extension-listing-summary-text").unwrap();
+        assert!(row.right() <= header.right() && text.right() <= row.right(), "summary overflows at {width}: {text:?}, {row:?}, {header:?}");
+        if width == 420. {
+            assert!(text.size.height > gpui::px(20.), "the long summary must wrap, not run off the header");
+        }
+    }
+}
+
 /// Hello with listing media: its own icon, a dark and light screenshot
 /// with a caption, a README with its own image, one from the network and
 /// one that goes out of its folder.

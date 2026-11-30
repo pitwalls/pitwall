@@ -294,25 +294,41 @@ pub fn summary(l: &Listing) -> String {
     }
 }
 
+/// The catalog keeps setting references as machine-readable host patterns.
+/// Browse describes the configurable destination before it has a value.
+pub fn host_words(host: &str) -> String {
+    if configured_host(host) { "your configured server".into() } else { host.into() }
+}
+
+fn configured_host(host: &str) -> bool {
+    host.strip_prefix(pitwall_core::extensions::SETTING_PLACEHOLDER)
+        .and_then(|key| key.strip_suffix('}'))
+        .is_some_and(|key| !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+}
+
 /// One permission in a few words; `None` for those that give nothing
 /// worth listing (memory, sql sizes).
 fn phrase(p: &ListedPermission) -> Option<String> {
     Some(match p.name.as_str() {
         permissions::NET => match p.hosts.len() {
             0 => "Connects to servers".into(),
-            1..=2 => format!("Connects to {}", p.hosts.join(", ")),
-            n => format!("Connects to {} and {} more", p.hosts[0], n - 1),
+            1 => format!("Connects to {}", host_words(&p.hosts[0])),
+            2 if p.hosts.iter().all(|h| configured_host(h)) => "Connects to your configured servers".into(),
+            2 => format!("Connects to {} and {}", host_words(&p.hosts[0]), host_words(&p.hosts[1])),
+            n => format!("Connects to {} and {} more", host_words(&p.hosts[0]), n - 1),
         },
         permissions::AGENTS_READ => "Reads your agents".into(),
         permissions::PROJECTS_READ => "Reads your projects".into(),
         permissions::WORKTREES_READ => "Reads your worktrees".into(),
         permissions::PROFILES_READ => "Reads profile names".into(),
         permissions::SHOW => "Shows you files and pages".into(),
+        permissions::SHOW_BROWSER => "Opens links in your browser".into(),
         permissions::AGENTS_FOCUS => "Can focus an agent".into(),
         permissions::AGENTS_QUEUE => "Can send text to your agents".into(),
         permissions::AGENTS_START => "Can start agents".into(),
         permissions::PROGRAMS => "Runs programs on your computer".into(),
-        permissions::AGENTS_ENV => "Sets variables on agents".into(),
+        permissions::AGENTS_ENV => "Sets agent environment variables".into(),
+        permissions::SHORTCUT => "Uses a keyboard shortcut".into(),
         permissions::NOTIFY => "Notifies you".into(),
         permissions::FILES_READ => "Reads files in your projects".into(),
         permissions::FILES_WRITE => "Changes files in your projects".into(),
@@ -429,6 +445,42 @@ pub(crate) mod tests {
         assert_eq!(ids(&Query { works_here: true, ..Default::default() }), ["ci-status", "db-browser"]);
         assert_eq!(ids(&Query { category: Some("databases".into()), ..Default::default() }), ["db-browser"]);
         assert_eq!(ids(&Query { text: "octo ci".into(), ..Default::default() }), ["ci-status"]);
+    }
+
+    #[test]
+    fn browse_describes_configured_servers_and_known_permissions_in_plain_words() {
+        let (_, got) = fixture();
+        let mut listing = got.index.listing("ci-status").unwrap().clone();
+        let permission = |name: &str, hosts: &[&str]| ListedPermission {
+            name: name.into(), reason: "For this extension".into(), hosts: hosts.iter().map(|h| h.to_string()).collect(), amount: None,
+        };
+        listing.permissions = vec![
+            permission(permissions::NET, &["{setting:server}"]),
+            permission(permissions::AGENTS_READ, &[]),
+            permission(permissions::SHOW_BROWSER, &[]),
+            permission(permissions::AGENTS_ENV, &[]),
+            permission(permissions::PROGRAMS, &[]),
+            permission(permissions::SHORTCUT, &[]),
+        ];
+        assert_eq!(summary(&listing), "Connects to your configured server · Reads your agents · Opens links in your browser · Sets agent environment variables · Runs programs on your computer · Uses a keyboard shortcut");
+        assert_eq!(listing.permissions[0].hosts, ["{setting:server}"], "display wording must not change the signed host pattern");
+        for known in permissions::ALL {
+            if let Some(words) = phrase(&permission(known.name, &[])) {
+                assert!(!words.starts_with("Asks for “"), "missing readable wording for {}", known.name);
+            }
+        }
+        assert_eq!(phrase(&permission("future.permission", &[])).as_deref(), Some("Asks for “future.permission”"));
+    }
+
+    #[test]
+    fn browse_keeps_literal_network_scope_and_host_counts_visible() {
+        let net = |hosts: &[&str]| phrase(&ListedPermission { name: permissions::NET.into(), reason: String::new(), hosts: hosts.iter().map(|h| h.to_string()).collect(), amount: None }).unwrap();
+        assert_eq!(net(&["api.example.com", "{setting:server}"]), "Connects to api.example.com and your configured server");
+        assert_eq!(net(&["{setting:first}", "{setting:second}"]), "Connects to your configured servers");
+        assert_eq!(net(&["*.example.com:8443", "{setting:server}", "localhost:8080"]), "Connects to *.example.com:8443 and 2 more");
+        assert_eq!(host_words("localhost:8080"), "localhost:8080");
+        assert_eq!(host_words("{setting:}"), "{setting:}");
+        assert_eq!(host_words("prefix{setting:server}"), "prefix{setting:server}");
     }
 
     #[test]

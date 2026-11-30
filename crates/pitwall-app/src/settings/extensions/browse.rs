@@ -715,7 +715,9 @@ impl SettingsView {
             .border_1()
             .border_color(ui.t.line)
             .child(div().flex().gap(px(14.)).items_start().child(listing_icon(ui, &l, 44., l.media.icon.as_deref().and_then(|p| self.fetched(p)))).child(text).child(div().flex_none().mt(px(2.)).child(button)))
-            .child(div().flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(ui.t.text_2).child(crate::kit::icon("lock", 11., ui.t.text_3)).child(index::summary(&l)));
+            .child(div().debug_selector(|| "extension-listing-summary".into()).w_full().flex().items_start().gap(px(6.)).text_size(px(12.)).text_color(ui.t.text_2)
+                .child(div().flex_none().mt(px(3.)).child(crate::kit::icon("lock", 11., ui.t.text_3)))
+                .child(div().debug_selector(|| "extension-listing-summary-text".into()).flex_1().min_w_0().child(index::summary(&l))));
         if self.exts.page.browse.downloading.as_deref() == Some(l.id.as_str()) {
             let motion = crate::theme::motion_on(cx);
             col = col.child(div().flex().items_center().gap(px(8.)).child(crate::kit::spinner("extension-listing-dl", 12., motion, &ui.t)).child(crate::kit::muted("Downloading and checking it against the index…", &ui.t)));
@@ -888,7 +890,7 @@ fn listing_permissions(ui: &Ui, l: &Listing) -> Div {
         let reason = if p.reason.trim().is_empty() { "none given".to_string() } else { p.reason.clone() };
         let mut words = SettingsView::permission_words(ui, &p.name, &reason);
         if p.name == permissions::NET && !p.hosts.is_empty() {
-            words = words.child(div().mt(px(2.)).flex().flex_wrap().gap(px(4.)).children(p.hosts.iter().map(|h| div().px(px(6.)).py(px(1.)).rounded(px(4.)).bg(ui.t.surface_3).child(crate::kit::mono_text(h.clone(), &ui.t).text_color(ui.t.text_2)))));
+            words = words.child(div().mt(px(2.)).flex().flex_wrap().gap(px(4.)).children(p.hosts.iter().map(|h| div().px(px(6.)).py(px(1.)).rounded(px(4.)).bg(ui.t.surface_3).child(crate::kit::mono_text(index::host_words(h), &ui.t).text_color(ui.t.text_2)))));
         }
         if let Some(a) = &p.amount {
             words = words.child(div().text_size(px(12.)).text_color(ui.t.text_3).child(format!("Up to {a}")));
