@@ -187,9 +187,8 @@ impl MainView {
         }
     }
 
-    /// Settings' shortcut: the dialog, unless Settings is in a tile (or
-    /// its own window): then that is focused instead (one Settings at a
-    /// time, `main_screen::settings_tile`).
+    /// Settings' shortcut opens a window, or focuses Settings where the
+    /// user already placed it. The dialog remains for non-workspace views.
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
         if self.screen.is_some() && crate::main_screen::settings_tile::placed(cx) {
             cx.defer(|cx| {
@@ -197,6 +196,23 @@ impl MainView {
             });
             return;
         }
+        self.layer.update(cx, |l, cx| l.open_settings(cx));
+        if self.screen.is_some() {
+            cx.defer(|cx| {
+                // Take the dialog's own view so its page and unsaved fields
+                // survive. No window is opened when onboarding blocked it.
+                let Some(settings) = crate::main_screen::settings_tile::take_dialogs(cx) else { return };
+                crate::main_screen::settings_tile::view_with(Some(settings), cx);
+                if let Err(why) = crate::main_screen::inbox_window::pop_out(crate::main_screen::tree::SETTINGS_KEY, None, true, cx) {
+                    eprintln!("pitwall: could not open Settings window: {why}");
+                }
+            });
+        }
+    }
+
+    /// Exercise the legacy dialog's handover to a tile in headless tests.
+    #[cfg(test)]
+    pub(crate) fn open_settings_dialog(&mut self, cx: &mut Context<Self>) {
         self.layer.update(cx, |l, cx| l.open_settings(cx));
     }
 

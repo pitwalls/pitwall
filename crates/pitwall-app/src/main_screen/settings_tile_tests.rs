@@ -105,6 +105,39 @@ fn tile_focused(cx: &mut TestAppContext) -> bool {
     main_view(cx).update(cx, |_, window, cx| t.read(cx).focus_handle(cx).contains_focused(window, cx)).unwrap()
 }
 
+/// Normal Settings opens a reusable native window, including after it
+/// was closed. A placement the user chose in the layout is respected.
+#[gpui::test]
+fn settings_opens_in_its_own_window_by_default(cx: &mut TestAppContext) {
+    app(cx, 1500.);
+    cx.update(|cx| crate::settings::data::set_page(cx, Page::Accounts));
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    assert!(!dialog_open(cx));
+    assert_eq!(tiles(cx), 0);
+    let window = cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).expect("Settings window");
+    let tile = cx.update(|cx| super::settings_tile::get(cx)).unwrap();
+    assert_eq!(cx.update(|cx| crate::settings::data::page(cx)), Page::Accounts);
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    assert_eq!(cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).unwrap().window_id(), window.window_id());
+    assert_eq!(cx.update(|cx| super::settings_tile::get(cx)).unwrap().entity_id(), tile.entity_id());
+    cx.update(super::settings_tile::close);
+    frames(cx);
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    assert!(!dialog_open(cx));
+    assert!(cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).is_some());
+    cx.update(|cx| super::inbox_window::place(SETTINGS_KEY, crate::explorer::dock::FilesPlace::Next(super::tree::Side::Right), Some("api"), cx)).unwrap();
+    frames(cx);
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    assert!(!dialog_open(cx));
+    assert!(cx.update(|cx| crate::windows::inbox_window(SETTINGS_KEY, cx)).is_none());
+    assert_eq!(tiles(cx), 1);
+    assert!(tile_focused(cx));
+}
+
 /// The dialog's "Open as a tile": the same Settings (its unsaved fields
 /// with it) in a tile right of api's, the dialog closed, the keys there.
 /// Then Settings' shortcut focuses the tile instead of opening the dialog,
@@ -112,7 +145,7 @@ fn tile_focused(cx: &mut TestAppContext) -> bool {
 #[gpui::test]
 fn the_dialog_becomes_a_tile_and_there_is_one_settings(cx: &mut TestAppContext) {
     app(cx, 1500.);
-    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    main_view(cx).update(cx, |v, _, cx| v.open_settings_dialog(cx)).unwrap();
     frames(cx);
     assert!(dialog_open(cx));
     let dialog = main_view(cx).update(cx, |v, _, cx| v.layer_settings(cx)).unwrap().expect("the dialog's Settings");
@@ -140,11 +173,11 @@ fn the_dialog_becomes_a_tile_and_there_is_one_settings(cx: &mut TestAppContext) 
     assert_eq!(tiles(cx), 1, "never two");
     assert_eq!(cx.update(|cx| super::settings_tile::get(cx)).map(|t| t.entity_id()), Some(tile.entity_id()));
 
-    // Closed: the shortcut opens the dialog again.
+    // The legacy dialog can still hand its current view to a tile.
     click(cx, "settings-tile-close");
     assert_eq!(tiles(cx), 0);
     assert!(cx.update(|cx| super::settings_tile::get(cx)).is_none());
-    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    main_view(cx).update(cx, |v, _, cx| v.open_settings_dialog(cx)).unwrap();
     frames(cx);
     assert!(dialog_open(cx));
     // Opened as a tile from the palette with the dialog open: the dialog
@@ -380,10 +413,10 @@ fn an_agent_shows_settings_without_taking_anything(cx: &mut TestAppContext) {
     assert_eq!(e.code, code::BAD_PARAMS);
     assert_eq!(cx.update(|cx| crate::settings::data::page(cx)), Page::Extensions);
 
-    // A dialog the user left open: it goes into the tile.
+    // A legacy dialog left open: it goes into the tile.
     cx.update(super::settings_tile::close);
     frames(cx);
-    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    main_view(cx).update(cx, |v, _, cx| v.open_settings_dialog(cx)).unwrap();
     frames(cx);
     let dialog = main_view(cx).update(cx, |v, _, cx| v.layer_settings(cx)).unwrap().unwrap();
     cx.update(|cx| super::settings_tile::show_for_agent(&ask(Some("general"), None), cx)).expect("shown");
