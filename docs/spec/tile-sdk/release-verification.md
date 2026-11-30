@@ -1,6 +1,11 @@
 # Extension release verification
 
-Candidate: Pitwall 0.9.0, consolidated commit
+Pitwall 0.9.0 and the signed Agention, C4 and Notes packages are published.
+The nonempty official catalog and released-host Browse are verified in the
+publication evidence below. Interactive installation, real OS secret recovery
+and physical attention/focus checks remain separate.
+
+Original consolidated candidate: Pitwall 0.9.0, commit
 `9935a9100d6db3cc6693d97eda41a93bb874e770` ([PR #174](https://github.com/pitwalls/pitwall/pull/174)).
 This records implementation evidence separately from production activation.
 The test-only follow-up is `9d32f47ee8da43f22e29b047e5275d5ba0409bf4`;
@@ -159,10 +164,10 @@ payloads, public SDK ABI and production catalog keys are unchanged.
 
 ## Remaining operator checkpoints
 
-- Complete interactive Browse/install, real OS secret storage and recovery checks
+- Complete interactive installation, real OS secret storage and recovery checks
   on the released 0.9 host. The matching app and signed package assets are now
-  published; their receipts are recorded below. The first empty signed catalog
-  deployment is verified separately from activation of the three listings.
+  published; their receipts, signed catalog activation and read-only Browse checks
+  are recorded below.
 - Complete interactive attention checks across windows and displays.
 - Agention 3.0 is published. The subsequent legacy adapter/service/settings
   migration remains separate work.
@@ -268,6 +273,27 @@ merged at `eaed800dc5fdf33d3ce1af57b29f4fccf1d605fb`. New IDs were merged
 through the maintainer path, not the update auto-merge path. Signed deployment
 is tracked in [publish run](https://github.com/pitwalls/pitwall-extensions/actions/runs/46465352836).
 
+That deployment succeeded. Its index generation time is
+`2026-11-30T16:49:27Z`, with exactly `agention`, `c4` and `notes`. The real runtime
+verifier accepted both the index and block-list signatures against the pinned
+current catalog key, `d16133079ce1d5d184268472edab68bac79685fe01c15f177d9746e3483ce00b`.
+
+| Activation artifact | SHA-256 |
+| --- | --- |
+| `index.json` | `c006d2eeeecb532fe2281790e3127f77500bba09b748720af182688c6bbea45b` |
+| `index.json.pwsig` | `7a0a8d6c2b2668634058228b36b7d77f3848505716f74f9e9a545af6105f5b91` |
+| `blocked.json` | `06e2746c4e00367174960009552392046958f2b4721de71c4e4d0a6d77239317` |
+| `blocked.json.pwsig` | `9ac8bc6c6373dad79c92db6ee34ce9ce44791ee8682585e06974b0fe91f3c3f7` |
+
+The packaged macOS 0.9.0 app was then restarted only on its disposable QA
+profile. Actual Browse accepted the official catalog, and the app's index and
+block-list cache matched the verified public payloads. Turning off Verified only
+showed **3 of 3** listings with downloaded media; the Notes category independently
+showed **1 of 3** and the Notes card. These were read-only navigation/filter checks.
+The extension inventory remained empty, no Install or permission confirmation was
+pressed, and no secret was entered. This verifies released-host Browse, not a
+completed interactive installation or real OS secret-store recovery.
+
 [The documentation update](https://github.com/pitwalls/pitwall/pull/186)
 merged at `b0d9ff5e421542cbabb476c295839ef895bc955c` and
 [deployed successfully](https://github.com/pitwalls/pitwall/actions/runs/46461390343).
@@ -276,7 +302,9 @@ Chrome browser groups passed at each of `/` and `/pitwall/`, including every
 table across 38 documentation pages. A fresh browser check of the public site
 preserved the document during navigation, measured the Grants table's Starts
 column at about 81 pixels and found the newly deployed approval instructions,
-with no console errors. Safari/Firefox and physical touch devices were not checked.
+with no console errors. The deployed download page also resolved 0.9.0 and all six
+installer/archive links in a fresh browser session. Safari/Firefox and physical
+touch devices were not checked.
 
 
 The signed archives also exposed two catalog metadata mismatches, addressed in
