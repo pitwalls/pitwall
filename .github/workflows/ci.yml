@@ -313,6 +313,10 @@ jobs:
           settings::extensions::page_tests::installing_from_the_index_goes_through_the_trust_screen
           settings::extensions::page_tests::install_review_can_be_reopened_and_cancelled_without_restarting_download
 
+      - name: cargo test (tile button alignment)
+        run: >-
+          cargo test -p pitwall-app --lib -- tiles::view::button_alignment_tests::
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon

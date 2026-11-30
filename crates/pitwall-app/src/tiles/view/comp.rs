@@ -932,8 +932,10 @@ impl TileView {
                 if b.label.is_empty() && b.icon.is_some() {
                     el = el.w(px(22.)).h(px(22.)).px(px(0.)).justify_center();
                 }
-                el.child(b.label.clone())
-                    .when_some(node.tooltip.clone(), |d, tip| d.tooltip(kit::tooltip(tip)))
+                if !b.label.is_empty() {
+                    el = el.child(b.label.clone());
+                }
+                el.when_some(node.tooltip.clone(), |d, tip| d.tooltip(kit::tooltip(tip)))
                     .when(!b.disabled && click.is_some(), |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(cx.listener(move |v, e, _, cx| send_click(v, e, cx))))
                     .into_any_element()
             }

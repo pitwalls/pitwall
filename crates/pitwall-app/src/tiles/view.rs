@@ -793,7 +793,8 @@ impl TileView {
                 }
                 if let Some(ui::Icon::Named(name)) = &b.icon {
                     if kit::has_icon(name) {
-                        el = el.child(kit::icon(name, 13., fg));
+                        let icon_sel = format!("tile-button-icon-{path}");
+                        el = el.child(div().debug_selector(move || icon_sel).size(px(13.)).flex_none().child(kit::icon(name, 13., fg)));
                     }
                 }
                 // An icon button is square.
@@ -801,7 +802,11 @@ impl TileView {
                     let side = if shrink || kind == kit::BtnKind::Small { 26. } else { 30. };
                     el = el.w(px(side)).px(px(0.)).justify_center();
                 }
-                el = el.child(b.label.clone());
+                // An empty text child still participates in the flex gap,
+                // shifting an icon-only button away from its center.
+                if !b.label.is_empty() {
+                    el = el.child(b.label.clone());
+                }
                 // Its styles: size and place only (the kit draws it).
                 for s in &node.style {
                     el = match s {
@@ -1326,5 +1331,70 @@ impl Render for TileView {
         };
         let sheet = self.sheet_overlay(&t, cx);
         root.children(sheet).children(menu).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod button_alignment_tests {
+    use super::*;
+    use gpui::TestAppContext;
+    use pitwall_core::testing::TempDir;
+
+    #[gpui::test]
+    fn c4_toolbar_icons_are_centered_in_their_buttons(cx: &mut TestAppContext) {
+        let temp = TempDir::new("c4-button-centers");
+        super::super::c4_tests::copy_c4(&temp.path().join("extensions/c4"));
+        super::super::tests::init(temp.path(), cx);
+        cx.update(|cx| crate::ui_state::update(cx, |u| *u = std::mem::take(u).set_extension("c4", true)));
+        let (tile, cx) = cx.add_window_view(|_, cx| TileView::new("c4", "main", cx));
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            cx.update(|w, _| w.refresh());
+            cx.run_until_parked();
+            if tile.read_with(cx, |v, _| v.frame.is_some()) { break; }
+            assert!(Instant::now() < end, "C4 did not draw its toolbar");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (tx, _rx) = std::sync::mpsc::channel();
+        cx.update(|_, cx| super::super::tiles(cx).update(cx, |tiles, cx| {
+            let call = pitwall_tile_host::agent::ShowCall {
+                tool: Some("show".into()), tile: "main".into(), item: Some("alignment".into()),
+                input: Some(serde_json::json!({"title": "Button alignment", "mermaid": "flowchart LR\nA[Desktop] --> B[Agent]"}).to_string()),
+                caller: pitwall_tile_host::agent::Caller { agent_id: "demo".into(), agent_name: "demo".into(), project: None },
+                append: false, large: None,
+            };
+            let (id, content) = tiles.calls("c4").begin(&call, Instant::now()).unwrap();
+            tiles.deliver("c4", "main", id, content, tx, cx).unwrap();
+        }));
+        loop {
+            cx.update(|w, _| w.refresh());
+            cx.run_until_parked();
+            if tile.read_with(cx, |v, _| v.frame.as_ref().is_some_and(|f| f.nodes.iter().any(|n| matches!(&n.element, Element::Button(b) if b.label.is_empty() && b.icon.is_some())))) { break; }
+            assert!(Instant::now() < end, "C4 did not draw its diagram toolbar");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let paths = tile.read_with(cx, |v, _| v.frame.as_ref().unwrap().nodes.iter().zip(&v.paths)
+            .filter_map(|(node, path)| match &node.element {
+                Element::Button(b) if path.starts_with("bar/") && b.label.is_empty() && matches!(&b.icon, Some(ui::Icon::Named(name)) if kit::has_icon(name)) => Some(path.clone()),
+                _ => None,
+            }).collect::<Vec<_>>());
+        assert!(paths.len() >= 3, "exercise the actual C4 toolbar: {paths:?}");
+        for theme in [Theme::dark(), Theme::light()] {
+            cx.update(|_, cx| cx.set_global(theme));
+            for width in [920., 480.] {
+                cx.simulate_resize(gpui::size(px(width), px(560.)));
+                cx.update(|w, _| w.refresh());
+                cx.run_until_parked();
+                for path in &paths {
+                    let button_sel = Box::leak(format!("tile-node-{path}").into_boxed_str());
+                    let icon_sel = Box::leak(format!("tile-button-icon-{path}").into_boxed_str());
+                    let button = cx.debug_bounds(button_sel).unwrap();
+                    let icon = cx.debug_bounds(icon_sel).unwrap_or_else(|| panic!("missing icon for {path} at width {width}"));
+                    let dx = f32::from(button.center().x - icon.center().x).abs();
+                    let dy = f32::from(button.center().y - icon.center().y).abs();
+                    assert!(dx <= 0.5 && dy <= 0.5, "{path} is off-center at width {width}: dx={dx}, dy={dy}");
+                }
+            }
+        }
     }
 }
