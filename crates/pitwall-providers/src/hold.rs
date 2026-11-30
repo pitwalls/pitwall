@@ -30,6 +30,8 @@ pub fn is_claude_session_var(key: &str) -> bool {
 
 /// What to start in a new holder.
 pub struct Spawn<'a> {
+    /// Native argv, bypassing the login shell for explicit terminal tasks.
+    pub command_argv: Option<&'a [String]>,
     pub agent_id: &'a str,
     pub cwd: &'a str,
     /// Command line run by the login shell (`exec <command_line>` on Unix;
@@ -52,7 +54,13 @@ pub struct Spawn<'a> {
 /// Start the agent in a new holder (through the user's login shell) and
 /// connect to it.
 pub fn spawn(spec: Spawn) -> Result<HoldTerm> {
-    let (program, args) = pitwall_core::shell::launch_invocation(spec.command_line);
+    let (program, args) = match spec.command_argv {
+        Some(argv) => {
+            let (program, args) = argv.split_first().filter(|(p, _)| !p.is_empty()).ok_or_else(|| PwError::other("empty terminal program"))?;
+            (program.clone(), args.to_vec())
+        }
+        None => pitwall_core::shell::launch_invocation(spec.command_line),
+    };
     let mut env = vec![
         ("PITWALL_ENV", OsStr::new("1")),
         ("PITWALL_AGENT_ID", OsStr::new(spec.agent_id)),

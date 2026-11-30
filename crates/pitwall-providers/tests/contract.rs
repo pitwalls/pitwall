@@ -20,7 +20,6 @@ use pitwall_core::provider::{Locator, MachineId, Provider, ProviderCaps};
 use pitwall_core::testing::contract::{self, ContractHarness};
 use pitwall_core::testing::{FakeProvider, TempDir};
 use pitwall_providers::agw::{AgwConfig, AgwProvider};
-#[cfg(unix)]
 use pitwall_providers::local::{LocalConfig, LocalProvider};
 
 /// The holder binary: `PITWALL_HOLD_BIN`, else built once for these tests
@@ -153,7 +152,7 @@ fn local_codex_has_its_exact_conversation_before_the_first_prompt() {
     let spec = |env: &[(String, String)]| {
         local.provider.create(&CreateSpec {
             machine: &MachineId::new(MachineId::THIS_MAC), name:"codex", options:&Default::default(),
-            launch: LaunchSpec { agent:"tracked-codex", kind:&kind, cwd:&local.workspace, intent:LaunchIntent::Fresh, worktree:None, size:TermSize::new(80,24), hooks:None, mcp:None, env },
+            launch: LaunchSpec { command_argv: None, agent:"tracked-codex", kind:&kind, cwd:&local.workspace, intent:LaunchIntent::Fresh, worktree:None, size:TermSize::new(80,24), hooks:None, mcp:None, env },
         })
     };
     let refused = spec(&env).err().expect("protocol failure must refuse creation");
@@ -191,7 +190,7 @@ fn local_codex_has_its_exact_conversation_before_the_first_prompt() {
         let agent = format!("native-codex-{index}");
         let native = local.provider.create(&CreateSpec {
             machine:&MachineId::new(MachineId::THIS_MAC), name:"native", options:&Default::default(),
-            launch:LaunchSpec { agent:&agent, kind:&native_kind, cwd:&local.workspace, intent:LaunchIntent::Fresh, worktree, size:TermSize::new(80,24), hooks:None, mcp:None, env:&env },
+            launch:LaunchSpec { command_argv: None, agent:&agent, kind:&native_kind, cwd:&local.workspace, intent:LaunchIntent::Fresh, worktree, size:TermSize::new(80,24), hooks:None, mcp:None, env:&env },
         }).unwrap();
         let _stop = Stop(local.provider.clone(), native.locator.clone());
         assert!(native.conversation_id.is_none() && !native.resumed);
@@ -221,7 +220,7 @@ fn local_agents_know_how_to_reach_pitwall() {
             machine: &MachineId::new(MachineId::THIS_MAC),
             name: "env",
             options: &Default::default(),
-            launch: LaunchSpec { agent: "env-agent", kind: &kind, cwd: &l.workspace, intent: LaunchIntent::Fresh, worktree: None, size, hooks: None, mcp: None, env: &[] },
+            launch: LaunchSpec { command_argv: None, agent: "env-agent", kind: &kind, cwd: &l.workspace, intent: LaunchIntent::Fresh, worktree: None, size, hooks: None, mcp: None, env: &[] },
         })
         .unwrap();
     let loc = started.locator.clone();
@@ -439,4 +438,73 @@ fn real_agw_attach_receives_output_without_typing() {
         eprintln!("  {l}");
     }
     assert!(got >= 200, "tmux redraws the screen on attach");
+}
+
+
+/// Required on Unix and Windows: native executable path and argv never
+/// pass through a shell, including empty/quoted/%/Unicode arguments.
+#[test]
+fn terminal_task_native_argv_roundtrip() {
+    use pitwall_core::{kind, provider::{CreateSpec, LaunchSpec, LaunchIntent, TermSize, TermIo}};
+    use std::{io::{Read, Write}, time::{Duration, Instant}};
+    let dir = TempDir::new("terminal-task");
+    let cwd = dir.path().join("working folder");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let exe = dir.path().join(format!("native tool{}", std::env::consts::EXE_SUFFIX));
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/terminal-argv.rs");
+    assert!(Command::new("rustc").args(["--edition=2021", "--crate-name", "terminal_argv_fixture"]).arg(source).arg("-o").arg(&exe).status().unwrap().success());
+    let result = cwd.join("result.bin");
+    let run = std::env::temp_dir().join(format!("pwt-{}", uuid_ish()));
+    std::fs::create_dir_all(&run).unwrap();
+    let provider = LocalProvider::new(LocalConfig { hold_dir: run.join("hold"), holder_bin: Ok(holder()), hook_socket: run.join("hook"), cli_socket: run.join("cli") });
+    let args: Vec<String> = vec![exe.to_string_lossy().into_owned(), result.to_string_lossy().into_owned(), "".into(), "a b".into(), "a\"b".into(), "it's".into(), "%PATH% !var! $HOME $(touch nope) & | ;".into(), "trailing\\".into(), "Unicode: თბილისი".into()];
+    let kind = kind::custom_kind("this shell command must never run");
+    let mut started = provider.create(&CreateSpec {
+        machine: &MachineId::new(MachineId::THIS_MAC), name: "Terminal task", options: &Default::default(),
+        launch: LaunchSpec { command_argv: Some(&args), agent: "terminal-task", kind: &kind, cwd: &cwd.to_string_lossy(), intent: LaunchIntent::Fresh, worktree: None, size: TermSize::new(100, 30), hooks: None, mcp: None, env: &[] },
+    }).unwrap();
+    struct Stop<'a>(&'a LocalProvider, Locator, PathBuf);
+    impl Drop for Stop<'_> { fn drop(&mut self) { let _ = self.0.stop(&self.1); let _ = std::fs::remove_dir_all(&self.2); } }
+    let socket = pitwall_hold::client::socket_path(&run.join("hold"), "terminal-task");
+    let _stop = Stop(&provider, started.locator.clone(), run);
+    assert!(started.conversation_id.is_none());
+    let mut term = started.term.take().unwrap();
+    let mut output = term.take_history();
+    let mut reader = term.take_reader();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = [0; 4096];
+        loop {
+            match reader.read(&mut bytes) {
+                Ok(0) => break,
+                Ok(n) => { if tx.send(Ok(bytes[..n].to_vec())).is_err() { break; } }
+                Err(error) => { let _ = tx.send(Err(error)); break; }
+            }
+        }
+    });
+    while !String::from_utf8_lossy(&output).contains("NATIVE_TERMINAL_READY") {
+        output.extend(rx.recv_timeout(Duration::from_secs(30)).expect("native task ready").unwrap());
+    }
+    // Input goes to the ready native process, never through a queued shell prompt.
+    term.take_writer().write_all(if cfg!(windows) { b"local input\r" } else { b"local input\n" }).unwrap();
+    loop {
+        match rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(chunk) => output.extend(chunk.unwrap()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(error) => panic!("native task didn't exit: {error}"),
+        }
+    }
+    assert!(String::from_utf8_lossy(&output).contains("NATIVE_TERMINAL_FINISHED"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !result.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(10)); }
+    let bytes = std::fs::read(result).unwrap();
+    let mut rest = bytes.as_slice(); let mut fields = vec![];
+    while !rest.is_empty() { let len = u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize; fields.push(String::from_utf8(rest[4..4+len].to_vec()).unwrap()); rest = &rest[4+len..]; }
+    assert_eq!(std::fs::canonicalize(&fields[0]).unwrap(), std::fs::canonicalize(cwd).unwrap());
+    assert_eq!(fields[1], "true", "native stdin is a terminal");
+    assert_eq!(&fields[2..fields.len()-1], &args[2..]);
+    assert_eq!(fields.last().unwrap(), "local input");
+    // A finished command retains the holder's scrollback.
+    let mut replay = pitwall_providers::hold::HoldTerm::connect(&socket, true).unwrap();
+    assert!(String::from_utf8_lossy(&replay.take_history()).contains("NATIVE_TERMINAL_FINISHED"));
 }

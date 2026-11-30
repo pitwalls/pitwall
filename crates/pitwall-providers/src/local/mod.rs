@@ -85,6 +85,9 @@ impl LocalProvider {
     }
 
     fn launch(&self, loc: Locator, spec: &LaunchSpec) -> Result<Started> {
+        if spec.command_argv.is_some() && spec.kind.id != pitwall_core::kind::CUSTOM {
+            return Err(PwError::unsupported("native terminal argv requires a custom task"));
+        }
         let holder = self.cfg.holder_bin.as_deref().map_err(|e| PwError::unsupported(e.clone()))?;
         let (session_id, resume) = match &spec.intent {
             LaunchIntent::Fresh => (None, false),
@@ -102,6 +105,7 @@ impl LocalProvider {
         let socket = self.socket(&loc);
         let env: Vec<(String, String)> = spec.env.iter().cloned().chain(plan.env.iter().cloned()).collect();
         let term = hold::spawn(hold::Spawn {
+            command_argv: spec.command_argv,
             agent_id: spec.agent,
             cwd: spec.cwd,
             command_line: &plan.command_line,
@@ -284,6 +288,7 @@ mod tests {
             name: "x",
             options: &Default::default(),
             launch: LaunchSpec {
+            command_argv: None,
                 agent: "a1",
                 kind: &kind,
                 cwd: "/",

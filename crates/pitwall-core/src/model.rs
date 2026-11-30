@@ -90,6 +90,10 @@ pub struct CreateAgentRequest {
     pub options: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub custom_command: Option<String>,
+    /// Explicit local terminal task argv, bypassing shell command parsing.
+    /// Absent for ordinary coding agents and older records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_argv: Option<Vec<String>>,
     /// Ask the agent to work in its own worktree (its native flag).
     #[serde(default)]
     pub worktree: bool,
@@ -216,6 +220,10 @@ pub struct AgentRecord {
     pub kind_name: String,
     #[serde(default)]
     pub custom_command: Option<String>,
+    /// Explicit local terminal task argv, bypassing shell command parsing.
+    /// Absent for ordinary coding agents and older records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_argv: Option<Vec<String>>,
     /// Where the agent runs (and resumes its conversation).
     pub cwd: String,
     /// What it's grouped under; usually the repo of `cwd`, but may be a

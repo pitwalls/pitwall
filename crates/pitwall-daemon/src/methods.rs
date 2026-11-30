@@ -147,6 +147,7 @@ pub const METHODS: &[(&str, Access, Ext)] = &[
     // Only shows the user a web page (http/https) in Pitwall; nothing of it
     // comes back (viewer.rs).
     (method::WEB_OPEN, Access::Open, Ext::Grant(SHOW)),
+    (method::TERMINAL_OPEN, Access::AskWhen("always: executes a local program in a fresh terminal", Risk::High), Ext::Never),
     // Only shows the user Pitwall's Settings at a page; nothing of it comes
     // back and nothing in it changes (viewer.rs). Not an extension's: its
     // `show` permission is for files and pages.
@@ -379,6 +380,7 @@ fn run(s: &Server, caller: &Caller, name: &str, p: Value) -> Res {
         }
         method::MCP_TOOLS | method::MCP_CALL if s.viewer.is_none() => Err(ErrorBody::new(code::UNSUPPORTED, "this Pitwall has no windows to show files in")),
         method::MCP_TOOLS => crate::viewer::mcp_tools(s),
+        method::TERMINAL_OPEN => crate::terminal::open(s, caller, required(p)?),
         method::WEB_OPEN => {
             let r = crate::viewer::web_params(p)?;
             beside_only(caller, r.place)?;

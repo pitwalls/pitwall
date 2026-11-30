@@ -12,7 +12,7 @@ Settings → *Install command-line tool* links `pitwall` into `~/.local/bin` (or
 - **Output is JSON** on stdout, the call's result, so scripts and agents can parse it (`jq` works well). `--human` (`-H`) prints readable text instead.
 - **Errors** are `{"error":{"code":"…","message":"…"}}` on stderr.
 - **Agents and spaces** are named by id or by name.
-- **Risky requests wait for you.** Stopping, restarting or removing an agent, anything that changes another machine (starting or creating a session on an agw VM), writing rules into a main checkout, importing rules from a file or a git repository, deleting a rule set, writing rules into a project's `.rulesync/`, and settings that change something outside Pitwall open an approval dialog in Pitwall when anyone but you asks; the command waits for your answer. Pitwall identifies the caller from the connecting process, so an agent can't approve its own request.
+- **Risky requests wait for you.** Stopping, restarting or removing an agent, anything that changes another machine (starting or creating a session on an agw VM), writing rules into a main checkout, importing rules from a file or a git repository, deleting a rule set, writing rules into a project's `.rulesync/`, opening a terminal command task, and settings that change something outside Pitwall open an approval dialog in Pitwall when anyone but you asks; the command waits for your answer. Pitwall identifies the caller from the connecting process, so an agent can't approve its own request.
 
 ## Exit status
 
@@ -87,7 +87,7 @@ These work with every command.
 - [`review`](#review): What agents changed (read-only)
 - [`wait`](#wait): Wait until an agent is idle, blocked or done (for coordinating agents)
 - [`peers`](#peers): Your other machines' Pitwalls over Tailscale (read-only): see their agents here. Only machines of your own Tailscale user; works on Pitwall's data folder directly, without the app
-- [`open`](#open): Show files or a folder to the user in Pitwall's file viewer (it only displays; the user may edit and save there): files as tabs (`path:line[:col]` opens at a line), a folder or a whole worktree as a tree with each file's git status. Opens in a window of its own (beside the agent's terminal if you docked it there), without bringing Pitwall forward over another app. Off with `agents.showFiles`. With --web, a web page instead: in the agent's page tile next to its terminal (or a window of its own), http and https only; it only shows the page to the user. Off with `agents.showWeb`. With --settings, Pitwall's Settings at a page instead, in the Settings tile (next to the agent's terminal unless it is open already); it only shows Settings to the user. Off with `agents.showSettings`. With --device, a device's screen instead (an iOS Simulator, an Android emulator or phone): in a device tile next to the agent's terminal; one still booting is waited for (up to a minute). It only shows the screen to the user. Off with `agents.showDevice`
+- [`open`](#open): Show files or a folder to the user in Pitwall's file viewer (it only displays; the user may edit and save there): files as tabs (`path:line[:col]` opens at a line), a folder or a whole worktree as a tree with each file's git status. Opens in a window of its own (beside the agent's terminal if you docked it there), without bringing Pitwall forward over another app. Off with `agents.showFiles`. With --web, a web page instead: in the agent's page tile next to its terminal (or a window of its own), http and https only; it only shows the page to the user. Off with `agents.showWeb`. With --settings, Pitwall's Settings at a page instead, in the Settings tile (next to the agent's terminal unless it is open already); it only shows Settings to the user. Off with `agents.showSettings`. With --terminal, a fresh local terminal tile instead: a shell, or the program and arguments after --. Named with --name; placed next to the caller (or --of), in the same window. Asks before executing. With --device, a device's screen instead (an iOS Simulator, an Android emulator or phone): in a device tile next to the agent's terminal; one still booting is waited for (up to a minute). It only shows the screen to the user. Off with `agents.showDevice`
 - [`mcp`](#mcp): Run Pitwall's MCP server on stdin/stdout (its tools `show_files`, `show_folder`, `show_web`, `show_settings` and `show_device` do what `open` does). Pitwall adds it to the agents it starts; any MCP client can run it
 - [`events`](#events): Follow Pitwall as it changes: the agent list, agents that need you (blocked) or finished (done), and how many are blocked. The current list and count come first. Prints one JSON event per line until stopped (or --count)
 - [`extension`](#extension): The user's extensions: see how each stands and set one up, each step approved by the user in Pitwall (list, status, log, install, on, setup, service, first-run, set, secret, connection…). For authors, check, test and new work on a folder, offline, without the app (exit status 1 when a check fails); dev builds a tile and loads it into the running app
@@ -1208,7 +1208,7 @@ pitwall peers set [OPTIONS]
 
 ## open
 
-Show files or a folder to the user in Pitwall's file viewer (it only displays; the user may edit and save there): files as tabs (`path:line[:col]` opens at a line), a folder or a whole worktree as a tree with each file's git status. Opens in a window of its own (beside the agent's terminal if you docked it there), without bringing Pitwall forward over another app. Off with `agents.showFiles`. With --web, a web page instead: in the agent's page tile next to its terminal (or a window of its own), http and https only; it only shows the page to the user. Off with `agents.showWeb`. With --settings, Pitwall's Settings at a page instead, in the Settings tile (next to the agent's terminal unless it is open already); it only shows Settings to the user. Off with `agents.showSettings`. With --device, a device's screen instead (an iOS Simulator, an Android emulator or phone): in a device tile next to the agent's terminal; one still booting is waited for (up to a minute). It only shows the screen to the user. Off with `agents.showDevice`.
+Show files or a folder to the user in Pitwall's file viewer (it only displays; the user may edit and save there): files as tabs (`path:line[:col]` opens at a line), a folder or a whole worktree as a tree with each file's git status. Opens in a window of its own (beside the agent's terminal if you docked it there), without bringing Pitwall forward over another app. Off with `agents.showFiles`. With --web, a web page instead: in the agent's page tile next to its terminal (or a window of its own), http and https only; it only shows the page to the user. Off with `agents.showWeb`. With --settings, Pitwall's Settings at a page instead, in the Settings tile (next to the agent's terminal unless it is open already); it only shows Settings to the user. Off with `agents.showSettings`. With --terminal, a fresh local terminal tile instead: a shell, or the program and arguments after --. Named with --name; placed next to the caller (or --of), in the same window. Asks before executing. With --device, a device's screen instead (an iOS Simulator, an Android emulator or phone): in a device tile next to the agent's terminal; one still booting is waited for (up to a minute). It only shows the screen to the user. Off with `agents.showDevice`.
 
 ```bash
 pitwall open [OPTIONS] [FILE]...
@@ -1216,10 +1216,13 @@ pitwall open [OPTIONS] [FILE]...
 
 | Argument | |
 |---|---|
-| `FILE` (optional) | Files to open: absolute, or relative to --root (default: this folder). `src/main.rs:42` or `src/main.rs:42:7` opens at that line. |
+| `FILE` (optional) | Files to open: absolute, or relative to --root (default: this folder). `src/main.rs:42` or `src/main.rs:42:7` opens at that line. With --terminal, the program and its literal arguments after --. |
 
 | Option | |
 |---|---|
+| `--terminal` | A fresh native terminal task. After --, pass a program and its arguments; without a command, opens a shell. Asks for approval in Pitwall before starting. Input stays in the terminal; only its id and placement come back. Commands exit retaining their scrollback. |
+| `--name <NAME>` | With --terminal: the new tile's name (never reuses a live terminal). |
+| `--cwd <DIR>` | With --terminal: working folder (default: this folder). |
 | `--web [URL]` | A web page instead of files: its address (http or https; a bare host gets https://, localhost and LAN hosts http://). Alone, an empty page with its address field ready. It goes to the page the agent opened before unless --where names a place. |
 | `--settings [PAGE]` | Pitwall's Settings instead of files: at this page (general, agents, profiles, accounts, extensions, rules, appearance, folderAccess, peers, about; alone, the page shown last), in the Settings tile. |
 | `--extension <ID>` | With --settings: this extension's card unfolded on the Extensions page (its id). |
@@ -1229,6 +1232,11 @@ pitwall open [OPTIONS] [FILE]...
 | `--agent <AGENT>` | Whose viewer (id or name; default: $PITWALL_AGENT_ID, the agent this runs in). |
 | `--where <PLACE>` | right, left, above or below (a files tile on that side of the agent's terminal, in the Pitwall window that shows it), replace (a files tile in that terminal's place; the terminal leaves the layout and keeps running) or window (a window of its own). Default: where the agent's files are already, else right. (beside: right.). |
 | `--of <AGENT>` | With --where: next to (or, with replace, in place of) this agent's terminal (id or name, in the same space) instead. |
+
+```bash
+pitwall open --terminal --name "Catalog setup" --where left -- /bin/sh ./setup.sh
+pitwall open --terminal --name Shell --where right --of api
+```
 
 
 ## mcp

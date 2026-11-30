@@ -285,6 +285,10 @@ jobs:
           cargo test -p pitwall-core --lib -- engine::lifecycle::tests::restart_ engine::lifecycle::tests::codex_ exec::local::tests::interactive_
           cargo test -p pitwall-providers --lib local::codex::tests::
 
+      # Native terminal argv must survive ConPTY without shell parsing.
+      - name: cargo test (terminal task argv)
+        run: cargo test -p pitwall-providers --test contract terminal_task_native_argv_roundtrip
+
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
         run: cargo test -p pitwall-daemon

@@ -26,7 +26,7 @@ Settings → *Install command-line tool* links `pitwall` into `~/.local/bin` (or
 - **Output is JSON** on stdout, the call's result, so scripts and agents can parse it (`jq` works well). `--human` (`-H`) prints readable text instead.
 - **Errors** are `{\"error\":{\"code\":\"…\",\"message\":\"…\"}}` on stderr.
 - **Agents and spaces** are named by id or by name.
-- **Risky requests wait for you.** Stopping, restarting or removing an agent, anything that changes another machine (starting or creating a session on an agw VM), writing rules into a main checkout, importing rules from a file or a git repository, deleting a rule set, writing rules into a project's `.rulesync/`, and settings that change something outside Pitwall open an approval dialog in Pitwall when anyone but you asks; the command waits for your answer. Pitwall identifies the caller from the connecting process, so an agent can't approve its own request.
+- **Risky requests wait for you.** Stopping, restarting or removing an agent, anything that changes another machine (starting or creating a session on an agw VM), writing rules into a main checkout, importing rules from a file or a git repository, deleting a rule set, writing rules into a project's `.rulesync/`, opening a terminal command task, and settings that change something outside Pitwall open an approval dialog in Pitwall when anyone but you asks; the command waits for your answer. Pitwall identifies the caller from the connecting process, so an agent can't approve its own request.
 
 ## Exit status
 
@@ -78,6 +78,7 @@ pitwall settings list --human
 
 /// Examples shown under a command, by its path without `pitwall`.
 const EXAMPLES: &[(&str, &str)] = &[
+    ("open", "pitwall open --terminal --name \"Catalog setup\" --where left -- /bin/sh ./setup.sh\npitwall open --terminal --name Shell --where right --of api"),
     ("catalog setup", "pitwall catalog setup --directory /private/path/catalog-keys\npitwall extension sign my-tile-1.0.0.pwtile --key /private/path/catalog-keys/publisher.key"),
     ("agent new", "pitwall agent new --kind claude --project ~/code/api --name api\npitwall agent new --kind claude --name api --prompt \"run the tests and fix what fails\"\npitwall agent new --kind claude --name review --prompt-file task.md   # or --prompt - < task.md\npitwall agent new --kind claude --resume 7f3c2a90-…      # continue a conversation\npitwall agent new --kind shell                           # a terminal in this folder\npitwall agent new --machine my-vm --name fix --workspace work --as admin --template claude"),
     ("agent status", "pitwall agent status api --human"),

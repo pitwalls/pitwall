@@ -665,6 +665,7 @@ pub fn git_login_request(id: &str, service: GitService) -> pitwall_core::model::
         name: format!("{what}-{}", id.trim_start_matches("git-")),
         kind: pitwall_core::kind::CUSTOM.into(),
         custom_command: Some(service.login_command().into()),
+        command_argv: None,
         project_path: pitwall_core::paths::home().to_string_lossy().into_owned(),
         git_identity: Some(id.into()),
         ..Default::default()

@@ -161,6 +161,14 @@ pub fn move_agent(agent: &str, space: &str, cx: &mut App) -> Answer {
 /// `viewer.open` (`crate::explorer::show`), on the main thread like the
 /// spaces.
 impl pitwall_daemon::ViewerBackend for AppWorkspace {
+    fn terminal_target(&self, anchor: Option<&str>, place: pitwall_proto::ViewerPlace) -> Result<pitwall_proto::TerminalTarget, ErrorBody> {
+        let anchor = anchor.map(str::to_string);
+        self.on_main(move |cx| terminal::target(anchor.as_deref(), place, cx))
+    }
+    fn show_terminal(&self, req: &pitwall_proto::TerminalShow) -> Result<String, ErrorBody> {
+        let req = req.clone();
+        self.on_main(move |cx| terminal::show(&req, cx))
+    }
     fn show(&self, req: &pitwall_proto::ViewerShow) -> Result<pitwall_proto::ViewerShown, ErrorBody> {
         let req = req.clone();
         self.on_main(move |cx| crate::explorer::show::show(&req, cx))
@@ -317,3 +325,5 @@ impl WorkspaceBackend for AppWorkspace {
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod terminal;
