@@ -104,6 +104,7 @@ impl SettingsView {
                     v.push(Part::section("to-profiles", |s, ui, _, cx| any(s.profiles_pointer(ui, cx))));
                 }
                 v.extend([
+                    Part::section("account-usage", |s, ui, _, cx| any(s.usage_section(ui, cx))),
                     Part::section("accounts", |s, ui, _, cx| any(s.accounts_section(ui, cx))),
                     Part::section("git", |s, ui, _, cx| any(s.git_section(ui, cx))),
                     Part::section("browser-accounts", |s, ui, _, cx| any(s.web_section(ui, cx))),

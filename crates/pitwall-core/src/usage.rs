@@ -9,8 +9,11 @@
 //! logs only grow, so a refresh reads only what changed.
 
 pub mod capture;
+pub mod pricing;
+pub mod report;
+pub use report::{Period, UsageReport};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -37,14 +40,14 @@ pub struct Tokens {
 
 impl Tokens {
     pub fn total(&self) -> u64 {
-        self.input + self.output + self.cache_read + self.cache_write
+        self.input.saturating_add(self.output).saturating_add(self.cache_read).saturating_add(self.cache_write)
     }
 
     fn add(&mut self, o: &Tokens) {
-        self.input += o.input;
-        self.output += o.output;
-        self.cache_read += o.cache_read;
-        self.cache_write += o.cache_write;
+        self.input = self.input.saturating_add(o.input);
+        self.output = self.output.saturating_add(o.output);
+        self.cache_read = self.cache_read.saturating_add(o.cache_read);
+        self.cache_write = self.cache_write.saturating_add(o.cache_write);
     }
 }
 
@@ -88,6 +91,9 @@ struct Entry {
     /// and request id, counted once.
     key: Option<String>,
     tokens: Tokens,
+    provider: &'static str,
+    model: Option<String>,
+    cache_write_long: u64,
 }
 
 /// A Codex session's view of the plan's limits.
@@ -108,11 +114,37 @@ struct Parsed {
 #[derive(Debug, Default)]
 pub struct UsageCache {
     files: HashMap<PathBuf, (u64, SystemTime, Parsed)>,
+    active: HashSet<PathBuf>,
+}
+
+#[derive(Debug, Default)]
+pub struct UsageSnapshot {
+    pub accounts: BTreeMap<(String, String), Usage>,
+    pub report: UsageReport,
 }
 
 impl UsageCache {
     pub fn new() -> UsageCache {
         UsageCache::default()
+    }
+
+    /// Read all current logins once and combine their recorded model use.
+    /// Shared folders and copied reply records are counted once in the total.
+    pub fn snapshot(&mut self, jobs: &[(AgentKind, Option<Account>)], now: u64) -> UsageSnapshot {
+        self.active.clear();
+        let accounts = jobs.iter().filter_map(|(kind, account)| {
+            let usage = self.usage(kind, account.as_ref(), now)?;
+            Some(((kind.id.clone(), account.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| crate::accounts::DEFAULT.into())), usage))
+        }).collect();
+        let mut entries = BTreeMap::new();
+        for path in &self.active {
+            if let Some((_, _, parsed)) = self.files.get(path) {
+                for (i, entry) in parsed.entries.iter().enumerate() {
+                    collect_entry(&mut entries, entry, path, i);
+                }
+            }
+        }
+        UsageSnapshot { accounts, report: UsageReport::from_entries(entries.into_values(), now) }
     }
 
     /// `kind`'s usage on `account` (`None`: the user's own login) at `now`
@@ -126,36 +158,35 @@ impl UsageCache {
         };
         let codex = kind.id == "codex";
         let mut u = Usage::default();
-        let mut keys = HashSet::new();
+        let mut entries = BTreeMap::new();
         let mut seen: Option<Seen> = None;
         for (path, len, mtime) in files {
+            let path = path.canonicalize().unwrap_or(path);
+            self.active.insert(path.clone());
             let fresh = self.files.get(&path).is_some_and(|(l, m, _)| *l == len && *m == mtime);
             if !fresh {
                 let p = std::fs::read_to_string(&path).map(|t| if codex { parse_codex(&t) } else { parse_claude(&t) }).unwrap_or_default();
                 self.files.insert(path.clone(), (len, mtime, p));
             }
             let p = &self.files[&path].2;
-            for e in &p.entries {
-                if e.key.as_ref().is_some_and(|k| !keys.insert(k.clone())) {
-                    continue;
-                }
-                let age = now.saturating_sub(e.at);
-                if age <= WEEK {
-                    u.last_7d.add(&e.tokens);
-                    u.last_used = u.last_used.max(Some(e.at));
-                }
-                if age <= 24 * HOUR {
-                    u.last_24h.add(&e.tokens);
-                }
-                if age <= 5 * HOUR {
-                    u.last_5h.add(&e.tokens);
-                }
+            for (i, entry) in p.entries.iter().enumerate() {
+                collect_entry(&mut entries, entry, &path, i);
             }
             if let Some(s) = &p.seen {
                 if seen.as_ref().is_none_or(|b| s.at > b.at) {
                     seen = Some(s.clone());
                 }
             }
+        }
+        for e in entries.into_values() {
+            if e.at > now { continue; }
+            let age = now - e.at;
+            if age <= WEEK {
+                u.last_7d.add(&e.tokens);
+                u.last_used = u.last_used.max(Some(e.at));
+            }
+            if age <= 24 * HOUR { u.last_24h.add(&e.tokens); }
+            if age <= 5 * HOUR { u.last_5h.add(&e.tokens); }
         }
         if let Some(s) = seen {
             u.limits = s.limits;
@@ -164,6 +195,21 @@ impl UsageCache {
         }
         Some(u)
     }
+}
+
+/// A streamed reply may be recorded repeatedly, with fuller counts later.
+/// Merge its counters instead of charging each content block or keeping a partial one.
+fn collect_entry(entries: &mut BTreeMap<String, Entry>, e: &Entry, path: &Path, index: usize) {
+    let key = e.key.clone().unwrap_or_else(|| format!("{}:{}:{index}", e.provider, path.display()));
+    entries.entry(key).and_modify(|old| {
+        old.at = old.at.min(e.at);
+        old.tokens.input = old.tokens.input.max(e.tokens.input);
+        old.tokens.output = old.tokens.output.max(e.tokens.output);
+        old.tokens.cache_read = old.tokens.cache_read.max(e.tokens.cache_read);
+        old.tokens.cache_write = old.tokens.cache_write.max(e.tokens.cache_write);
+        old.cache_write_long = old.cache_write_long.max(e.cache_write_long);
+        if old.model.is_none() { old.model.clone_from(&e.model); }
+    }).or_insert_with(|| e.clone());
 }
 
 /// `.jsonl` files under `root` (at most `depth` folders down) changed in
@@ -214,7 +260,10 @@ fn parse_claude(text: &str) -> Parsed {
         };
         p.entries.push(Entry {
             at,
-            key,
+            key: key.map(|key| format!("claude:{key}")),
+            provider: "claude",
+            model: msg.get("model").and_then(Value::as_str).filter(|m| !m.starts_with('<')).map(String::from),
+            cache_write_long: usage.get("cache_creation").map(|c| num(c, "ephemeral_1h_input_tokens")).unwrap_or(0),
             tokens: Tokens {
                 input: num(usage, "input_tokens"),
                 output: num(usage, "output_tokens"),
@@ -230,9 +279,28 @@ fn parse_claude(text: &str) -> Parsed {
 /// the plan's `rate_limits` then).
 fn parse_codex(text: &str) -> Parsed {
     let mut p = Parsed::default();
-    for line in text.lines().filter(|l| l.contains("\"token_count\"")) {
+    let mut model = None;
+    let mut session = None;
+    let mut turn = None;
+    let mut previous_total = None;
+    let mut generation = 0;
+    for line in text.lines().filter(|l| ["\"token_count\"", "\"turn_context\"", "\"session_meta\""].iter().any(|kind| l.contains(kind))) {
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
         let Some(payload) = v.get("payload") else { continue };
+        match v.get("type").and_then(Value::as_str) {
+            Some("session_meta") => {
+                session = payload.get("id").and_then(Value::as_str).map(String::from);
+                model = payload.get("model").and_then(Value::as_str).map(String::from);
+                continue;
+            }
+            Some("turn_context") => {
+                model = payload.get("model").and_then(Value::as_str).map(String::from);
+                turn = payload.get("turn_id").and_then(Value::as_str).map(String::from);
+                continue;
+            }
+            Some("event_msg") => {}
+            _ => continue,
+        }
         if payload.get("type").and_then(Value::as_str) != Some("token_count") {
             continue;
         }
@@ -240,16 +308,29 @@ fn parse_codex(text: &str) -> Parsed {
         if let Some(last) = payload.get("info").and_then(|i| i.get("last_token_usage")) {
             // Codex counts cached input inside input_tokens.
             let (input, cached) = (num(last, "input_tokens"), num(last, "cached_input_tokens"));
-            p.entries.push(Entry {
+            let total = payload.get("info").and_then(|i| i.get("total_token_usage"))
+                .filter(|t| t.get("input_tokens").and_then(Value::as_u64).is_some() && t.get("output_tokens").and_then(Value::as_u64).is_some());
+            let cumulative = total.map(|t| num(t, "input_tokens").saturating_add(num(t, "output_tokens")));
+            let repeated = cumulative.is_some() && cumulative == previous_total;
+            if cumulative.zip(previous_total).is_some_and(|(now, old)| now < old) { generation += 1; }
+            previous_total = cumulative;
+            let key = match (turn.as_ref().or(session.as_ref()), total) {
+                (Some(id), Some(total)) => Some(format!("codex:{id}:{generation}:{total}")),
+                _ => None,
+            };
+            if !repeated { p.entries.push(Entry {
                 at,
-                key: None,
+                key,
+                provider: "codex",
+                model: payload.get("model").and_then(Value::as_str).map(String::from).or_else(|| model.clone()),
+                cache_write_long: num(last, "cache_write_12h_input_tokens"),
                 tokens: Tokens {
                     input: input.saturating_sub(cached),
                     output: num(last, "output_tokens"),
                     cache_read: cached,
                     cache_write: num(last, "cache_write_input_tokens"),
                 },
-            });
+            }); }
         }
         if let Some(rl) = payload.get("rate_limits").filter(|r| r.is_object()) {
             let limits = ["primary", "secondary"]
@@ -404,6 +485,65 @@ mod tests {
         assert_eq!(u.limits[0].used_percent, 25.5, "the newest");
         assert_eq!(u.limits[0].window_minutes, 300);
         assert_eq!(u.limits[1].resets_at, Some(1_793_500_000_000));
+    }
+
+    #[test]
+    fn combined_usage_deduplicates_shared_and_copied_logs_and_keeps_unpriced_models() {
+        let tmp = TempDir::new("usage-summary");
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        for root in [&first, &second] { std::fs::create_dir_all(root.join("projects/demo")).unwrap(); }
+        let reply = |id: &str, model: &str, output: u64| serde_json::json!({
+            "type": "assistant", "timestamp": "2026-10-23T20:00:00Z", "requestId": id,
+            "message": {"id": id, "model": model, "usage": {"input_tokens": 10, "output_tokens": output, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 5}}
+        }).to_string();
+        let complete = reply("one", "claude-sonnet-4-6", 20);
+        std::fs::write(first.join("projects/demo/a.jsonl"), [reply("one", "claude-sonnet-4-6", 1), complete.clone()].join("\n")).unwrap();
+        std::fs::write(second.join("projects/demo/b.jsonl"), [complete, reply("two", "future-model", 2)].join("\n")).unwrap();
+        let mut a = account(&first); a.id = "first".into();
+        let mut alias = a.clone(); alias.id = "alias".into(); alias.dir = first.join(".").to_string_lossy().into();
+        let mut b = account(&second); b.id = "second".into();
+        let jobs = vec![(kind("claude"), Some(a)), (kind("claude"), Some(alias)), (kind("claude"), Some(b))];
+        let mut cache = UsageCache::new();
+        let snapshot = cache.snapshot(&jobs, NOW);
+        let all = snapshot.report.windows[Period::Day.index()];
+        assert_eq!(all.tokens.output, 22, "aliases, copied logs and content blocks must not multiply usage");
+        assert_eq!(all.tokens.total(), 252);
+        assert_eq!(all.unpriced_tokens, 117, "unknown models count toward usage, not a fake zero-dollar estimate");
+        assert!(all.cost_usd > 0.);
+        assert_eq!(snapshot.report.models.len(), 2);
+        assert_eq!(snapshot.accounts[&("claude".into(), "first".into())].last_24h.output, 20, "the full streamed response wins");
+        // Removing an account must also remove its unrelated cached records.
+        let next = cache.snapshot(&jobs[..1], NOW);
+        assert_eq!(next.report.windows[1].tokens.output, 20);
+        assert_eq!(next.report.windows[1].unpriced_tokens, 0);
+    }
+
+    #[test]
+    fn codex_tracks_model_changes_and_ignores_repeated_totals() {
+        let tmp = TempDir::new("usage-models");
+        let folder = tmp.path().join("sessions/2026/10/23");
+        std::fs::create_dir_all(&folder).unwrap();
+        let context = |model: &str| serde_json::json!({"type": "turn_context", "payload": {"model": model}}).to_string();
+        let event = |at: &str, cumulative: u64, output: u64| serde_json::json!({
+            "type": "event_msg", "timestamp": at, "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"input_tokens": cumulative, "output_tokens": cumulative},
+                "last_token_usage": {"input_tokens": 100, "cached_input_tokens": 60, "output_tokens": output}
+            }}
+        }).to_string();
+        let first = event("2026-10-23T19:00:00Z", 100, 5);
+        std::fs::write(folder.join("rollout-demo.jsonl"), [
+            context("gpt-6.1-sol"), first.clone(), first, context("gpt-6.1-terra"),
+            event("2026-10-23T20:00:00Z", 200, 7),
+            event("2026-10-24T20:00:00Z", 300, 9),
+        ].join("\n")).unwrap();
+        let mut cache = UsageCache::new();
+        let got = cache.snapshot(&[(kind("codex"), Some(account(tmp.path())))], NOW);
+        assert_eq!(got.report.windows[1].tokens.output, 12, "duplicate and future entries are excluded");
+        assert_eq!(got.report.models.len(), 2);
+        assert_eq!(got.report.windows[1].tokens.input, 80, "cached input is not charged twice");
+        assert_eq!(got.report.windows[1].unpriced_tokens, 0);
+        assert!(got.report.windows[1].cost_usd > 0.);
     }
 
     #[test]
