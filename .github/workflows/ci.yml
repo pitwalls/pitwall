@@ -263,7 +263,7 @@ jobs:
       # Required on Windows: includes the real backend integration check and
       # deterministic initial/dynamic directory-registration race coverage.
       - name: cargo test (file watcher)
-        run: cargo test -p pitwall-core --lib exec::watch::
+        run: 'cargo test -p pitwall-core --lib exec::watch::'
 
       # Daemon server: handshake, methods and approvals over the named pipe.
       - name: cargo test (daemon)
