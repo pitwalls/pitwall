@@ -114,6 +114,24 @@ bar isolation and the capture toggle through a fake engine. Ten dark/light scree
 were inspected. Actual OS focus, IME and multi-display behavior still need interactive
 validation; no running user app or real agent profile was changed.
 
+## Test portability follow-up
+
+The Windows informational log at `9d32f47e` retains the previous core/provider/app/CLI
+failure names and adds an unchanged watcher timing case plus a new capture test
+that assumes inline JSON. Signing, native privacy/ACL, package, catalog setup,
+draft and bar-profile persistence cases pass. The capture UI test is excluded on
+Windows; it is not counted as a Windows pass.
+
+The follow-up changes tests only. Capture assertions parse inline settings or the
+actual generated JSON file for sh, PowerShell and cmd, each in an isolated child
+test process with a temporary Pitwall root. Nine launch tests, five SDK-boundary
+tests and core clippy pass locally. The watcher fixture now asserts that the
+nested watch is registered and healthy before its only edit; missing registration
+still fails explicitly, and the event deadline is unchanged. Five watcher tests
+and core clippy pass locally. The historical Windows watcher cause remains
+unconfirmed; no production watcher fix is claimed. Fresh platform CI records the
+follow-up's actual Windows outcomes.
+
 ## Remaining operator checkpoints
 
 - Generate production identities using `pitwall catalog setup`, share public halves,
