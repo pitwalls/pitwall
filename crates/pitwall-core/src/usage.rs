@@ -8,6 +8,8 @@
 //! Files are parsed once per (size, mtime) and kept in a [`UsageCache`]:
 //! logs only grow, so a refresh reads only what changed.
 
+pub mod capture;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

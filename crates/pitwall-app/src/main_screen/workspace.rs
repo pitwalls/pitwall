@@ -208,6 +208,11 @@ fn strict_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error>
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiState {
+    /// Global top and bottom bar choices; missing entries retain their defaults.
+    #[serde(default, deserialize_with = "lenient")]
+    pub bars: crate::bars::Layout,
+    #[serde(default, deserialize_with = "strict_true")]
+    pub claude_plan_limits: bool,
     #[serde(default = "default_v")]
     pub v: u32,
     #[serde(default)]
@@ -353,6 +358,8 @@ impl Default for UiState {
     fn default() -> Self {
         let layout = empty_layout();
         UiState {
+            bars: Default::default(),
+            claude_plan_limits: false,
             v: 1,
             spaces: vec![Space {
                 id: ALL_SPACE.into(),

@@ -89,7 +89,8 @@ impl LocalProvider {
             LaunchIntent::Resume(id) => (Some(id.as_str()), true),
         };
         let hook = spec.hooks.as_ref().map_or("", |h| h.command.as_str());
-        let plan = launch::plan(spec.kind, session_id, resume, hook, spec.mcp.as_ref(), spec.worktree);
+        let capture = pitwall_core::usage::capture::for_launch(spec.kind, std::path::Path::new(spec.cwd), spec.env);
+        let plan = launch::plan_with_statusline(spec.kind, session_id, resume, hook, spec.mcp.as_ref(), spec.worktree, capture);
         let socket = self.socket(&loc);
         let env: Vec<(String, String)> = spec.env.iter().cloned().chain(plan.env.iter().cloned()).collect();
         let term = hold::spawn(hold::Spawn {

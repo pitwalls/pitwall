@@ -64,7 +64,7 @@ pub struct Shown {
 /// `visibleByDefault`.
 pub fn visible(m: &Manifest, cx: &App) -> bool {
     let Some(def) = &m.contributes.toolbar else { return false };
-    crate::ui_state::get(cx).extension(&m.id).toolbar.unwrap_or(def.visible_by_default)
+    { let ui = crate::ui_state::get(cx); ui.bars.place(&crate::bars::Item::Extension { id: m.id.clone() }, if ui.extension(&m.id).toolbar.unwrap_or(def.visible_by_default) { crate::bars::Place::Top } else { crate::bars::Place::Hidden }) != crate::bars::Place::Hidden }
 }
 
 /// The buttons shown now, in folder order.
@@ -151,8 +151,8 @@ fn badge_el(b: Badge, tone: BadgeTone, t: &Theme) -> Option<gpui::Div> {
 impl MainScreen {
     /// The group of extensions' buttons (with its hairline), or nothing
     /// when none shows.
-    pub(super) fn render_toolbar_items(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let items = shown(cx);
+    pub(super) fn render_toolbar_items_at(&mut self, t: &Theme, place: crate::bars::Place, only: Option<&String>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let items: Vec<_> = shown(cx).into_iter().filter(|s| only.is_none_or(|id| id == &s.ext)).collect();
         // Kept running for their badges.
         let keep: Vec<String> = items.iter().filter(|s| s.def.badge && !s.running).map(|s| s.ext.clone()).collect();
         if !keep.is_empty() {
@@ -184,7 +184,7 @@ impl MainScreen {
                     this.toolbar_item_menu(&ext2, e.position, window, cx);
                 }))
                 .tooltip(tooltip(SharedString::from(tip)));
-            let pop = if open { self.render_toolbar_pop(t, cx) } else { None };
+            let pop = if open { self.render_toolbar_pop(t, place, cx) } else { None };
             div()
                 .relative()
                 .flex_none()
@@ -254,9 +254,7 @@ impl MainScreen {
 
     /// Its right-click menu: Hide from toolbar.
     fn toolbar_item_menu(&mut self, ext: &str, at: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let ext = ext.to_string();
-        let items = vec![MenuItem::new("minus", "Hide from toolbar", move |s, _, cx| s.set_toolbar_shown(&ext, false, cx))];
-        self.open_menu(at, items, window, cx);
+        self.bar_item_menu(crate::bars::Item::Extension { id: ext.into() }, at, window, cx);
     }
 
     /// The user shows or hides extension `ext`'s button (kept in
@@ -265,8 +263,7 @@ impl MainScreen {
         if !shown {
             self.close_toolbar_popover(Some(ext), cx);
         }
-        let ext = ext.to_string();
-        self.update_ui(|s| s.with_extension(&ext, |e| e.toolbar = Some(shown)), cx);
+        crate::bars::set_extension_shown(cx, ext, shown);
         cx.notify();
     }
 
@@ -285,7 +282,7 @@ impl MainScreen {
         }
     }
 
-    fn render_toolbar_pop(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_toolbar_pop(&self, t: &Theme, place: crate::bars::Place, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.toolbar_pop.as_ref()?;
         let (w, h) = p.size;
         let panel = div()
@@ -306,8 +303,8 @@ impl MainScreen {
             div()
                 .absolute()
                 .right_0()
-                .top(px(32.))
-                .child(div().absolute().right_0().w(px(w)).child(deferred(anchored().snap_to_window_with_margin(px(4.)).child(crate::kit::motion::enter("tb-ext-pop-in", crate::kit::motion::Fx::MENU, panel))).with_priority(2)))
+                .map(|d| if place == crate::bars::Place::Bottom { d.bottom(px(32.)) } else { d.top(px(32.)) })
+                .child(div().absolute().right_0().when(place == crate::bars::Place::Bottom, |d| d.bottom_0()).w(px(w)).child(deferred(anchored().snap_to_window_with_margin(px(4.)).child(crate::kit::motion::enter("tb-ext-pop-in", crate::kit::motion::Fx::MENU, panel))).with_priority(2)))
                 .into_any_element(),
         )
     }
