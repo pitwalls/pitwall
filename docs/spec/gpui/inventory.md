@@ -367,6 +367,7 @@ marks terminal items. Section 36 lists each component once.
 
 - [x] Opened by ⌘, (Ctrl+Shift+,), gear button, palette, native menu "Settings…", tray "Settings…", access-hint toast (`src/App.tsx`, `src-tauri/src/menu.rs`) [in-house: modal/dialog] [in-house: scroll view] (done in the settings redesign)
 - [x] Settings replaces the focused workspace slot by default, with a visible Back action that restores its previous content. Neighbouring tile sizes and the agent process are kept. The popup remains for views without a workspace; a separate window is an explicit placement choice.
+- [x] Accounts: combined local Claude Code and Codex token totals for the rolling 5 hours, 24 hours and 7 days; per-model input, output, cache read and cache write breakdowns; refresh and Standard API-equivalent USD estimates. Shared log folders and duplicate replies count once. Missing models or unsupported rates remain in token totals with explicit unpriced coverage. See [usage estimates](usage.md).
 - [x] Projects & agents: "Scan again" button opens the rescan screen (`src/components/SettingsDialog.tsx`)
 - [x] Exact Codex status (hooks): installed / not installed chip, hooks file path, "Install hooks…" → confirm box (backup, append, no-op outside Pitwall) → Install/Cancel (`src/components/SettingsDialog.tsx`)
 - [x] Claude Code: "automatic" chip, "Your ~/.claude settings are never edited." (`src/components/SettingsDialog.tsx`)

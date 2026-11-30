@@ -32,6 +32,7 @@ use crate::kit::{BtnKind, InputEvent, SegItem, TextInput};
 /// The section's own state.
 #[derive(Default)]
 pub struct Section {
+    pub(super) usage_period: pitwall_core::usage::Period,
     /// The add form is open.
     adding: bool,
     /// Its kind (index into the kinds that can have accounts).
@@ -985,7 +986,7 @@ fn usage_line(key: &SharedString, u: &pitwall_core::usage::Usage, t: &crate::the
     let tokens = if u.last_7d.total() == 0 {
         "No use in the last week".to_string()
     } else {
-        format!("Tokens: {} in 5h · {} today · {} this week", short(u.last_5h.total()), short(u.last_24h.total()), short(u.last_7d.total()))
+        format!("Tokens: {} in 5h · {} in 24h · {} in 7 days", short(u.last_5h.total()), short(u.last_24h.total()), short(u.last_7d.total()))
     };
     let tip = format!(
         "This week: {} input, {} output, {} from the cache, {} written to it.{}",

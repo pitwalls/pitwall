@@ -31,6 +31,7 @@ pub mod profiles;
 pub mod view;
 pub mod watch;
 pub mod widgets;
+mod usage;
 
 use std::path::PathBuf;
 

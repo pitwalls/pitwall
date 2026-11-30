@@ -17,7 +17,7 @@ use gpui::{App, AppContext, Context, Entity, Global};
 use pitwall_core::accounts::{self, Account, Accounts, GitFields, GitIdentity, GitService};
 use pitwall_core::kind::AgentKind;
 use pitwall_core::paths::Paths;
-use pitwall_core::usage::{Usage, UsageCache};
+use pitwall_core::usage::{Usage, UsageCache, UsageReport};
 use pitwall_core::Shared;
 
 /// Who an account is logged in as is read again at most this often.
@@ -34,6 +34,7 @@ pub struct AccountsModel {
     logins_at: Option<Instant>,
     /// (kind, account id or `default`) → its usage, read off the UI thread.
     usage: BTreeMap<(String, String), Usage>,
+    usage_report: Option<UsageReport>,
     usage_at: Option<Instant>,
     usage_reading: bool,
     /// Parsed logs, kept between reads (logs only grow).
@@ -127,6 +128,7 @@ pub fn model(cx: &mut App) -> Entity<AccountsModel> {
         logins: BTreeMap::new(),
         logins_at: None,
         usage: BTreeMap::new(),
+        usage_report: None,
         usage_at: None,
         usage_reading: false,
         usage_cache: Arc::new(Mutex::new(UsageCache::new())),
@@ -261,6 +263,20 @@ impl AccountsModel {
 
     pub fn usage_loading(&self) -> bool { self.usage_reading }
 
+    /// Combined local tokens and API-equivalent costs for the Accounts page.
+    pub fn usage_report(&mut self, refresh: bool, cx: &mut Context<Self>) -> Option<UsageReport> {
+        if self.live() && !self.usage_reading && (refresh || self.usage_at.is_none_or(|t| t.elapsed() > USAGE_EVERY)) {
+            self.read_usage(cx);
+        }
+        self.usage_report.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_usage_report(&mut self, report: UsageReport) {
+        self.usage_report = Some(report);
+        self.usage_at = Some(Instant::now());
+    }
+
     #[cfg(all(test, target_os = "macos"))]
     pub(crate) fn fixture_usage(&mut self, kind: &str, usage: Usage) {
         self.usage.insert((kind.into(), accounts::DEFAULT.into()), usage);
@@ -285,22 +301,26 @@ impl AccountsModel {
         let task = cx.background_executor().spawn(async move {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
             let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-            jobs.into_iter()
-                .filter_map(|(k, a)| {
-                    let mut u = cache.usage(&k, a.as_ref(), now)?;
-                    if k.id == "claude" { if let Some(paths) = &paths { pitwall_core::usage::capture::apply(paths, a.as_ref().map(|a| a.id.as_str()), &mut u); } }
-                    Some(((k.id.clone(), a.map(|a| a.id).unwrap_or_else(|| accounts::DEFAULT.into())), u))
-                })
-                .collect::<BTreeMap<_, _>>()
+            let snapshot = cache.snapshot(&jobs, now);
+            let mut usage = snapshot.accounts;
+            if let Some(paths) = &paths {
+                for ((kind, id), u) in &mut usage {
+                    if kind == "claude" {
+                        pitwall_core::usage::capture::apply(paths, (id != accounts::DEFAULT).then_some(id.as_str()), u);
+                    }
+                }
+            }
+            (usage, snapshot.report)
         });
         cx.spawn(async move |this, cx| {
-            let usage = task.await;
+            let (usage, report) = task.await;
             let installed = installed.await;
             let _ = this.update(cx, |m, cx| {
                 if !installed.is_empty() {
                     m.installed = Some(installed);
                 }
                 m.usage = usage;
+                m.usage_report = Some(report);
                 m.usage_reading = false;
                 cx.notify();
             });
