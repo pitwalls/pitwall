@@ -302,13 +302,16 @@ impl SettingsView {
 
     /// Listing `id`'s detail page (`None`: the list).
     pub fn show_listing(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        let changed = self.exts.page.browse.detail.as_deref() != id;
         self.exts.page.tab = super::page::Tab::Browse;
         self.exts.page.browse.detail = id.map(str::to_string);
         if let Some(id) = id {
             self.exts.page.browse.cursor = Some(id.to_string());
             self.fetch_listing_files(id, cx);
         }
-        self.scroll_to_top();
+        if changed {
+            self.scroll_to_top();
+        }
         cx.notify();
     }
 
@@ -553,11 +556,16 @@ impl SettingsView {
         let lid = l.id.clone();
         match self.offer_of(l, cx) {
             _ if downloading => btn(id, "Downloading…", BtnKind::Small, true, ui),
-            Offer::Install(v) => btn(id, "Install", BtnKind::Small, false, ui).tooltip(crate::kit::tooltip(format!("Download {v} and look at it first: nothing is installed until you press Install"))).on_click(cx.listener(move |v, _, _, cx| {
+            _ if self.listing_trust_open(l) => btn(id, "Review…", BtnKind::Small, false, ui).on_click(cx.listener(move |v, _, _, cx| {
+                cx.stop_propagation();
+                v.show_listing(Some(&lid), cx);
+                v.scroll_to_top();
+            })),
+            Offer::Install(v) => btn(id, "Review & install", BtnKind::Small, false, ui).tooltip(crate::kit::tooltip(format!("Download {v} and look at it first: nothing is installed until you press Install"))).on_click(cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
                 v.install_listing(&lid, cx);
             })),
-            Offer::Update(ver) => btn(id, "Update", BtnKind::Small, false, ui).tooltip(crate::kit::tooltip(format!("Download {ver} and look at what changes first"))).on_click(cx.listener(move |v, _, _, cx| {
+            Offer::Update(ver) => btn(id, "Review update", BtnKind::Small, false, ui).tooltip(crate::kit::tooltip(format!("Download {ver} and look at what changes first"))).on_click(cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
                 v.install_listing(&lid, cx);
             })),
@@ -633,6 +641,9 @@ impl SettingsView {
                     Ok(file) => {
                         s.exts.page.browse.downloaded.insert(l.id.clone(), file.clone());
                         s.look_at_package_from(file, Some(repo), cx);
+                        if s.exts.page.browse.detail.as_deref() == Some(l.id.as_str()) {
+                            s.scroll_to_top();
+                        }
                     }
                     Err(why) => {
                         s.exts.page.browse.notes.insert(l.id.clone(), why);
@@ -653,8 +664,20 @@ impl SettingsView {
     /// The detail page of listing `id`.
     pub(super) fn listing_detail_parts(&mut self, id: &str, _: &mut Context<Self>) -> Vec<Part> {
         let Some(l) = self.listing_of(id) else { return vec![] };
-        let name = l.name.clone();
+        let reviewing = self.listing_trust_open(&l);
+        let name = if reviewing { format!("{} / Review installation", l.name) } else { l.name.clone() };
         let mut v = vec![Part::section("ext-detail-bar", move |s, ui, _, cx| s.detail_bar(ui, &name, true, cx).into_any_element())];
+        if reviewing {
+            v.push(Part::section(("listing-install-review", l.id.clone()), move |s, ui, _, cx| {
+                div().debug_selector(|| "extension-listing-install-review".into()).flex().flex_col().gap(px(12.))
+                    .child(title(ui, "Review installation"))
+                    .child(crate::kit::hint("Nothing has been installed yet. Review the publisher, permissions and changes below, then confirm Install or Cancel.", &ui.t))
+                    .children(s.listing_key_notice(&l, ui, cx))
+                    .children(s.add_file_view(ui, cx))
+                    .into_any_element()
+            }));
+            return v;
+        }
         let i2 = l.id.clone();
         v.push(Part::row(("listing-head", l.id.clone()), move |s, ui, _, cx| s.listing_head(&i2, ui, cx).into_any_element()));
         if !l.screens.is_empty() || !l.media.screenshots.is_empty() {
@@ -676,6 +699,22 @@ impl SettingsView {
         let i2 = l.id.clone();
         v.push(Part::section(("listing-report", l.id.clone()), move |s, ui, _, cx| s.report_view(&i2, ui, cx).into_any_element()));
         v
+    }
+
+    /// Keep the catalog's publisher-key check visible beside the package review.
+    fn listing_key_notice(&self, l: &Listing, ui: &Ui, cx: &gpui::App) -> Option<Div> {
+        let key = self.exts.add_file.as_ref()?.prepared.as_ref().and_then(|p| catalog::package_key(p, cx))?;
+        let signer = match key {
+            Key::New(s) | Key::Same(s) | Key::Changed { now: Some(s), .. } => s,
+            _ => return None,
+        };
+        let listed = l.keys.iter().any(|k| k.trim() == signer.public_key.trim());
+        let (icon, color, text) = if listed {
+            ("lock", ui.t.green, format!("Signed by a key the index lists for {}.", l.author))
+        } else {
+            ("alert", ui.t.amber, format!("Signed by a key the index doesn't list for {}: someone else may have signed it.", l.author))
+        };
+        Some(div().debug_selector(|| "extension-listing-key".into()).flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(ui.t.text_2).child(crate::kit::icon(icon, 12., color)).child(text))
     }
 
     /// The detail page's head: icon, name, author, version, Verified, the
@@ -724,23 +763,6 @@ impl SettingsView {
         }
         if let Some(n) = self.exts.page.browse.notes.get(&l.id) {
             col = col.child(div().debug_selector(|| "extension-listing-note".into()).text_size(px(12.)).text_color(ui.t.amber).child(n.clone()));
-        }
-        if self.listing_trust_open(&l) {
-            // The key the package is signed by: the download checked it is
-            // one the index lists for its author.
-            let key = self.exts.add_file.as_ref().and_then(|a| a.prepared.clone()).and_then(|p| catalog::package_key(&p, cx));
-            let signer = match &key {
-                Some(Key::New(s) | Key::Same(s)) | Some(Key::Changed { now: Some(s), .. }) => Some(s.clone()),
-                _ => None,
-            };
-            if let Some(s) = signer {
-                let listed = l.keys.iter().any(|k| k.trim() == s.public_key.trim());
-                let (icon, color, text) = if listed { ("lock", ui.t.green, format!("Signed by a key the index lists for {}.", l.author)) } else { ("alert", ui.t.amber, format!("Signed by a key the index doesn't list for {}: someone else may have signed it.", l.author)) };
-                col = col.child(div().debug_selector(|| "extension-listing-key".into()).flex().items_center().gap(px(6.)).text_size(px(12.)).text_color(ui.t.text_2).child(crate::kit::icon(icon, 12., color)).child(text));
-            }
-            if let Some(card) = self.add_file_view(ui, cx) {
-                col = col.child(card);
-            }
         }
         div().child(col)
     }

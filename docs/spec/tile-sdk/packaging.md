@@ -43,6 +43,12 @@ programs as today.
   as `<file>.pwsig`. `pitwall catalog setup --directory <new-directory>`
   creates password-encrypted keys using Pitwall itself. See the
   [signing design](signing.md) for formats, contexts, encryption and limits.
+- **Browse review.** “Review & install” downloads and checks the package,
+  then replaces the listing detail with a dedicated installation review.
+  The review shows the publisher key, permissions and changes; nothing is
+  installed until its Install button is confirmed. Cancel returns to the
+  listing. A successful install opens the installed extension's page.
+
 - **Where keys are trusted.** In the index, each author has a
   `keys` list; an entry's versions must be signed by one of them. Out
   of the index (a file or a URL), the key is shown and trusted on first
