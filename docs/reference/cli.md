@@ -78,6 +78,7 @@ These work with every command.
 - [`machine`](#machine): Where agents can run (this Mac, agw VMs, …)
 - [`session`](#session): Sessions on other machines (agw) that can be added to Pitwall
 - [`settings`](#settings): Pitwall's settings (theme, look, density, hooks, …): list, get, set, reset. Applied live when Pitwall runs; otherwise `ui.json` is edited (safe settings only)
+- [`bars`](#bars): Arrange top/bottom bars and account usage widgets in the running app. Discover item and usage-choice IDs with list. Applies across windows
 - [`queue`](#queue): Prompts queued for agents (sent when they are free)
 - [`space`](#space): Spaces (tabs of agents) and the windows they are in
 - [`project`](#project): Pitwall's project list (folders in the sidebar), and what each project's agents launch with (its profile and picks)
@@ -411,6 +412,73 @@ pitwall settings reset [OPTIONS] <KEY>
 | Argument | |
 |---|---|
 | `KEY` | A key from `settings list`. |
+
+
+## bars
+
+Arrange top/bottom bars and account usage widgets in the running app. Discover item and usage-choice IDs with list. Applies across windows.
+
+### bars list
+
+Current items (stable IDs, top/bottom/hidden, order) and available account usage choices. JSON positions are zero-based within each bar.
+
+```bash
+pitwall bars list [OPTIONS]
+```
+
+### bars set
+
+Place, hide or reorder an item from list. --before/--after names an item already in the requested visible bar. Invalid requests change nothing.
+
+```bash
+pitwall bars set [OPTIONS] --where <PLACE> <ITEM>
+```
+
+| Argument | |
+|---|---|
+| `ITEM` |  |
+
+| Option | |
+|---|---|
+| `--where <PLACE>` | Required. |
+| `--before <BEFORE>` |  |
+| `--after <AFTER>` |  |
+
+### bars add-usage
+
+Add a usageChoices ID from list (including its exact tool/account). Adding it again updates placement; it never creates a duplicate.
+
+```bash
+pitwall bars add-usage [OPTIONS] <ITEM>
+```
+
+| Argument | |
+|---|---|
+| `ITEM` |  |
+
+| Option | |
+|---|---|
+| `--where <PLACE>` |  |
+
+### bars remove-usage
+
+Remove a usage widget by its item ID; keeps the account and its data. To remove a built-in or extension button from view, use set --where hidden.
+
+```bash
+pitwall bars remove-usage [OPTIONS] <ITEM>
+```
+
+| Argument | |
+|---|---|
+| `ITEM` |  |
+
+### bars reset
+
+Restore default layout and each extension's saved toolbar visibility. Removes custom usage widgets; keeps accounts and capture preferences.
+
+```bash
+pitwall bars reset [OPTIONS]
+```
 
 
 ## queue

@@ -23,6 +23,7 @@ mod render;
 #[cfg(test)]
 mod reference;
 mod settings;
+mod bars;
 mod tile;
 mod tile_tools;
 
@@ -208,6 +209,7 @@ pub fn run(cmd: &Command, socket: &Path) -> Result<Output, Error> {
             let list = c.sessions(&SessionFilter { provider: provider.clone(), machine: machine.clone() })?;
             out(&list, render::sessions(&list))
         }
+        Command::Bars(command) => bars::run(&mut c, command)?,
         Command::Settings(_) | Command::Peers(_) => unreachable!("handled above"),
         Command::Extension(e) => extension::setup(e, &mut c)?,
         Command::Events(_) => unreachable!("streamed by main (events::follow)"),

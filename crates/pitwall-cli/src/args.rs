@@ -41,6 +41,10 @@ pub enum Command {
     /// (safe settings only).
     #[command(subcommand)]
     Settings(SettingsCmd),
+    /// Arrange top/bottom bars and account usage widgets in the running app.
+    /// Discover item and usage-choice IDs with list. Applies across windows.
+    #[command(subcommand)]
+    Bars(BarsCmd),
     /// Prompts queued for agents (sent when they are free).
     #[command(subcommand)]
     Queue(QueueCmd),
@@ -1064,6 +1068,40 @@ pub struct WaitArgs {
     pub fresh: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum BarsPlace { Top, Bottom, Hidden }
+
+#[derive(Debug, Subcommand, PartialEq)]
+pub enum BarsCmd {
+    /// Current items (stable IDs, top/bottom/hidden, order) and available
+    /// account usage choices. JSON positions are zero-based within each bar.
+    List,
+    /// Place, hide or reorder an item from list. --before/--after names an
+    /// item already in the requested visible bar. Invalid requests change nothing.
+    Set {
+        item: String,
+        #[arg(long = "where", value_enum)]
+        place: BarsPlace,
+        #[arg(long, conflicts_with = "after")]
+        before: Option<String>,
+        #[arg(long, conflicts_with = "before")]
+        after: Option<String>,
+    },
+    /// Add a usageChoices ID from list (including its exact tool/account).
+    /// Adding it again updates placement; it never creates a duplicate.
+    AddUsage {
+        item: String,
+        #[arg(long = "where", value_enum, default_value = "bottom")]
+        place: BarsPlace,
+    },
+    /// Remove a usage widget by its item ID; keeps the account and its data.
+    /// To remove a built-in or extension button from view, use set --where hidden.
+    RemoveUsage { item: String },
+    /// Restore default layout and each extension's saved toolbar visibility.
+    /// Removes custom usage widgets; keeps accounts and capture preferences.
+    Reset,
+}
+
 #[derive(Debug, Subcommand, PartialEq)]
 pub enum SettingsCmd {
     /// Every setting: key, current value, allowed values, default, whether
@@ -1277,6 +1315,18 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("pitwall").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn bar_commands_require_known_places_and_unambiguous_ordering() {
+        assert!(matches!(parse(&["bars", "list"]).unwrap().command, Command::Bars(BarsCmd::List)));
+        assert!(matches!(parse(&["bars", "set", "engineer", "--where", "bottom", "--before", "status"]).unwrap().command,
+            Command::Bars(BarsCmd::Set { place: BarsPlace::Bottom, .. })));
+        assert!(matches!(parse(&["bars", "add-usage", "usage:codex:work"]).unwrap().command,
+            Command::Bars(BarsCmd::AddUsage { place: BarsPlace::Bottom, .. })));
+        assert!(parse(&["bars", "set", "engineer", "--where", "sideways"]).is_err());
+        assert!(parse(&["bars", "set", "engineer"]).is_err());
+        assert!(parse(&["bars", "set", "engineer", "--where", "top", "--before", "review", "--after", "settings"]).is_err());
     }
 
     #[test]
