@@ -579,9 +579,10 @@ pub fn changelog_section(changelog: &str, version: &str) -> Option<String> {
     (!text.is_empty()).then(|| text[..cut].to_string())
 }
 
-/// The listed permissions of manifest `m`.
+/// The listed permissions of manifest `m`. Host entries retain machine-readable
+/// patterns, including `{setting:KEY}`, rather than permission-screen prose.
 pub fn listed_permissions(m: &Manifest) -> Vec<ListedPermission> {
-    m.permissions.iter().map(|p| ListedPermission { name: p.name.clone(), reason: p.reason.clone(), hosts: if p.name == permissions::NET { permissions::listed(m, &p.name) } else { Vec::new() }, amount: permissions::amount(m, &p.name) }).collect()
+    m.permissions.iter().map(|p| ListedPermission { name: p.name.clone(), reason: p.reason.clone(), hosts: if p.name == permissions::NET { m.net_hosts.iter().map(|h| h.written()).chain(m.net_setting_hosts.iter().map(|key| format!("{{setting:{key}}}"))).collect() } else { Vec::new() }, amount: permissions::amount(m, &p.name) }).collect()
 }
 
 /// Build `index.json` and `blocked.json` from `repo` at time `now`

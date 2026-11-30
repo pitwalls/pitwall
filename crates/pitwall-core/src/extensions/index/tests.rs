@@ -401,3 +401,21 @@ fn a_catalog_requirement_matches_the_packages_parsed_minimum() {
         assert!(error.contains("the entry says"), "{error}");
     }
 }
+
+#[test]
+fn dynamic_network_hosts_keep_their_manifest_pattern_in_the_catalog() {
+    let manifest = crate::extensions::parse(r#"{
+        "v": 2, "id": "dynamic", "name": "Dynamic", "version": "1.0.0",
+        "settings": [{"key": "server", "type": "url", "label": "Server address"}],
+        "permissions": {"net": {"reason": "To reach the selected server", "hosts": ["api.example.com", "{setting:server}"]}},
+        "contributes": {"tiles": [{"id": "main", "title": "Main", "wasm": "tile.wasm"}]}
+    }"#).unwrap();
+    let permissions = repo::listed_permissions(&manifest);
+    assert_eq!(permissions[0].hosts, ["api.example.com", "{setting:server}"]);
+    let f = IndexFixture::new();
+    f.release("ci-status", "1.0.0", "");
+    let mut built = f.build(NOW, None).unwrap();
+    built.index.extensions[0].permissions = permissions;
+    let decoded = parse_index(&serde_json::to_vec(&built.index).unwrap()).unwrap();
+    assert_eq!(decoded.extensions[0].permissions[0].hosts, ["api.example.com", "{setting:server}"]);
+}
