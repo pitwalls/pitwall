@@ -67,8 +67,8 @@ pub(crate) fn png(w: u32, h: u32) -> Vec<u8> {
 /// agent tools, a README, licence, changelog and a screenshot). Their
 /// folders' times: C4 newest, then Hello, then Demo inbox.
 pub(crate) fn installed(exts: &Path, shot: Option<&Path>) {
-    let c4 = put(exts, "c4", &repo().join("tiles/c4"), &["extension.json", "tile.wasm", "input.schema.json", "README.md"], &["assets"]);
-    let demo = put(exts, "demo-inbox", &repo().join("extensions/demo-inbox"), &["extension.json", "adapter.mjs"], &[]);
+    let c4 = put(exts, "c4", &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions/c4"), &["extension.json", "tile.wasm", "input.schema.json", "README.md"], &["assets"]);
+    let demo = put(exts, "demo-inbox", &Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/extensions/demo-inbox"), &["extension.json", "adapter.mjs"], &[]);
     let hello = put(exts, "hello", &repo().join("crates/pitwall-tile-host/tests/fixtures/hello"), &["extension.json", "tile.wasm", "input.schema.json"], &["assets"]);
     std::fs::write(hello.join("README.md"), "# Hello\n\nA counter, a greeting and a text field: the tile host's own test fixture.\n\n- Open it from the palette\n- Agents can show a message in it\n").unwrap();
     std::fs::write(hello.join("LICENSE"), "Apache License\nVersion 2.0\n").unwrap();

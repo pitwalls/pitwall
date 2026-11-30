@@ -4,7 +4,7 @@
 # pitwall-hook on Windows, pitwall-simhost on macOS) in release mode and bundles them, with the
 # Race Engineer's skills (skills/pitwall, skills/race-engineer;
 # docs/spec/engineer.md) and the extensions it offers to install
-# (extensions/, staged by scripts/stage-extensions.sh;
+# (crates/pitwall-app/assets/extensions, staged by scripts/stage-extensions.sh;
 # docs/spec/extensions.md) as resources (docs/spec/gpui/packaging.md).
 # .github/workflows/release.yml runs it.
 #
@@ -108,7 +108,8 @@ for d in $skill_dirs; do [ -f "skills/$d/SKILL.md" ] || [ -f "skills/$d/ENGINEER
 # Contents/Resources/extensions; Linux: /usr/lib/<package>/extensions;
 # Windows: extensions/ next to the app). Staged without test files.
 ext_stage="$out/extensions-stage"
-scripts/stage-extensions.sh extensions "$ext_stage"
+python3 scripts/check-extension-assets.py
+scripts/stage-extensions.sh crates/pitwall-app/assets/extensions "$ext_stage"
 
 host=$(rustc -vV | sed -n 's/^host: //p')
 if $universal; then targets="aarch64-apple-darwin x86_64-apple-darwin"; arch_label=universal

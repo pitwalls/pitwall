@@ -1,3 +1,5 @@
+> Source-layout update: historical root extension paths below refer to the [frozen implementation](https://github.com/pitwalls/pitwall/tree/8006f85652110e870242ddd1c13e97011c9f91d1). Agention source is now maintained in [its standalone repository](https://github.com/pitwalls/pitwall-agention); the legacy demo runtime is retained under `crates/pitwall-app/assets/extensions/demo-inbox/` until the adapter removal step.
+
 # Extensions
 
 > **Superseded in part (owner, 2026-11-28): self-contained extensions.**
@@ -23,9 +25,9 @@ for authors, dev mode (a folder loaded in place), the
 adapter's log, process groups and `pitwall extension check|test|new`
 ("For authors" below; the author's guide is
 [`docs/extensions/`](../extensions/README.md)). The first example is Agention
-([`extensions/agention/`](../../extensions/agention/README.md)); a fake
+([`extensions/agention/`](https://github.com/pitwalls/pitwall-agention/blob/87c72935a4f3a65ea416564e51e29a5a41d64d8b/README.md)); a fake
 adapter that speaks the protocol is in
-[`extensions/demo-inbox/`](../../extensions/demo-inbox/adapter.mjs).
+[`extensions/demo-inbox/`](../../crates/pitwall-app/assets/extensions/demo-inbox/adapter.mjs).
 
 Something that isn't Pitwall's own (a tool, a service the user runs) gets
 a place in Pitwall's UI without being part of Pitwall's code. An extension

@@ -331,8 +331,8 @@ impl MyTile {
   `Refused` or `Waiting`. The harness refuses more than 10 calls in 10 s as Pitwall
   does: advance its clock between calls, or start from stored data
   (`Harness::stored_json`).
-- A worked `present` tool: the C4 tile's `c4__show` in Pitwall's
-  repository (`tiles/c4/src/tile.rs`, `extension.json`): input read all
+- A worked `present` tool: the C4 tile's `c4__show` in its
+  [standalone source](https://github.com/pitwalls/pitwall-c4/blob/a80e11db0744e555a432a410bdab3ba03b87f72a/src/tile.rs): input read all
   or nothing, items per agent, an update in place, problems with lines.
 - Keep presented items in `tools::Presented<T>` (`present(&call, v)`,
   `append`, `edit_by_user`, `undo(call)`): the user's Undo beside the

@@ -1,8 +1,7 @@
-//! Screenshots of the Notes seed tile (tiles/notes) drawn by the app,
+//! Screenshots of the retained Notes component drawn by the app,
 //! headless (GPUI's test platform, no window shown): its list, a note open
-//! and a draft, narrow and side by side, dark and light. Run by hand after
-//! building the tile (`cargo build --release --target wasm32-wasip2` in
-//! tiles/notes, or its `cargo test`):
+//! and a draft, narrow and side by side, dark and light. Run by hand with
+//! the checked-in opaque compatibility fixture:
 //!
 //! `PITWALL_TILE_SHOTS=<folder> cargo test -p pitwall-app notes_shots -- --ignored`
 #![cfg(target_os = "macos")]
@@ -22,7 +21,7 @@ use crate::settings::view::SettingsView;
 const WAIT: Duration = Duration::from_secs(120);
 
 fn notes_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tiles/notes")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extensions/notes")
 }
 
 #[test]
@@ -32,9 +31,8 @@ fn notes_shots() {
     let Ok(out) = std::env::var("PITWALL_TILE_SHOTS") else { return };
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).unwrap();
-    let wasm = notes_dir().join("target/wasm32-wasip2/release/notes_tile.wasm");
     let built = notes_dir().join("tile.wasm");
-    assert!(built.is_file() || wasm.is_file(), "build tiles/notes first");
+    assert!(built.is_file(), "retained Notes component is missing");
     let t = TempDir::new("notes-shots");
     let root = t.path().join("data");
     std::fs::create_dir_all(root.join("extensions")).unwrap();
@@ -43,7 +41,7 @@ fn notes_shots() {
     for f in ["extension.json", "input.schema.json"] {
         std::fs::copy(notes_dir().join(f), src.join(f)).unwrap();
     }
-    std::fs::copy(if built.is_file() { &built } else { &wasm }, src.join("tile.wasm")).unwrap();
+    std::fs::copy(&built, src.join("tile.wasm")).unwrap();
     // Notes it kept before.
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     let mut kv = std::collections::BTreeMap::new();
@@ -182,7 +180,7 @@ fn notes_send_shots() {
     let Ok(out) = std::env::var("PITWALL_TILE_SHOTS") else { return };
     let out = PathBuf::from(out);
     std::fs::create_dir_all(&out).unwrap();
-    assert!(notes_dir().join("tile.wasm").is_file(), "build tiles/notes first (its cargo test)");
+    assert!(notes_dir().join("tile.wasm").is_file(), "retained Notes component is missing");
     let t = TempDir::new("notes-send-shots");
     let root = t.path().join("data");
     let dst = root.join("extensions/notes");

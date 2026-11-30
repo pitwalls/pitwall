@@ -1,3 +1,5 @@
+> Historical implementation layout: source paths in this design refer to the [frozen Pitwall tree](https://github.com/pitwalls/pitwall/tree/8006f85652110e870242ddd1c13e97011c9f91d1). Current source and build instructions live in [pitwall-notes](https://github.com/pitwalls/pitwall-notes); main retains only app compatibility assets.
+
 # Notes tile: plan and progress
 
 This is where the Notes tile's progress is tracked (see the `sdd` skill in

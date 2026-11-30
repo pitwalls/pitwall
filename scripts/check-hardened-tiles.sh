@@ -35,7 +35,7 @@ codesign --force --sign - --options runtime --entitlements "$ENTITLEMENTS" "$wor
 sh scripts/check-entitlements.sh "$work/signed"
 
 tiles="crates/pitwall-tile-host/tests/fixtures/hello"
-for d in extensions/*/; do
+for d in crates/pitwall-app/assets/extensions/*/ crates/pitwall-app/tests/fixtures/extensions/*/; do
   [ -f "$d/tile.wasm" ] && tiles="$tiles ${d%/}"
 done
 for t in $tiles; do

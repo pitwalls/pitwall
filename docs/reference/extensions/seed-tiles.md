@@ -1,6 +1,6 @@
 # C4 diagrams, Notes and Agention
 
-**Preview.** Three extensions built on the public Tile SDK, as any author would build them: their source is in the repository ([`tiles/c4`](../../../tiles/c4/README.md), [`tiles/notes`](../../../tiles/notes/README.md), [`extensions/agention`](../../../extensions/agention/README.md)). They require Pitwall 0.9.0 or later. Install from a folder with Settings → Extensions → Install from folder… or `pitwall extension install tiles/c4`. The public catalog is not activated yet.
+**Preview.** Three extensions built on the public Tile SDK, with independently maintained sources: [C4 diagrams](https://github.com/pitwalls/pitwall-c4), [Notes](https://github.com/pitwalls/pitwall-notes), and [Agention](https://github.com/pitwalls/pitwall-agention). They require Pitwall 0.9.0 or later. Agention is available from Pitwall’s bundled extensions. To build another extension from source, follow its repository’s README, then install its built folder with Settings → Extensions → Install from folder… or `pitwall extension install <folder>`. The public catalog is not activated yet.
 
 ## C4 diagrams: ask an agent to draw it
 
@@ -65,6 +65,6 @@ First sign-in opens its one-time link privately in the browser.
 Setup can also check, install or remove the pinned Agention plugins for Claude
 Code and Codex's default profiles, and publish server/project/session environment variables to
 new agents when allowed. Restart existing agents to load changed plugins or
-environment. Named Pitwall accounts need their own plugin setup. See [Agention's README](../../../extensions/agention/README.md)
+environment. Named Pitwall accounts need their own plugin setup. See [Agention's README](https://github.com/pitwalls/pitwall-agention/blob/87c72935a4f3a65ea416564e51e29a5a41d64d8b/README.md)
 for setup, permissions and upgrading from 2.0.0 while retaining data and the
 saved API key.

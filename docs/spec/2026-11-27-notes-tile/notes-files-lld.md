@@ -1,3 +1,5 @@
+> Historical implementation layout: source paths in this design refer to the [frozen Pitwall tree](https://github.com/pitwalls/pitwall/tree/8006f85652110e870242ddd1c13e97011c9f91d1). Current source and build instructions live in [pitwall-notes](https://github.com/pitwalls/pitwall-notes); main retains only app compatibility assets.
+
 # Notes tile: project notes as files (LLD)
 
 How the Notes tile keeps project notes as Markdown files in the

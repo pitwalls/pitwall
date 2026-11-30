@@ -295,6 +295,8 @@ pnpm test                     # tests for the web demo (vitest)
 
 The code is a Cargo workspace: `crates/pitwall-app` is the app (GPUI), `crates/pitwall-term-view` its terminal view over `alacritty_terminal`, `crates/pitwall-core` the engine, `crates/pitwall-detect` the screen rules, `crates/pitwall-hold` the terminal holder, `crates/pitwall-providers` where agents run (this computer, agw), and `crates/pitwall-{proto,client,daemon,cli}` the socket protocol and CLI. `src/` is the React build of the UI used for the website's web demo. Start with [`docs/spec/architecture.md`](docs/spec/architecture.md); the rest of the specs are indexed in [`docs/CONTRACT.md`](docs/CONTRACT.md) and the plan is in [`docs/spec/roadmap.md`](docs/spec/roadmap.md).
 
+Extension sources live in [Agention](https://github.com/pitwalls/pitwall-agention), [Notes](https://github.com/pitwalls/pitwall-notes) and [C4](https://github.com/pitwalls/pitwall-c4). Main keeps their reviewed runtime assets and host compatibility fixtures under the app crate, alongside the public SDK, harness and starters. See [the source split and provenance checks](docs/spec/tile-sdk/source-split.md).
+
 </details>
 
 <details>
