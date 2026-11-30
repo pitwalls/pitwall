@@ -142,7 +142,13 @@ try {
   await b.ev("scrollTo(0,1500);document.querySelector('.docs-outline a').click()");
   assert.equal(await b.ev("history.length"), length);
   assert.ok((await b.ev(`document.getElementById(${JSON.stringify(hash)}).getBoundingClientRect().top`)) < 165);
-  passed("same-page and repeated anchors align below the header and move keyboard focus");
+  await clickLink("extensions/platform-services/");
+  const deepHash = await b.ev('document.querySelector("article h4[id]").id');
+  await b.ev(`location.hash=${JSON.stringify(deepHash)}`);
+  await at(`extensions/platform-services/#${deepHash}`);
+  const deepTop = await b.ev(`document.getElementById(${JSON.stringify(deepHash)}).getBoundingClientRect().top`);
+  assert.ok(deepTop >= 65 && deepTop <= 165, `deep anchor remains visible below header: ${deepTop}`);
+  passed("same-page, repeated and deep anchors align below the header and preserve focus/history");
 
   // A bookmark that predates the CLI page split must reach its new child without a reload.
   await b.ev(`{ const a=document.createElement("a"); a.href=${JSON.stringify(url("cli/#agent-new"))};document.querySelector("article").append(a);a.click(); }`);
