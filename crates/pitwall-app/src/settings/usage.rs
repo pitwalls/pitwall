@@ -115,6 +115,13 @@ fn usage_shots() {
     use std::sync::Arc;
     let Ok(out) = std::env::var("PITWALL_USAGE_SHOTS") else { return };
     std::fs::create_dir_all(&out).unwrap();
+    struct Shell(gpui::AnyView);
+    impl gpui::Render for Shell {
+        fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let t = crate::theme::theme(cx);
+            div().size_full().flex().flex_col().bg(t.bg).text_color(t.text).child(self.0.clone())
+        }
+    }
     let mut cx = HeadlessAppContext::with_platform(Arc::new(gpui_apple::AppleTextSystem::new()), Arc::new(crate::kit::Assets), gpui_platform::current_headless_renderer);
     cx.allow_parking();
     cx.update(|cx| {
@@ -140,16 +147,21 @@ fn usage_shots() {
         crate::accounts::model(cx).update(cx, |m, _| m.fixture_usage_report(report));
     });
     for width in [480., 960.] {
-        let win = cx.open_window(gpui::size(px(width), px(920.)), |_, cx| cx.new(|cx| {
-            let mut view = SettingsView::new(true, cx);
-            view.set_tiled(true, cx);
-            view
-        })).unwrap();
+        let win = cx.open_window(gpui::size(px(width), px(920.)), |_, cx| {
+            let view = cx.new(|cx| {
+                let mut view = SettingsView::new(true, cx);
+                view.set_tiled(true, cx);
+                view
+            });
+            cx.new(|_| Shell(view.into()))
+        }).unwrap();
         for (name, light) in [("dark", false), ("light", true)] {
             cx.update(|cx| cx.set_global(if light { crate::theme::Theme::light() } else { crate::theme::Theme::dark() }));
             cx.run_until_parked();
-            cx.update_window(win.into(), |_, window, _| window.refresh()).unwrap();
-            cx.run_until_parked();
+            for _ in 0..2 {
+                cx.update_window(win.into(), |_, window, _| window.refresh()).unwrap();
+                cx.run_until_parked();
+            }
             cx.capture_screenshot(win.into()).unwrap().save(std::path::Path::new(&out).join(format!("usage-{width}-{name}.png"))).unwrap();
         }
     }
