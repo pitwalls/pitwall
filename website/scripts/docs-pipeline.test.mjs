@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { extractRegion, resolveIncludes } from "./includes.mjs";
 import { parseWit, readWit, undocumented, witMarkdown } from "./wit-docs.mjs";
 import { checkSite } from "./check-links.mjs";
-import { DOC_IMAGES, IMAGE_ROOTS, EXTENSION_PAGES, SKILL, SOURCES, docImages, docsNavHtml, llmsTxt, renderPage, splitChildren } from "./pages.mjs";
+import { DOC_IMAGES, IMAGE_ROOTS, EXTENSION_PAGES, SKILL, SOURCES, docImages, reserveDocImageSpace, docsNavHtml, llmsTxt, renderPage, splitChildren } from "./pages.mjs";
 
 const SITE = resolve(import.meta.dirname, "..");
 const temp = () => mkdtempSync(join(tmpdir(), "pitwall-docs-"));
@@ -161,8 +161,8 @@ test("the link check finds missing pages, anchors and unfilled placeholders", ()
 
 test("every Extensions page has a source, an HTML page and a sidebar entry", () => {
   const nav = docsNavHtml("/docs/extensions/index.html");
-  assert.match(nav, /Extensions <span class="pill">Preview<\/span>/);
-  assert.match(nav, /<a href="\/docs\/extensions\/" aria-current="page">Overview<\/a>/);
+  assert.match(nav, /Use extensions <span class="pill">Preview<\/span>/);
+  assert.match(nav, /<a href="\/docs\/extensions\/" aria-current="page">Extension SDK<\/a>/);
   for (const [name, , path] of EXTENSION_PAGES) {
     assert.ok(existsSync(SOURCES[name]), `${SOURCES[name]} exists`);
     const html = readFileSync(join(SITE, `.${path}index.html`), "utf8");
@@ -222,11 +222,11 @@ test("the CLI reference is split into a page per command, its source stays one f
 
 test("the sidebar nests a parent's pages, open only in its family", () => {
   const onAgent = docsNavHtml("/docs/cli/agent/index.html");
-  assert.match(onAgent, /<details open><summary><a href="\/docs\/cli\/">CLI<\/a><\/summary>/);
+  assert.match(onAgent, /<details data-nav-family="\/docs\/cli\/" open><summary><a href="\/docs\/cli\/">CLI<\/a><\/summary>/);
   assert.match(onAgent, /<a href="\/docs\/cli\/agent\/" aria-current="page">agent<\/a>/);
-  assert.match(onAgent, /<nav class="docs-subnav" aria-label="CLI pages">/);
+  assert.match(onAgent, /<summary class="docs-menu-toggle">/);
   const elsewhere = docsNavHtml("/docs/settings/index.html");
-  assert.match(elsewhere, /<details><summary><a href="\/docs\/cli\/">CLI<\/a><\/summary>/);
+  assert.match(elsewhere, /<details data-nav-family="\/docs\/cli\/"><summary><a href="\/docs\/cli\/">CLI<\/a><\/summary>/);
   assert.doesNotMatch(elsewhere, /docs-subnav/);
 });
 
@@ -258,4 +258,32 @@ test("the authoring skill offered for download is the SDK's, and the For coding 
   const out = renderPage("extensions-for-agents", { repoUrl: "https://github.com/o/r" });
   assert.ok(out.includes(`href="/sdk/${SKILL.path}"`), "links to the download");
   assert.ok(out.includes('href="/sdk/llms.txt"'), "links to llms.txt");
+});
+
+
+test("docs navigation separates using, building and distributing extensions without dropping links", () => {
+  const nav = docsNavHtml("/docs/extensions/components-forms/index.html");
+  for (const group of ["Start here", "Use Pitwall", "Reference", "Use extensions", "Build extensions", "Distribute extensions"]) assert.ok(nav.includes(`>${group}`));
+  for (const [, , path] of EXTENSION_PAGES) assert.equal(nav.split(`href="${path}"`).length - 1, 1, `${path} appears once`);
+  assert.match(nav, /data-nav-family="\/docs\/extensions\/ui\/" open/);
+  assert.match(nav, /id="docs-filter" type="search"/);
+  assert.match(renderPage("extensions-settings", { repoUrl: "https://github.com/o/r" }), /<blockquote><p>Tile SDK preview/);
+});
+
+
+test("lazy documentation screenshots reserve their intrinsic geometry before loading", () => {
+  const page = renderPage("extensions-settings", { repoUrl: "https://github.com/o/r" });
+  const out = reserveDocImageSpace(page);
+  const pictures = [...out.matchAll(/<img class="shot"[^>]+>/g)];
+  assert.ok(pictures.length > 0);
+  for (const [tag] of pictures) assert.match(tag, /width="[1-9]\d*" height="[1-9]\d*"/);
+  assert.equal(reserveDocImageSpace(out), out, "dimensions are not added twice");
+  assert.equal(reserveDocImageSpace('<img class="shot" src="/docs/extensions/images/../../secret.png">'), '<img class="shot" src="/docs/extensions/images/../../secret.png">');
+});
+
+test("documentation tables expose column headers and a keyboard-reachable scroll region", () => {
+  const out = renderPage("extensions-permissions", { repoUrl: "https://github.com/o/r" });
+  assert.match(out, /<th scope="col">Permission<\/th>/);
+  assert.match(out, /<th scope="col">Starts<\/th>/);
+  assert.match(out, /class="table-scroll" tabindex="0" role="region" aria-label="Table \(scrolls horizontally\)"/);
 });

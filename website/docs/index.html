@@ -42,18 +42,38 @@
     <div class="wrap docs-wrap">
       <!-- docs-nav -->
       <article class="prose">
-        <p class="label">Docs</p>
-        <h1>Pitwall docs</h1>
-        <p>Pitwall is a desktop workstation for terminal coding agents: their terminals side by side, the files they show you, their changes to review and your web pages in one layout, with the agent that needs you flagged. Start with the quick start; the guide explains how each part works; the reference covers the CLI, settings, and adding your own agents.</p>
+        <p class="label">Documentation</p>
+        <h1>Pitwall documentation</h1>
+        <p>Set up your workstation, keep your agents in view, and make Pitwall fit the way you work.</p>
+        <a class="doc-start" href="/docs/quick-start/">
+          <small>START HERE</small>
+          <strong>Run your first agent <span aria-hidden="true">→</span></strong>
+          <span>Install Pitwall, open a project, and learn the controls you'll use every day.</span>
+        </a>
+
+        <h2 id="use-pitwall">Use Pitwall</h2>
+        <p>Understand the workspace and stay on top of the agents that need you.</p>
         <ul class="doc-cards">
-          <li><a href="/docs/quick-start/"><strong>Quick start</strong><span>Install, first launch, start an agent, read the flags, Next up, Review and the shortcuts.</span></a></li>
-          <li><a href="/docs/how-it-works/"><strong>How it works</strong><span>Status detection, the Wall, Review, files agents show you, terminals that outlive the app, spaces, accounts, rules, agw machines and the CLI's approvals.</span></a></li>
-          <li><a href="/docs/cli/"><strong>CLI reference</strong><span>Every <code>pitwall</code> command and option, exit status, and recipes for scripts and agents.</span></a></li>
-          <li><a href="/docs/bars-and-attention/"><strong>Bars and attention</strong><span>Arrange daily controls, read account usage and answer waiting requests while working in another app.</span></a></li>
-          <li><a href="/docs/settings/"><strong>Settings reference</strong><span>Every setting, its allowed values and default, where it is stored, and which ones need your approval.</span></a></li>
-          <li><a href="/docs/agents/"><strong>Agent definitions</strong><span>Add any agent CLI with one TOML file: command, resume, worktrees, hooks, rule files and accounts.</span></a></li>
-          <li><a href="/docs/detection/"><strong>Detection rules</strong><span>How status is read from the screen, the rule format, and how to override and test rules.</span></a></li>
-          <li><a href="/docs/extensions/"><strong>Extensions <span class="pill">Preview</span></strong><span>Tiles of your own, written in Rust and run in a sandbox, with tools your agents can use to open them: what an extension can add, how it is kept safe, and the Tile SDK preview.</span></a></li>
+          <li><a href="/docs/how-it-works/"><strong>Your workspace</strong><span>Terminals, files, Review, spaces and accounts.</span></a></li>
+          <li><a href="/docs/bars-and-attention/"><strong>Bars and attention</strong><span>Arrange daily controls and answer waiting requests.</span></a></li>
+          <li><a href="/docs/extensions/settings/"><strong>Use extensions</strong><span>Find, install and manage tiles alongside your agents.</span></a></li>
+        </ul>
+
+        <h2 id="reference">Look something up</h2>
+        <p>Commands, options and configuration, with examples you can use.</p>
+        <ul class="doc-cards">
+          <li><a href="/docs/cli/"><strong>CLI reference</strong><span>Every <code>pitwall</code> command, its options and recipes.</span></a></li>
+          <li><a href="/docs/settings/"><strong>Settings</strong><span>Allowed values, defaults and the settings that need approval.</span></a></li>
+          <li><a href="/docs/agents/"><strong>Agent definitions</strong><span>Add an agent CLI, resume support, hooks and accounts.</span></a></li>
+          <li><a href="/docs/detection/"><strong>Detection rules</strong><span>Understand, override and test terminal status detection.</span></a></li>
+        </ul>
+
+        <h2 id="build-extensions">Build an extension</h2>
+        <p>Add tools and tiles with the Rust Tile SDK, currently in preview.</p>
+        <ul class="doc-cards">
+          <li><a href="/docs/extensions/quick-start/"><strong>Build your first tile</strong><span>Create a project, render a view and test it in Pitwall.</span></a></li>
+          <li><a href="/docs/extensions/ui/"><strong>UI components</strong><span>Forms, layouts, charts and native building blocks.</span></a></li>
+          <li><a href="/docs/extensions/publishing/"><strong>Publish your extension</strong><span>Package, sign and prepare your tile for the catalog.</span></a></li>
         </ul>
         <h2 id="help">Help and feedback</h2>
         <p>Found a mistake, or something missing? <a href="%REPO_URL%/issues">Open an issue on GitHub</a>. The reference pages are generated from the code, so they match the version on <code>main</code>; the <a href="/changelog/">changelog</a> lists what changed in each release.</p>

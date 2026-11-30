@@ -9,11 +9,11 @@
 // the reference generated from the tile world's WIT (scripts/wit-docs.mjs).
 //
 // A page can have child pages, shown as a sub-list in the docs sidebar, with
-// breadcrumbs and Previous / Next on each (FAMILIES below). Children come from
+// breadcrumbs and Previous / Next on each (familyOf below). Children come from
 // their own Markdown files (the Extensions pages) or from one file split at its
 // "## " sections at build time (SPLIT: the CLI reference), so that file stays one
-// source. A split parent keeps its old #anchors working: a small script sends
-// them on to the child page that now holds them.
+// source. A split parent keeps its old #anchors working: the shared docs navigator
+// sends them on to the child page that now holds them.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { render, sections, slug, inline } from "./markdown.mjs";
@@ -118,30 +118,36 @@ export const SPLIT = {
 
 /** The docs sidebar: groups of items; an item may have children (a sub-list). */
 function docsNav() {
-  const [overview, ...extensionChildren] = EXTENSION_PAGES;
+  const ext = (name, label) => {
+    const [, , path, original] = EXTENSION_PAGES.find(([key]) => key === name);
+    return { path, label: label ?? original };
+  };
   return [
-    { title: "Start", items: [{ path: "/docs/", label: "Overview" }, { path: "/docs/quick-start/", label: "Quick start" }] },
-    { title: "Guide", items: [{ path: "/docs/how-it-works/", label: "How it works" }, { path: "/docs/bars-and-attention/", label: "Bars and attention" }] },
-    {
-      title: "Reference",
-      items: [
-        { path: "/docs/cli/", label: "CLI", children: splitChildren("cli").map((c) => ({ path: c.path, label: c.section })) },
-        { path: "/docs/settings/", label: "Settings" },
-        { path: "/docs/agents/", label: "Agent definitions" },
-        { path: "/docs/detection/", label: "Detection rules" },
-      ],
-    },
-    {
-      // The group is the overview's family: its children are listed beside it, not under it.
-      title: "Extensions",
-      pill: "Preview",
-      items: [{ path: overview[2], label: overview[3], crumb: "Extensions", flat: true, children: extensionChildren.map(([, , path, label]) => ({ path, label })) }],
-    },
+    { title: "Start here", items: [{ path: "/docs/", label: "Documentation" }, { path: "/docs/quick-start/", label: "Quick start" }] },
+    { title: "Use Pitwall", items: [{ path: "/docs/how-it-works/", label: "How it works" }, { path: "/docs/bars-and-attention/", label: "Bars and attention" }] },
+    { title: "Reference", items: [
+      { path: "/docs/cli/", label: "CLI", children: splitChildren("cli").map((c) => ({ path: c.path, label: c.section })) },
+      { path: "/docs/settings/", label: "Settings" }, { path: "/docs/agents/", label: "Agent definitions" }, { path: "/docs/detection/", label: "Detection rules" },
+    ] },
+    { title: "Use extensions", pill: "Preview", items: [ext("extensions-settings", "Manage extensions"), ext("extensions-marketplace", "Browse extensions"), ext("extensions-install"), ext("extensions-seed-tiles")] },
+    { title: "Build extensions", pill: "Preview", items: [
+      ext("extensions", "Extension SDK"), ext("extensions-quick-start", "Build your first tile"), ext("extensions-for-agents"),
+      { ...ext("extensions-ui"), children: ["forms", "feedback", "layout", "data", "charts"].map((kind) => ext(`extensions-components-${kind}`)).concat([ext("extensions-canvas"), ext("extensions-blocks")]) },
+      ext("extensions-agent-tools"), ext("extensions-permissions"), ext("extensions-servers"), ext("extensions-platform-services"), ext("extensions-wit"),
+    ] },
+    { title: "Distribute extensions", items: [ext("extensions-packaging"), ext("extensions-publishing")] },
   ];
 }
 
 /** The family of `path`: { parent, children } when it is a parent or a child page, else null. */
 function familyOf(path) {
+  // Page order and breadcrumbs remain stable even when the sidebar groups
+  // extension pages by the reader's task rather than one long flat list.
+  const [overview, ...children] = EXTENSION_PAGES;
+  if (EXTENSION_PAGES.some(([, , page]) => page === path)) return {
+    parent: { path: overview[2], label: "Extensions", crumb: "Extensions", flat: true },
+    children: children.map(([, , page, label]) => ({ path: page, label })),
+  };
   for (const group of docsNav())
     for (const item of group.items)
       if (item.children?.length && (item.path === path || item.children.some((c) => c.path === path))) return { parent: item, children: item.children };
@@ -150,31 +156,29 @@ function familyOf(path) {
 
 const esc = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
-/**
- * The sidebar with `current` (a page path such as "/docs/cli/index.html") marked.
- * A parent's sub-list is open on its own pages and closed elsewhere. Narrow
- * screens show the top level as a row, and the current family's pages in a
- * second row (.docs-subnav).
- */
+/** Task-oriented docs navigation. Real links and a native details menu work without JavaScript. */
 export function docsNavHtml(current) {
   const here = current.replace(/index\.html$/, "");
-  const link = ({ path, label }) => `<a href="${path}"${path === here ? ' aria-current="page"' : ""}>${esc(label)}</a>`;
+  let currentLabel = "Documentation";
+  const link = ({ path, label }) => {
+    if (path === here) currentLabel = label;
+    return `<a href="${path}"${path === here ? ' aria-current="page"' : ""}>${esc(label)}</a>`;
+  };
   const list = (items) => items.map((c) => `  <li>${link(c)}</li>`).join("\n");
   const groups = docsNav().map(({ title, pill, items }) => {
     const lis = items.map((item) => {
       if (!item.children?.length) return `  <li>${link(item)}</li>`;
-      if (item.flat) return `  <li>${link(item)}</li>\n${list(item.children)}`;
       const open = item.path === here || item.children.some((c) => c.path === here);
-      return `  <li class="docs-nav-parent"><details${open ? " open" : ""}><summary>${link(item)}</summary>\n<ul>\n${list(item.children)}\n</ul></details></li>`;
+      return `  <li class="docs-nav-parent"><details data-nav-family="${item.path}"${open ? " open" : ""}><summary>${link(item)}</summary>\n<ul>\n${list(item.children)}\n</ul></details></li>`;
     });
-    return `<p class="docs-nav-title">${title}${pill ? ` <span class="pill">${pill}</span>` : ""}</p>\n<ul>\n${lis.join("\n")}\n</ul>`;
+    return `<section class="docs-nav-group"><h2 class="docs-nav-title">${title}${pill ? ` <span class="pill">${pill}</span>` : ""}</h2>\n<ul>\n${lis.join("\n")}\n</ul></section>`;
   });
-  const fam = familyOf(here);
-  const sub =
-    fam && !fam.parent.flat
-      ? `\n<nav class="docs-subnav" aria-label="${esc(fam.parent.label)} pages">\n${[fam.parent, ...fam.children].map(link).join("\n")}\n</nav>`
-      : "";
-  return `<nav class="docs-nav" aria-label="Docs">\n${groups.join("\n")}\n</nav>${sub}`;
+  return `<aside class="docs-sidebar"><details class="docs-menu" open>
+<summary class="docs-menu-toggle"><span>Documentation</span><span data-docs-current>${esc(currentLabel)}</span></summary>
+<div class="docs-filter"><label for="docs-filter">Find a page</label><input id="docs-filter" type="search" placeholder="Find a page…" autocomplete="off" aria-controls="docs-pages" /><span class="docs-filter-hint" aria-hidden="true">/</span></div>
+<nav class="docs-nav" id="docs-pages" aria-label="Docs">\n${groups.join("\n")}\n</nav>
+<p class="docs-no-results" role="status" hidden>No matching pages. Try another name.</p>
+</details></aside>`;
 }
 
 // ---------- splitting ----------
@@ -307,6 +311,21 @@ export function docImages(images = DOC_IMAGES) {
     .sort();
 }
 
+/** Reserve screenshot geometry before lazy loading, so history restoration does not jump. */
+export function reserveDocImageSpace(html) {
+  return html.replace(/<img\b[^>]*class="shot"[^>]*>/g, (tag) => {
+    if (/\b(?:width|height)=/.test(tag)) return tag;
+    const src = tag.match(/\bsrc="([^"]+)"/)?.[1];
+    const images = IMAGE_ROOTS.find((root) => src?.startsWith(`/${root.path}/`));
+    if (!images) return tag;
+    const name = src.slice(images.path.length + 2);
+    if (!docImages(images).includes(name) || !name.endsWith(".png")) return tag;
+    const bytes = readFileSync(resolve(ROOT, images.source, name));
+    if (bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return tag;
+    return tag.replace(/>$/, ` width="${bytes.readUInt32BE(16)}" height="${bytes.readUInt32BE(20)}">`);
+  });
+}
+
 const NAME_OF = Object.fromEntries(Object.entries(SOURCES).map(([name, file]) => [file, name]));
 
 // Relative links are read from the Markdown file's own folder, as GitHub reads
@@ -420,10 +439,7 @@ export function referenceHtml(md, { repoUrl, source, link: linkFn, label = "Refe
         .join("")}</ul></nav>`
     : "";
   const movedHtml = moved && Object.keys(moved).length
-    ? [
-        `<script type="application/json" id="moved-anchors">${JSON.stringify(moved).replace(/</g, "\\u003c")}</script>`,
-        `<script>(function(){var m;try{m=JSON.parse(document.getElementById("moved-anchors").textContent)}catch(e){return}function go(){var h=decodeURIComponent(location.hash.slice(1));if(h&&!document.getElementById(h)&&m[h])location.replace(m[h])}go();addEventListener("hashchange",go)})();</script>`,
-      ].join("\n")
+    ? `<script type="application/json" id="moved-anchors">${JSON.stringify(moved).replace(/</g, "\\u003c")}</script>`
     : "";
   return [
     eyebrow,
