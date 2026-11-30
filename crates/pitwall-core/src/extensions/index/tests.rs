@@ -372,3 +372,50 @@ fn a_listed_version_signed_by_a_key_the_index_doesnt_list_is_refused() {
     let err = download(f.http.as_ref(), &b.index, &b.blocked, "ci-status", "1.0.0", &f.dir.path().join("s")).unwrap_err();
     assert!(err.contains("isn't signed by its author's key in the index"), "{err}");
 }
+
+#[test]
+fn a_catalog_requirement_matches_the_packages_parsed_minimum() {
+    use crate::testing::index::{tile_package_with_minimum, COMPONENT};
+    let f = IndexFixture::new();
+    let v = f.release("ci-status", "1.0.0", "");
+    let bytes = tile_package_with_minimum("ci-status", "1.0.0", "", &COMPONENT, Some("0.9.0"));
+    f.http.put(&v.url, bytes.clone());
+    f.http.put(&format!("{}.pwsig", v.url), f.author.sign(&bytes));
+    f.edit("ci-status", |e| {
+        e.versions[0].sha256 = crate::extensions::package::sha256(&bytes);
+        e.versions[0].pitwall = Some(">=0.9.0".into());
+    });
+    let built = f.build(NOW, None).unwrap();
+    let listing = built.index.listing("ci-status").unwrap();
+    assert_eq!(listing.versions[0].pitwall.as_deref(), Some(">=0.9.0"));
+    let blocked = Blocked::default();
+    let keys = [];
+    let mut host = judge(&f, &blocked, &keys);
+    host.pitwall = "0.8.0";
+    assert!(listing.offered(&host).is_empty(), "older hosts must not offer the release");
+    host.pitwall = "0.9.0";
+    assert_eq!(listing.offered(&host).len(), 1);
+    for requirement in [None, Some(">=0.8.0"), Some(">=0.9.1")] {
+        f.edit("ci-status", |e| e.versions[0].pitwall = requirement.map(String::from));
+        let error = f.build(NOW, None).unwrap_err().join("\n");
+        assert!(error.contains("the entry says"), "{error}");
+    }
+}
+
+#[test]
+fn dynamic_network_hosts_keep_their_manifest_pattern_in_the_catalog() {
+    let manifest = crate::extensions::parse(r#"{
+        "v": 2, "id": "dynamic", "name": "Dynamic", "version": "1.0.0",
+        "settings": [{"key": "server", "type": "url", "label": "Server address"}],
+        "permissions": {"net": {"reason": "To reach the selected server", "hosts": ["api.example.com", "{setting:server}"]}},
+        "contributes": {"tiles": [{"id": "main", "title": "Main", "wasm": "tile.wasm"}]}
+    }"#).unwrap();
+    let permissions = repo::listed_permissions(&manifest);
+    assert_eq!(permissions[0].hosts, ["api.example.com", "{setting:server}"]);
+    let f = IndexFixture::new();
+    f.release("ci-status", "1.0.0", "");
+    let mut built = f.build(NOW, None).unwrap();
+    built.index.extensions[0].permissions = permissions;
+    let decoded = parse_index(&serde_json::to_vec(&built.index).unwrap()).unwrap();
+    assert_eq!(decoded.extensions[0].permissions[0].hosts, ["api.example.com", "{setting:server}"]);
+}

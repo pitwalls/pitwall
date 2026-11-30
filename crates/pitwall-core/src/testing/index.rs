@@ -89,9 +89,19 @@ pub const COMPONENT: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00];
 /// network, a licence, a changelog, its own icon and a screenshot as a
 /// dark and light pair.
 pub fn tile_package(id: &str, version: &str, permissions: &str, wasm: &[u8]) -> Vec<u8> {
+    tile_package_with_minimum(id, version, permissions, wasm, None)
+}
+
+/// A package fixture with an explicit minimum Pitwall version.
+pub fn tile_package_with_minimum(id: &str, version: &str, permissions: &str, wasm: &[u8], minimum: Option<&str>) -> Vec<u8> {
     let manifest = format!(
         r#"{{"v": 2, "id": "{id}", "name": "{id} tile", "version": "{version}", "description": "A tile for tests", "tagline": "Tests it", "icon": "assets/icon.png", "screenshots": [{{"path": "screenshots/main.png", "caption": "Its tile"}}], "permissions": {{{permissions}}}, "contributes": {{"tiles": [{{"id": "main", "title": "Main", "wasm": "tile.wasm"}}]}}}}"#
     );
+    let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    if let Some(minimum) = minimum {
+        manifest["pitwall"] = serde_json::json!(format!(">={minimum}"));
+    }
+    let manifest = manifest.to_string();
     let shade = version.len() as u8;
     let files = vec![
         ("CHANGELOG.md".to_string(), format!("# Changelog\n\n## {version}\n\n- Made for a test.\n\n## 0.0.1\n\n- Older.\n").into_bytes()),

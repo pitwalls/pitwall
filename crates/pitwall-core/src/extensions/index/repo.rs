@@ -541,7 +541,9 @@ pub fn fetch_checked(http: &dyn Http, e: &Entry, v: &EntryVersion, keys: &[Signe
             return Err(at(format!("tile {} is built for {w}, not the entry's {}", t.id, v.world)));
         }
     }
-    if manifest.pitwall != v.pitwall {
+    // Manifest keeps the parsed minimum version; index entries keep the requirement.
+    let requirement = manifest.pitwall.as_ref().map(|minimum| format!(">={minimum}"));
+    if requirement != v.pitwall {
         return Err(at(format!("its extension.json needs Pitwall {}, the entry says {}", manifest.pitwall.clone().unwrap_or("(any)".into()), v.pitwall.clone().unwrap_or("(any)".into()))));
     }
     Ok(Checked { id: e.id.clone(), version: v.version.clone(), manifest, files, size: bytes.len() as u64, signer })
@@ -577,9 +579,10 @@ pub fn changelog_section(changelog: &str, version: &str) -> Option<String> {
     (!text.is_empty()).then(|| text[..cut].to_string())
 }
 
-/// The listed permissions of manifest `m`.
+/// The listed permissions of manifest `m`. Host entries retain machine-readable
+/// patterns, including `{setting:KEY}`, rather than permission-screen prose.
 pub fn listed_permissions(m: &Manifest) -> Vec<ListedPermission> {
-    m.permissions.iter().map(|p| ListedPermission { name: p.name.clone(), reason: p.reason.clone(), hosts: if p.name == permissions::NET { permissions::listed(m, &p.name) } else { Vec::new() }, amount: permissions::amount(m, &p.name) }).collect()
+    m.permissions.iter().map(|p| ListedPermission { name: p.name.clone(), reason: p.reason.clone(), hosts: if p.name == permissions::NET { m.net_hosts.iter().map(|h| h.written()).chain(m.net_setting_hosts.iter().map(|key| format!("{{setting:{key}}}"))).collect() } else { Vec::new() }, amount: permissions::amount(m, &p.name) }).collect()
 }
 
 /// Build `index.json` and `blocked.json` from `repo` at time `now`
