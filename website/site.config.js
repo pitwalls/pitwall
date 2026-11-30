@@ -18,4 +18,4 @@ export const RELEASE_API_URL = `https://api.github.com/repos/${OWNER}/${REPO}/re
 
 // The pill on the newest feature's tab in the landing page's carousel (%NEW_LABEL% in
 // index.html). Set it to the release that ships that feature when the site goes out.
-export const NEW_LABEL = "New in 0.8";
+export const NEW_LABEL = "New in 0.9";
