@@ -273,7 +273,9 @@ jobs:
       # Official trust roots and catalog signature refusal are portable
       # security checks, required separately from the older core fixtures.
       - name: cargo test (catalog trust)
-        run: 'cargo test -p pitwall-core --lib extensions::index::'
+        run: |
+          cargo test -p pitwall-core --lib extensions::index::
+          cargo test -p pitwall-cli publish::tests::
 
       # Conversation tracking must also work without optional global hooks.
       # These new portable tests are required, not part of the older groups

@@ -541,7 +541,9 @@ pub fn fetch_checked(http: &dyn Http, e: &Entry, v: &EntryVersion, keys: &[Signe
             return Err(at(format!("tile {} is built for {w}, not the entry's {}", t.id, v.world)));
         }
     }
-    if manifest.pitwall != v.pitwall {
+    // Manifest keeps the parsed minimum version; index entries keep the requirement.
+    let requirement = manifest.pitwall.as_ref().map(|minimum| format!(">={minimum}"));
+    if requirement != v.pitwall {
         return Err(at(format!("its extension.json needs Pitwall {}, the entry says {}", manifest.pitwall.clone().unwrap_or("(any)".into()), v.pitwall.clone().unwrap_or("(any)".into()))));
     }
     Ok(Checked { id: e.id.clone(), version: v.version.clone(), manifest, files, size: bytes.len() as u64, signer })

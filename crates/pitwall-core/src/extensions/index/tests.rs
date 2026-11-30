@@ -372,3 +372,32 @@ fn a_listed_version_signed_by_a_key_the_index_doesnt_list_is_refused() {
     let err = download(f.http.as_ref(), &b.index, &b.blocked, "ci-status", "1.0.0", &f.dir.path().join("s")).unwrap_err();
     assert!(err.contains("isn't signed by its author's key in the index"), "{err}");
 }
+
+#[test]
+fn a_catalog_requirement_matches_the_packages_parsed_minimum() {
+    use crate::testing::index::{tile_package_with_minimum, COMPONENT};
+    let f = IndexFixture::new();
+    let v = f.release("ci-status", "1.0.0", "");
+    let bytes = tile_package_with_minimum("ci-status", "1.0.0", "", &COMPONENT, Some("0.9.0"));
+    f.http.put(&v.url, bytes.clone());
+    f.http.put(&format!("{}.pwsig", v.url), f.author.sign(&bytes));
+    f.edit("ci-status", |e| {
+        e.versions[0].sha256 = crate::extensions::package::sha256(&bytes);
+        e.versions[0].pitwall = Some(">=0.9.0".into());
+    });
+    let built = f.build(NOW, None).unwrap();
+    let listing = built.index.listing("ci-status").unwrap();
+    assert_eq!(listing.versions[0].pitwall.as_deref(), Some(">=0.9.0"));
+    let blocked = Blocked::default();
+    let keys = [];
+    let mut host = judge(&f, &blocked, &keys);
+    host.pitwall = "0.8.0";
+    assert!(listing.offered(&host).is_empty(), "older hosts must not offer the release");
+    host.pitwall = "0.9.0";
+    assert_eq!(listing.offered(&host).len(), 1);
+    for requirement in [None, Some(">=0.8.0"), Some(">=0.9.1")] {
+        f.edit("ci-status", |e| e.versions[0].pitwall = requirement.map(String::from));
+        let error = f.build(NOW, None).unwrap_err().join("\n");
+        assert!(error.contains("the entry says"), "{error}");
+    }
+}

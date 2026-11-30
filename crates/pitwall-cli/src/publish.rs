@@ -60,7 +60,7 @@ pub fn publish(cmd: &ExtensionCmd) -> Result<Output, Error> {
     let file_name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let url = url.clone().unwrap_or_else(|| format!("{repository}/releases/download/v{version}/{file_name}"));
     index::check_release_url(&url, &repository).map_err(|e| bad(format!("{e}.")))?;
-    let v = repo::EntryVersion { version: version.clone(), url: url.clone(), sha256: opened.sha256.clone(), commit, pitwall: m.pitwall.clone(), world, yanked: false, review: None };
+    let v = repo::EntryVersion { version: version.clone(), url: url.clone(), sha256: opened.sha256.clone(), commit, pitwall: m.pitwall.as_ref().map(|minimum| format!(">={minimum}")), world, yanked: false, review: None };
 
     let entry_path = format!("extensions/{}.toml", m.id);
     let author_path = format!("authors/{author}.toml");
@@ -270,4 +270,27 @@ mod tests {
         assert!(block.starts_with("[[versions]]\nversion = \"1.1.0\""), "{block}");
         assert_eq!(out.json["edit"], "https://github.com/pitwalls/pitwall-extensions/edit/main/extensions/ci-status.toml");
     }
+
+    #[test]
+    fn publishing_a_minimum_version_writes_a_valid_checked_catalog_entry() {
+        use pitwall_core::testing::index::tile_package_with_minimum;
+        let f = IndexFixture::new();
+        let t = TempDir::new("publish-minimum");
+        let bytes = tile_package_with_minimum("ci-status", "1.0.0", "", &COMPONENT, Some("0.9.0"));
+        let file = t.path().join("ci-status-1.0.0.pwtile");
+        std::fs::write(&file, &bytes).unwrap();
+        let signature = f.author.sign(&bytes);
+        std::fs::write(package::signature_path(&file), &signature).unwrap();
+        let out = publish(&cmd(file, Some(f.root()), false)).unwrap();
+        assert!(out.json.get("problems").is_none(), "{}", out.human);
+        let catalog = repo::load(&f.root()).unwrap();
+        let entry = &catalog.entries["ci-status"];
+        let release = &entry.versions[0];
+        assert_eq!(release.pitwall.as_deref(), Some(">=0.9.0"));
+        f.http.put(&release.url, bytes);
+        f.http.put(&format!("{}.pwsig", release.url), signature);
+        let checked = repo::fetch_checked(f.http.as_ref(), entry, release, &[f.author.signer()]).unwrap();
+        assert_eq!(checked.manifest.pitwall.as_deref(), Some("0.9.0"));
+    }
+
 }
