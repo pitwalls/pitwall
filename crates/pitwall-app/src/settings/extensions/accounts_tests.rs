@@ -34,6 +34,12 @@ pub(super) fn frame(cx: &mut VisualTestContext) {
 /// Click control `id`, the page scrolled first so it is in view (the
 /// dialog's page area is shorter than the window).
 pub(super) fn click(view: &Entity<SettingsView>, cx: &mut VisualTestContext, id: &str) {
+    click_after_hover(view, cx, id, |_| {});
+}
+
+/// A controlled asynchronous layout change, between pointing and clicking.
+/// Exercises install completion at the exact hover/click boundary.
+pub(super) fn click_after_hover(view: &Entity<SettingsView>, cx: &mut VisualTestContext, id: &str, after_hover: impl FnOnce(&mut VisualTestContext)) {
     frame(cx);
     let sel: &'static str = Box::leak(id.to_string().into_boxed_str());
     let b = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{id} isn't drawn"));
@@ -50,6 +56,12 @@ pub(super) fn click(view: &Entity<SettingsView>, cx: &mut VisualTestContext, id:
     assert!(b.origin.y >= top && b.bottom() <= bottom, "{id} out of view: {b:?}");
     cx.simulate_mouse_move(b.center(), None, Modifiers::none());
     cx.run_until_parked();
+    after_hover(cx);
+    // Install completion can collapse a row while the pointer hovers.
+    // Click the named control where it is now, after the UI drain.
+    frame(cx);
+    let b = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{id} disappeared before the click"));
+    assert!(b.origin.y >= top && b.bottom() <= bottom, "{id} moved out of view: {b:?}");
     cx.simulate_click(b.center(), Modifiers::none());
     cx.run_until_parked();
     frame(cx);
