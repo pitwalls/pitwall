@@ -270,6 +270,11 @@ jobs:
       - name: cargo test (extension program supervisor)
         run: 'cargo test -p pitwall-core --lib extensions::programs::supervisor::tests::'
 
+      # Official trust roots and catalog signature refusal are portable
+      # security checks, required separately from the older core fixtures.
+      - name: cargo test (catalog trust)
+        run: 'cargo test -p pitwall-core --lib extensions::index::'
+
       # Conversation tracking must also work without optional global hooks.
       # These new portable tests are required, not part of the older groups
       # below whose Windows port is still informational.
@@ -305,7 +310,7 @@ jobs:
       - name: cargo test (core, rest) — not yet ported
         continue-on-error: true
         run: |
-          cargo test -p pitwall-core --lib -- --skip platform:: --skip procs:: --skip shell:: --skip host:: --skip hooks:: --skip kind::catalog --skip exec::watch:: --skip extensions::programs::supervisor::tests::
+          cargo test -p pitwall-core --lib -- --skip platform:: --skip procs:: --skip shell:: --skip host:: --skip hooks:: --skip kind::catalog --skip exec::watch:: --skip extensions::programs::supervisor::tests:: --skip extensions::index::
 
       # TODO(windows): provider contract + fake agw (shell scripts).
       - name: cargo test (providers) — not yet ported

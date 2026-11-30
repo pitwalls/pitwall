@@ -153,8 +153,8 @@ conversation tracking. Use `pitwall agent new` for coding conversations.
 
 `terminal.open` (`terminal` capability, protocol 1) accepts `agentId`, `name`,
 `cwd`, `argv`, `where`, `of`, and `proto`. It is local-only and unavailable to
-extensions. A non-UI caller must approve the exact command argv and working
-folder in Pitwall before execution; that high-risk approval cannot be remembered
+extensions. Before a non-UI caller's request executes, the operator approves
+the exact command argv and working folder in Pitwall; that high-risk approval cannot be remembered
 for a different command. Caller identity comes from the connecting process,
 independently of placement arguments. The anchor is checked before approval,
 again before execution, and again during placement. Placement failure after

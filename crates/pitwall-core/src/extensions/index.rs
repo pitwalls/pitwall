@@ -86,12 +86,14 @@ pub const OFFICIAL_REPO: &str = "pitwalls/pitwall-extensions";
 /// Pages artifacts, not committed under the repository's dist/ folder.
 pub const OFFICIAL_BASE: &str = "https://pitwalls.github.io/pitwall-extensions/v1/";
 /// The official index's public keys (current and next, packaging.md
-/// §6.2), a `pwp1:` public key. None yet: the
-/// owner makes them when the index repository is created
-/// (marketplace.md §7.8); until then the official index isn't read.
-pub const OFFICIAL_INDEX_KEYS: [&str; 0] = [];
+/// §6.2), a `pwp1:` public key. The
+/// operator provisions them separately from package and review keys.
+pub const OFFICIAL_INDEX_KEYS: [&str; 2] = [
+    "pwp1:oPn08xKBCLsDDRDpYHs6ekbxKKLZHkRJARIXjMutGig=",
+    "pwp1:qt+re3RQ6jyb+DkiT9D0mMaZUsum0tK5eYGdzXBO/7E=",
+];
 /// The maintainers' review keys whose signatures make a version Verified.
-pub const OFFICIAL_REVIEW_KEYS: [&str; 0] = [];
+pub const OFFICIAL_REVIEW_KEYS: [&str; 1] = ["pwp1:boy06VOnIygEcE6uKXl9IDjZyNnnr535mFDbk1tQHB4="];
 
 /// The categories Browse filters by (marketplace.md §7.4), by id and name.
 pub const CATEGORIES: [(&str, &str); 9] = [("git", "Git"), ("ci", "CI"), ("databases", "Databases"), ("apis", "APIs"), ("notes", "Notes"), ("monitoring", "Monitoring"), ("docs", "Docs"), ("fun", "Fun"), ("other", "Other")];
