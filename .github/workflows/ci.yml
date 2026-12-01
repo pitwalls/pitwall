@@ -112,7 +112,9 @@ jobs:
       # run, and tiles start in a program signed with it (without the key
       # the installed app crashed on every launch once a tile updated).
       - name: Retained extension provenance and source boundaries
-        run: python3 scripts/check-extension-assets.py
+        run: |
+          python3 scripts/test-extension-artifacts.py
+          python3 scripts/check-extension-assets.py
 
       - name: Tiles under the hardened runtime
         run: sh scripts/check-hardened-tiles.sh
@@ -161,6 +163,7 @@ jobs:
 
       - name: Retained extension assets and current runtime compatibility
         run: |
+          python3 scripts/test-extension-artifacts.py
           python3 scripts/check-extension-assets.py
           for payload in crates/pitwall-app/assets/extensions/*/ crates/pitwall-app/tests/fixtures/extensions/*/; do
             [ -f "$payload/extension.json" ] || continue
