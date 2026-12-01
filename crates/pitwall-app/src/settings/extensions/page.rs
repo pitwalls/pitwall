@@ -1114,6 +1114,10 @@ impl SettingsView {
         v.push(Part::row(("ext", folder.clone()), move |s, ui, _, cx| s.ext_card_in(&f2, ui, true, cx).into_any_element()));
         let Ok(m) = f.manifest.clone() else { return v };
         let on = crate::ui_state::get(cx).extension_on(&m.id);
+        let about = self.exts.about.contains(&m.id);
+        let m2 = m.clone();
+        v.push(Part::section(("ext-detail-about-toggle", m.id.clone()), move |s, ui, _, cx| s.about_toggle(ui, &m2, about, cx).into_any_element()));
+        if !about { return v; }
         let files = self.files_of(&m.id, cx);
         if m.tagline.is_some() || !m.categories.is_empty() {
             let m2 = m.clone();

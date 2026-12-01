@@ -268,7 +268,9 @@ fn the_detail_page_has_everything_about_it(cx: &mut TestAppContext) {
     open_settings(&view, cx);
     click(cx, "extension-details-hello");
     assert_eq!(state(&view, cx).1.as_deref(), Some("hello"));
-    // Its card, unfolded, with its switch and its footer (Remove …).
+    assert!(!drawn(cx, "extension-readme"), "setup starts without long metadata");
+    click(cx, "extension-about-hello");
+    // Details remain available with its switch and its footer (Remove …).
     for id in ["extension-card-hello", "extension-switch-hello", "extension-remove-hello", "extension-trust-hello", "extension-readme", "extension-screenshots", "extension-detail-permissions", "extension-adds-hello", "extension-detail-versions", "extension-detail-licence", "extension-licence-open-hello"] {
         assert!(drawn(cx, id), "{id} isn't drawn");
     }
@@ -287,7 +289,9 @@ fn the_detail_page_has_everything_about_it(cx: &mut TestAppContext) {
     // An agent's show_settings naming it opens its page.
     view.update(cx, |v, cx| v.open_extension("c4", cx));
     assert_eq!(state(&view, cx).1.as_deref(), Some("c4"));
-    assert!(drawn(cx, "extension-readme"), "C4's README");
+    assert!(!drawn(cx, "extension-readme"));
+    click(cx, "extension-about-c4");
+    assert!(drawn(cx, "extension-readme"), "C4's README stays available");
 }
 
 #[gpui::test]
@@ -427,6 +431,7 @@ fn the_detail_page_shows_its_listing_media(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
     open_settings(&view, cx);
     click(cx, "extension-details-hello");
+    click(cx, "extension-about-hello");
     until(cx, "its README", |cx| cx.debug_bounds("md-image").is_some());
     for id in ["extension-detail-facts", "extension-screenshots", "extension-shot-0", "md-image", "md-image-link", "md-image-refused", "extension-homepage-hello"] {
         assert!(drawn(cx, id), "{id} isn't drawn");
@@ -550,6 +555,8 @@ fn the_extensions_surface_is_two_columns_when_wide(cx: &mut TestAppContext) {
     click(cx, "extension-row-hello");
     assert_eq!(state(&view, cx).1.as_deref(), Some("hello"));
     assert!(drawn(cx, "extension-row-c4"), "the list stays");
+    assert!(!drawn(cx, "extension-detail-permissions"), "details start collapsed");
+    click(cx, "extension-about-hello");
     assert!(drawn(cx, "extension-detail-permissions"));
 
     // Narrow: one column, the page alone as in Settings.
@@ -604,6 +611,11 @@ fn installed_extension_starts_with_enable_and_open_then_optional_controls(cx: &m
     open_settings(&view, cx);
     click(cx, "extension-details-hello");
     assert!(drawn(cx, "extension-enable-hello"));
+    assert!(!drawn(cx, "extension-readme"));
+    click(cx, "extension-about-hello");
+    assert!(drawn(cx, "extension-readme"));
+    click(cx, "extension-about-hello");
+    assert!(!drawn(cx, "extension-readme"));
     assert!(!drawn(cx, "extension-setup-hello"), "disabled extensions do not show a loading setup frame");
     assert!(!drawn(cx, "extension-open-hello-main"));
     click(cx, "extension-enable-hello");

@@ -99,3 +99,35 @@ impl SettingsView {
             }))
     }
 }
+
+impl SettingsView {
+    pub(super) fn about_toggle(
+        &self,
+        ui: &Ui,
+        m: &Manifest,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let id = m.id.clone();
+        let selector = format!("extension-about-{id}");
+        div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .py(px(8.))
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(ui.t.text_2)
+            .hover(|d| d.text_color(ui.t.text))
+            .child(crate::kit::chevron_at(open, 11., ui.t.text_3))
+            .child("About this extension")
+            .on_click(cx.listener(move |s, _, _, cx| {
+                if !s.exts.about.remove(&id) {
+                    s.exts.about.insert(id.clone());
+                }
+                cx.notify();
+            }))
+    }
+}

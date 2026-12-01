@@ -93,6 +93,8 @@ pub struct Section {
     open: HashMap<String, bool>,
     /// Optional access/integration controls expanded on an extension detail page.
     manage: HashSet<String>,
+    /// Supplemental installed-extension metadata expanded by the user.
+    about: HashSet<String>,
     /// "What this extension does on your computer" unfolded.
     disclosed: HashSet<String>,
     /// The connection each card shows (else its default, else its first).
