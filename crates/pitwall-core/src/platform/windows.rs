@@ -550,6 +550,33 @@ mod tests {
     }
 
     #[test]
+    fn a_validated_fallback_runs_through_the_windows_probe_shell() {
+        let dir = crate::testing::TempDir::new("windows-native-probe");
+        let bad = dir.path().join("npm");
+        let good = dir.path().join("valid tools");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::create_dir_all(&good).unwrap();
+        let shim = bad.join("claude.cmd");
+        std::fs::write(&shim, r#"@echo off
+"%~dp0\node_modules\@anthropic-ai\claude-code\bin\claude.exe" %*"#).unwrap();
+        let target = bad.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, "#!/bin/sh\necho native binary not installed\n").unwrap();
+        let native = good.join("claude.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &native).unwrap();
+        let selected = super::super::windows_launchers::pick_where(
+            &format!("{}\r\n{}\r\n", shim.display(), native.display()), &[".cmd".into(), ".exe".into()]
+        ).unwrap();
+        assert_eq!(Path::new(&selected), native);
+        let shell = crate::shell::LoginShell::current();
+        let (program, args) = shell.run(&shell.invoke(&selected, "--list"));
+        let argv: Vec<_> = std::iter::once(program.as_str()).chain(args.iter().map(String::as_str)).collect();
+        let output = LocalExec.run(&Cmd::new(&argv).timeout(Duration::from_secs(20))).unwrap();
+        assert!(output.ok(), "{}", output.stderr_text());
+        assert!(output.stdout_text().contains("a_validated_fallback_runs_through_the_windows_probe_shell"));
+    }
+
+    #[test]
     fn hook_command_runs_in_any_shell() {
         assert_eq!(hook_relay_command(Path::new(r"C:\Users\dev\AppData\Roaming\Pitwall\bin\pitwall-hook.exe")), "C:/Users/dev/AppData/Roaming/Pitwall/bin/pitwall-hook.exe");
         assert_eq!(hook_relay_command(Path::new(r"C:\Users\A B\x.exe")), "\"C:/Users/A B/x.exe\"");
