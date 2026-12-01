@@ -2090,7 +2090,7 @@ impl Render for MainScreen {
                     p,
                     gpui::StyleRefinement::default().w_full().h(px(strip::STRIP_H)).flex_none(),
                 ),
-                None => self.render_strip(&chrome, bp, cx).into_any_element(),
+                None => self.render_strip(&chrome, bp, window, cx).into_any_element(),
             })
             .child(self.render_toasts(&float, cx))
             .children(self.render_modal(&t, window, cx))

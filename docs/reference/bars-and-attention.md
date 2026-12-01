@@ -23,6 +23,7 @@ layout and each extension’s existing toolbar visibility choice.
 Under **Add profile usage**, choose a profile to add its usage to the bottom
 bar; it can then move to either bar. Each profile groups its Claude Code and
 Codex logins with provider logos, labelled plan windows and progress meters.
+Groups fit their labels and meters, then compact as the window narrows.
 **Remove** removes the widget without changing the profile or its accounts.
 A hidden widget stays in the editor so you can show it again. Hover for full
 values, reset times and freshness; click to open the Accounts usage detail.

@@ -231,7 +231,7 @@ impl MainScreen {
             );
 
         let right = no_drag(div().id("topbar-right")).flex().items_center().gap(px(if compact { 4. } else { 6. })).min_w_0()
-            .children(self.render_bar_items(crate::bars::Place::Top, t, bp, cx));
+            .children(self.render_bar_items(crate::bars::Place::Top, t, bp, window, cx));
 
         let bar = div()
             .id("topbar").debug_selector(|| "usage-topbar".into())

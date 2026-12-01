@@ -218,7 +218,7 @@ impl Render for Part {
                 PartKind::Chips => s.chips_now(&t, cx),
                 PartKind::Strip => {
                     let bp = MainScreen::breakpoint(window);
-                    s.render_strip(&t.chrome(), bp, cx).into_any_element()
+                    s.render_strip(&t.chrome(), bp, window, cx).into_any_element()
                 }
             };
             (el, off)

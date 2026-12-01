@@ -89,9 +89,12 @@ fn bars_screenshots() {
                 profile_fixture(cx);
                 profile_toolbar_fixture(cx);
                 cx.set_global(if light { crate::theme::Theme::light() } else { crate::theme::Theme::dark() });
-                set(cx, Item::ProfileUsage {profile:Some("work".into())}, Place::Top);
+                crate::accounts::model(cx).update(cx, |m, _| {
+                    m.list.profiles[0].name = "Company".into();
+                    m.list.profiles[1].name = "My".into();
+                });
+                set(cx, Item::ProfileUsage {profile:Some("work".into())}, Place::Bottom);
                 set(cx, Item::ProfileUsage {profile:Some("personal".into())}, Place::Bottom);
-                set(cx, Item::ProfileUsage {profile:None}, Place::Bottom);
             });
             let win = cx.open_window(size(px(width), px(800.)), |window, cx| {
                 let agents = cx.new(|_| crate::agents::AgentStore::new(vec![crate::agents::tests::agent("worker", "/work/example", "working", 1, true)]));
@@ -305,7 +308,7 @@ fn profile_widgets_fit_real_top_and_bottom_bars_and_open_details(cx:&mut TestApp
         let store=cx.new(|_|crate::agents::AgentStore::new(vec![crate::agents::tests::agent("worker","/work/example","working",1,true)]));
         crate::main_screen::MainScreen::new(store,window,cx)
     });
-    for width in [480.,700.,1100.,1440.] {
+    for width in [1440.,480.,700.,1100.,1440.] {
         cx.simulate_resize(gpui::size(px(width),px(800.)));
         for _ in 0..6 {cx.run_until_parked();}
         let top=cx.debug_bounds("usage-topbar").unwrap(); let bottom=cx.debug_bounds("usage-bottom-bar").unwrap();
@@ -334,4 +337,50 @@ fn profile_widgets_fit_real_top_and_bottom_bars_and_open_details(cx:&mut TestApp
     let usage=cx.debug_bounds("bar-usage-profile-work").unwrap();
     cx.simulate_click(usage.center(),Modifiers::none());cx.run_until_parked();
     cx.update(|_,cx|assert_eq!(crate::settings::data::page(cx),pitwall_proto::settings::Page::Accounts));
+}
+
+#[gpui::test]
+fn short_profile_titles_and_widgets_have_content_sized_spacing_after_resize(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        profile_fixture(cx);
+        profile_toolbar_fixture(cx);
+        crate::accounts::model(cx).update(cx, |model, _| {
+            model.list.profiles[0].name = "Company".into();
+            model.list.profiles[1].name = "My".into();
+        });
+        set(cx, Item::ProfileUsage { profile: Some("work".into()) }, Place::Bottom);
+        set(cx, Item::ProfileUsage { profile: Some("personal".into()) }, Place::Bottom);
+    });
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let store = cx.new(|_| crate::agents::AgentStore::new(vec![crate::agents::tests::agent("worker", "/work/example", "working", 1, true)]));
+        crate::main_screen::MainScreen::new(store, window, cx)
+    });
+    for windows in [1, 2] {
+        cx.update(|_, cx| crate::accounts::model(cx).update(cx, |model, cx| {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+            let mut usage = pitwall_core::usage::Usage { limits_at: Some(now), ..Default::default() };
+            usage.limits.push(pitwall_core::usage::Limit { used_percent: 31., window_minutes: 300, resets_at: Some(now + 3_600_000) });
+            if windows == 2 { usage.limits.push(pitwall_core::usage::Limit { used_percent: 64., window_minutes: 10080, resets_at: None }); }
+            model.fixture_account_usage("codex", None, usage);
+            cx.notify();
+        }));
+        for width in [1440., 480., 700., 1440.] {
+            cx.simulate_resize(gpui::size(px(width), px(800.)));
+            for _ in 0..8 { cx.run_until_parked(); }
+            let company = cx.debug_bounds("bar-usage-profile-work").unwrap();
+            let mine = cx.debug_bounds("bar-usage-profile-personal").unwrap();
+            let bar = cx.debug_bounds("usage-bottom-bar").unwrap();
+            assert!(company.left() >= bar.left() && mine.right() <= bar.right(), "both bottom widgets stay in the bar at {width}");
+            if width == 1440. {
+                let title = cx.debug_bounds("bar-usage-title-profile-personal").unwrap();
+                let logo = cx.debug_bounds("bar-logo-profile-personal-claude").unwrap();
+                assert!((logo.left() - title.right() - px(5.)).abs() <= px(1.), "My's title must not stretch into a blank column: {title:?}, {logo:?}");
+                assert!((mine.left() - company.right() - px(8.)).abs() <= px(1.), "adjacent profile widgets use the normal footer gap");
+                let last = if windows == 2 { "bar-meter-profile-personal-codex-1" } else { "bar-meter-profile-personal-codex-0" };
+                let last_meter = cx.debug_bounds(last).expect("resizing back up restores all full-mode windows");
+                assert!(mine.right() - last_meter.right() <= px(4.), "no reserved empty width after the final meter: {mine:?}, {last_meter:?}");
+                assert!(mine.size.width < px(230.), "short title and one/two windows determine preferred width, not a 300px reservation: {mine:?}");
+            }
+        }
+    }
 }
