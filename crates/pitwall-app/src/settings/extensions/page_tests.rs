@@ -368,6 +368,68 @@ fn browse_reads_the_index_and_says_how_it_stands(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn browse_refresh_retries_failed_images_and_readme_but_keeps_valid_immutable_media(cx: &mut TestAppContext) {
+    use pitwall_core::testing::index::BASE;
+    let t = TempDir::new("ext-page-media-retry");
+    let root = t.path().join("data");
+    std::fs::create_dir_all(root.join("extensions")).unwrap();
+    init(&root, cx);
+    let f = fixture_index();
+    let built = f.build(&recent(), None).unwrap();
+    let listing = built.index.listing("ci-status").unwrap();
+    let shot = &listing.media.screenshots[0];
+    let failed = [shot.light.clone(), shot.dark.clone(), listing.readme.clone().unwrap()];
+    let valid = [listing.media.icon.clone().unwrap(), listing.media.images.values().next().unwrap().clone()];
+    for path in &failed {
+        f.http.remove(&format!("{BASE}{path}"));
+    }
+    cx.update(|cx| index::set_setup(Some(setup_of(&f)), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    view.update(cx, |v, cx| v.set_extensions_tab(Tab::Browse, cx));
+    until(cx, "the index", |cx| drawn(cx, "extensions-browse-ready"));
+    click(cx, "extension-listing-ci-status");
+    until(cx, "failed screenshots/README and valid icon/README image", |cx| {
+        view.read_with(cx, |v, _| failed.iter().all(|p| v.browse_media_cached(p) == Some(false))
+            && valid.iter().all(|p| v.browse_media_cached(p) == Some(true)))
+    });
+    assert!(!drawn(cx, "extension-shot-0") && !drawn(cx, "extension-readme"));
+    let before = f.http.requests().len();
+    for _ in 0..3 { frame(cx); }
+    assert_eq!(f.http.requests().len(), before, "a failed media cache must not retry on every render");
+
+    // The publisher repairs the immutable URLs. The operator uses the actual
+    // Browse Refresh button and opens the listing again, without restarting.
+    for path in &failed {
+        let bytes = &built.screens.iter().find(|(p, _)| p == path).unwrap().1;
+        f.http.put(&format!("{BASE}{path}"), bytes.clone());
+    }
+    click(cx, "extension-detail-back");
+    click(cx, "extensions-browse-reload");
+    until(cx, "refreshed index", |cx| drawn(cx, "extensions-browse-ready"));
+    click(cx, "extension-listing-ci-status");
+    until(cx, "recovered screenshots and README", |cx| {
+        drawn(cx, "extension-shot-0") && drawn(cx, "md-image")
+            && view.read_with(cx, |v, _| failed.iter().all(|p| v.browse_media_cached(p) == Some(true)))
+    });
+    let requests = f.http.requests();
+    for path in &failed {
+        assert_eq!(requests.iter().filter(|(url, _)| url == &format!("{BASE}{path}")).count(), 2, "failed {path} retries exactly on Refresh");
+    }
+    for path in &valid {
+        assert_eq!(requests.iter().filter(|(url, _)| url == &format!("{BASE}{path}")).count(), 1, "valid {path} stays cached");
+    }
+    // A further explicit refresh while the detail is open retains all successful
+    // content-addressed results, even if the server temporarily loses them again.
+    for path in failed.iter().chain(&valid) { f.http.remove(&format!("{BASE}{path}")); }
+    let before = f.http.requests().len();
+    view.update(cx, |v, cx| v.load_index(true, cx));
+    until(cx, "ready detail after another refresh", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    assert!(drawn(cx, "extension-shot-0") && drawn(cx, "md-image"));
+    assert_eq!(f.http.requests().len(), before, "valid immutable screenshots, icon and text are not discarded");
+}
+
+#[gpui::test]
 fn listing_permission_summary_wraps_within_the_detail_header(cx: &mut TestAppContext) {
     let t = TempDir::new("listing-summary-wrap");
     let root = t.path().join("data");

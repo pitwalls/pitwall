@@ -659,54 +659,47 @@ pub fn build(repo: &Repo, previous: Option<&Index>, http: &dyn Http, now: &str) 
         if failed {
             continue;
         }
-        // The listing's text and screenshots: its newest version's.
-        let newest = versions.last().map(|v| v.version.clone()).unwrap_or_default();
-        let fresh = match checked.get(&newest) {
-            Some(c) => Some(c.clone()),
-            None => match old.filter(|l| l.release(&newest).is_some()) {
-                Some(_) => None,
-                None => match versions.last().map(|v| fetch_checked(http, e, v, &keys)) {
-                    Some(Ok(c)) => Some(c),
-                    Some(Err(why)) => {
-                        problems.push(why);
-                        continue;
-                    }
-                    None => None,
-                },
-            },
-        };
-        let listing = match (fresh, old) {
-            (Some(c), _) => {
-                let (shots, readme, media, files) = match listing_media(id, &c) {
-                    Ok(m) => m,
-                    Err(why) => {
-                        problems.push(format!("{id} {}: {why}", c.version));
-                        continue;
-                    }
-                };
-                screens.extend(files);
-                Listing {
-                    id: id.clone(),
-                    name: c.manifest.name.clone(),
-                    author: e.author.clone(),
-                    github: author.github.clone(),
-                    description: c.manifest.description.clone().unwrap_or_default(),
-                    icon: c.manifest.icon.clone(),
-                    categories: e.categories.clone(),
-                    license: e.license.clone(),
-                    repository: e.repository.clone(),
-                    permissions: listed_permissions(&c.manifest),
-                    screens: shots,
-                    tagline: c.manifest.tagline.clone(),
-                    homepage: c.manifest.homepage.clone(),
-                    readme,
-                    media,
-                    keys: author.keys.clone(),
-                    versions: releases,
-                }
+        // A previous index preserves release history, not dist's files. Every
+        // publication must emit its latest media even when dist starts empty.
+        // Reuse a newly checked package or verify the retained latest archive;
+        // the latter is not a new release and does not enter checked_all.
+        let Some(newest) = versions.last() else { continue };
+        let fresh = match checked.get(&newest.version).cloned().map(Ok).unwrap_or_else(|| fetch_checked(http, e, newest, &keys)) {
+            Ok(c) => c,
+            Err(why) => {
+                problems.push(why);
+                continue;
             }
-            (None, Some(l)) => Listing { author: e.author.clone(), github: author.github.clone(), categories: e.categories.clone(), license: e.license.clone(), repository: e.repository.clone(), keys: author.keys.clone(), versions: releases, ..l.clone() },
-            (None, None) => continue,
+        };
+        let listing = {
+            let c = fresh;
+            let (shots, readme, media, files) = match listing_media(id, &c) {
+                Ok(m) => m,
+                Err(why) => {
+                    problems.push(format!("{id} {}: {why}", c.version));
+                    continue;
+                }
+            };
+            screens.extend(files);
+            Listing {
+                id: id.clone(),
+                name: c.manifest.name.clone(),
+                author: e.author.clone(),
+                github: author.github.clone(),
+                description: c.manifest.description.clone().unwrap_or_default(),
+                icon: c.manifest.icon.clone(),
+                categories: e.categories.clone(),
+                license: e.license.clone(),
+                repository: e.repository.clone(),
+                permissions: listed_permissions(&c.manifest),
+                screens: shots,
+                tagline: c.manifest.tagline.clone(),
+                homepage: c.manifest.homepage.clone(),
+                readme,
+                media,
+                keys: author.keys.clone(),
+                versions: releases,
+            }
         };
         extensions.push(listing);
     }
