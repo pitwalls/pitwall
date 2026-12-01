@@ -123,8 +123,7 @@ impl MainScreen {
                     .tooltip(tooltip(keys("Command palette (⌘K)", false)))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ScreenEvent::OpenPalette)))
                     .child(crate::kit::icon("search", 14., t.text_3))
-                    .when(!compact, |d| d.child("Search"))
-                    .child(kbd("⌘K", t))).into_any_element(),
+                    .when(!compact, |d| d.child("Search").child(kbd("⌘K", t)))).into_any_element(),
             Item::Counts => (counts).into_any_element(),
             Item::Engineer => (// The Race Engineer (docs/spec/engineer.md): lit while its
                 // pane is the focused one.

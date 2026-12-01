@@ -11,7 +11,8 @@ for each item, then use the arrows to change its order within that bar.
 Search, counts, agent status, Review, Wall, Settings, Race Engineer and extension
 buttons can move. Window and space navigation stays at the top.
 
-Shortcuts keep working when their button is hidden. The bottom bar’s Customize
+Shortcuts keep working when their button is hidden. At narrow widths, Search
+keeps its icon and shows its shortcut on hover. The bottom bar’s Customize
 bars button stays available even when every item is hidden. Choices apply across
 windows and spaces and survive restarts. **Restore defaults** restores the usual
 layout and each extension’s existing toolbar visibility choice.

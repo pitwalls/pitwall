@@ -316,6 +316,15 @@ fn profile_widgets_fit_real_top_and_bottom_bars_and_open_details(cx:&mut TestApp
             assert!(bounds.top()>=bar.top()-px(1.) && bounds.bottom()<=bar.bottom()+px(1.),"{selector} breaks fixed bar height");
         }
         assert!(cx.debug_bounds("usage-tabs").unwrap().size.width>px(10.),"space tabs remain reachable at {width}");
+        let search = cx.debug_bounds("bar-item-Search").unwrap();
+        if width < 1100. {
+            // This bound is independent of shortcut text. Ctrl+Shift+K is
+            // considerably wider than ⌘K and used to push Linux's usage
+            // items beyond the right edge despite the compact breakpoint.
+            assert!(search.size.width <= px(32.),"compact Search must reserve only its icon at {width}: {search:?}");
+        } else {
+            assert!(search.size.width > px(32.),"wide Search keeps its label and shortcut hint");
+        }
         let selectors = ["usage-tabs","bar-item-Search","bar-item-Counts",r#"bar-item-Extension { id: "diagram-tool" }"#,"bar-item-Engineer","bar-item-Review","bar-item-Wall","bar-item-Settings","bar-usage-profile-work","bar-usage-profile-personal"];
         let bounds: Vec<_> = selectors.iter().map(|selector| cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector} at {width}"))).collect();
         for (i, pair) in bounds.windows(2).enumerate() {
