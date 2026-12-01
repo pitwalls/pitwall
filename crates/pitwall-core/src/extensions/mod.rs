@@ -50,6 +50,7 @@ pub mod check;
 pub mod downloads;
 pub mod env;
 pub mod programs;
+pub mod local_https;
 pub mod index;
 pub mod install;
 pub mod keys;

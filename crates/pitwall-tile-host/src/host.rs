@@ -57,6 +57,7 @@ pub(crate) struct HostState {
     pub extension: String,
     /// The views the manifest declares (`open-view` may name only these).
     pub known_views: Vec<String>,
+    pub permission_names: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
     pub grant_settings: Vec<String>,
     pub settings_data: crate::ExtensionData,
@@ -139,6 +140,7 @@ pub(crate) struct StateParts {
     pub stop: Arc<AtomicBool>,
     pub extension: String,
     pub known_views: Vec<String>,
+    pub permission_names: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
     pub grant_settings: Vec<String>,
     pub settings_data: crate::ExtensionData,
@@ -172,6 +174,7 @@ impl HostState {
             stop: p.stop,
             extension: p.extension,
             known_views: p.known_views,
+            permission_names: p.permission_names,
             setting_defs: p.setting_defs,
             grant_settings: p.grant_settings,
             settings_data: p.settings_data,
@@ -575,6 +578,15 @@ impl settings::Host for HostState {
             },
             _ => Err(HostError::Invalid(format!("the manifest has no secret setting “{}”", cut(&key, 80)))),
         }
+    }
+
+    fn open_permission(&mut self, name: String) -> Result<(), HostError> {
+        if !self.permission_names.contains(&name) || !pitwall_core::extensions::permissions::available(&name) {
+            return Err(HostError::Invalid("This extension does not declare that available permission.".into()));
+        }
+        if !self.count_call() { return Err(HostError::Busy); }
+        self.pending.push(Pending::Ui(UiRequest::OpenPermission(name)));
+        Ok(())
     }
 
     fn open(&mut self) {

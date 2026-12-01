@@ -37,6 +37,8 @@ ring = "0.17"
 zeroize = "1"
 pitwall-detect = { path = "../pitwall-detect" }
 pitwall-proto = { path = "../pitwall-proto" }
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring", "zeroize"] }
+time = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 # An adapter's process group stopped as one (platform/group.rs); already in

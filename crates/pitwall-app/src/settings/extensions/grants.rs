@@ -95,6 +95,28 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A component can focus only a declared permission. Opening never grants it.
+    pub fn open_extension_permission(&mut self,ext:&str,name:&str,cx:&mut Context<Self>){
+        let declared=crate::extensions::found(cx).iter().filter_map(|f|f.manifest.as_ref().ok()).any(|m|m.id==ext && m.permissions.iter().any(|p|p.name==name && permissions::available(name)));
+        if !declared{return;}
+        self.show_extension_detail(Some(ext),cx);
+        self.exts.permission_focus=Some((ext.into(),name.into()));
+        self.scroll_to_top();cx.notify();
+    }
+
+    pub(super) fn focused_permission(&mut self,ui:&Ui,m:&Manifest,cx:&mut Context<Self>)->Option<Div>{
+        let (ext,name)=self.exts.permission_focus.as_ref().filter(|(ext,_)|ext==&m.id)?.clone();
+        let permission=m.permissions.iter().find(|p|p.name==name)?;
+        let e1=ext.clone();let n1=name.clone();let e2=ext.clone();let n2=name.clone();
+        Some(div().debug_selector(||"extension-permission-review".into()).flex().flex_col().gap(px(8.)).p(px(12.)).border_1().border_color(ui.t.line_strong).rounded(px(8.))
+            .child(crate::kit::label(format!("Review permission: {name}"),ui.t.text,13.))
+            .child(Self::permission_words_of(ui,m,&permission.name,&permission.reason,cx))
+            .child(div().flex().gap(px(8.))
+                .child(btn(format!("extension-permission-review-allow-{ext}"),"Allow",BtnKind::Small,false,ui).on_click(cx.listener(move|v,_,_,cx|{decide(&e1,&n1,true,cx);v.exts.permission_focus=None;cx.notify();})))
+                .child(btn(format!("extension-permission-review-refuse-{ext}"),"Don't allow",BtnKind::GhostSm,false,ui).on_click(cx.listener(move|v,_,_,cx|{decide(&e2,&n2,false,cx);v.exts.permission_focus=None;cx.notify();})))
+                .child(btn(format!("extension-permission-review-cancel-{ext}"),"Cancel",BtnKind::GhostSm,false,ui).on_click(cx.listener(|v,_,_,cx|{v.exts.permission_focus=None;cx.notify();})))))
+    }
+
     /// Bench and debug builds: `ext`'s permission screen, as its switch
     /// shows it.
     pub fn debug_permissions(&mut self, ext: &str, cx: &mut Context<Self>) {

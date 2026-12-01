@@ -1,0 +1,105 @@
+//! Private host storage, outside the component's `files` root. No Debug or
+//! serialization implementation can expose a generated signing key.
+use std::{fs,io::{Read,Write},path::{Path,PathBuf}};
+use rcgen::{BasicConstraints,CertificateParams,DistinguishedName,DnType,ExtendedKeyUsagePurpose,GeneralSubtree,IsCa,Issuer,KeyPair,KeyUsagePurpose,NameConstraints};
+use serde::{Deserialize,Serialize};
+use sha2::{Digest,Sha256};
+use time::{Duration,OffsetDateTime};
+use zeroize::Zeroizing;
+
+const MAX_FILE:usize=64*1024;
+#[derive(Serialize,Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Receipt {version:u8,extension:String,ca_sha256:String,ca_pem_sha256:String,cert_sha256:String,key_sha256:String,ca_key_sha256:String,expires:i64}
+/// Public certificate material and fixed host paths only; never a signing key.
+#[derive(Debug,Clone)]
+pub struct PublicIdentity {pub ca_der:Vec<u8>,pub fingerprint:String,pub ca_path:PathBuf,pub cert_path:PathBuf,pub key_path:PathBuf,pub expires:i64}
+fn hash(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
+fn fail(what:&str)->String{format!("Local HTTPS identity: {what}. Nothing was trusted.")}
+fn safe_file(path:&Path)->Result<Vec<u8>,String>{
+    let metadata=fs::symlink_metadata(path).map_err(|_|fail("a required file is missing"))?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len()>MAX_FILE as u64{return Err(fail("a required file is not a bounded regular file"));}
+    let mut options=fs::OpenOptions::new();options.read(true);
+    #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.custom_flags(libc::O_NOFOLLOW);}
+    #[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt;options.custom_flags(0x00200000);}
+    let file=options.open(path).map_err(|_|fail("could not open its file"))?;
+    if !file.metadata().map_err(|_|fail("could not inspect its file"))?.is_file(){return Err(fail("not a regular file"));}
+    let mut bytes=Vec::new();file.take((MAX_FILE+1) as u64).read_to_end(&mut bytes).map_err(|_|fail("could not read its file"))?;
+    if bytes.len()>MAX_FILE{return Err(fail("a file exceeds its limit"));}Ok(bytes)
+}
+fn private_directory(path:&Path)->Result<(),String>{
+    #[cfg(unix)]{use std::os::unix::fs::DirBuilderExt;fs::DirBuilder::new().mode(0o700).create(path).map_err(|_|fail("could not create a private directory"))?;}
+    #[cfg(not(unix))] fs::create_dir(path).map_err(|_|fail("could not create its directory"))?;
+    Ok(())
+}
+fn write_new(path:&Path,bytes:&[u8])->Result<(),String>{
+    let mut options=fs::OpenOptions::new();options.write(true).create_new(true);
+    #[cfg(unix)]{use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+    let mut file=options.open(path).map_err(|_|fail("could not create its file"))?;
+    file.write_all(bytes).and_then(|_|file.sync_all()).map_err(|_|fail("could not save its file"))
+}
+/// Reuse only a complete, unexpired identity matching its receipt. Never silently
+/// replace an installed/trusted authority or read a component-controlled symlink.
+pub fn load(data:&Path,extension:&str)->Result<PublicIdentity,String>{
+    let directory=data.join("server-tls");let meta=fs::symlink_metadata(&directory).map_err(|_|fail("its directory is missing"))?;
+    if !meta.is_dir() || meta.file_type().is_symlink(){return Err(fail("its directory is not a real directory"));}
+    #[cfg(unix)]{use std::os::unix::fs::PermissionsExt;if meta.permissions().mode()&0o077!=0{return Err(fail("its directory permissions are not private"));}}
+    let receipt:Receipt=serde_json::from_slice(&safe_file(&directory.join("identity.json"))?).map_err(|_|fail("its receipt is invalid"))?;
+    if receipt.version!=1 || receipt.extension!=extension || receipt.expires<=OffsetDateTime::now_utc().unix_timestamp(){return Err(fail("its identity is different or expired; renew it through native setup"));}
+    let ca_der=safe_file(&directory.join("ca.der"))?;
+    #[cfg(unix)]{use std::os::unix::fs::PermissionsExt;for name in ["key.pem","ca-key.pem"]{let m=fs::symlink_metadata(directory.join(name)).map_err(|_|fail("a private key is missing"))?;if m.permissions().mode()&0o077!=0{return Err(fail("a signing key is not private"));}}}
+    for (name,expected) in [("ca.der",&receipt.ca_sha256),("ca.pem",&receipt.ca_pem_sha256),("cert.pem",&receipt.cert_sha256),("key.pem",&receipt.key_sha256),("ca-key.pem",&receipt.ca_key_sha256)]{
+        if hash(&Zeroizing::new(safe_file(&directory.join(name))?))!=*expected{return Err(fail("a stored file changed; repair requires review"));}
+    }
+    Ok(PublicIdentity{ca_der,fingerprint:receipt.ca_sha256,ca_path:directory.join("ca.pem"),cert_path:directory.join("cert.pem"),key_path:directory.join("key.pem"),expires:receipt.expires})
+}
+/// Generate without installing OS/browser trust. The caller must own an existing
+/// private extension-data parent; Windows inherits that user-owned parent's ACL.
+pub fn prepare(data:&Path,extension:&str)->Result<PublicIdentity,String>{
+    if !super::programs::valid_name(extension){return Err(fail("invalid extension identity"));}
+    let data=data.canonicalize().map_err(|_|fail("its private data parent is unavailable"))?;
+    if fs::symlink_metadata(data.join("server-tls")).is_ok(){return load(&data,extension);}
+    let temporary=data.join(format!(".server-tls-{}",uuid::Uuid::new_v4()));private_directory(&temporary)?;
+    let outcome=(||{
+        let now=OffsetDateTime::now_utc();
+        let mut ca=CertificateParams::default();ca.distinguished_name=DistinguishedName::new();ca.distinguished_name.push(DnType::CommonName,format!("Pitwall {extension} localhost authority"));
+        ca.not_before=now-Duration::minutes(5);ca.not_after=now+Duration::days(365*5);ca.is_ca=IsCa::Ca(BasicConstraints::Constrained(0));
+        ca.key_usages=vec![KeyUsagePurpose::KeyCertSign,KeyUsagePurpose::CrlSign];
+        ca.name_constraints=Some(NameConstraints{permitted_subtrees:vec![GeneralSubtree::DnsName("localhost".into())],excluded_subtrees:vec![]});
+        let ca_key=KeyPair::generate().map_err(|_|fail("could not generate the authority key"))?;
+        let ca_cert=ca.self_signed(&ca_key).map_err(|_|fail("could not create its authority certificate"))?;
+        let issuer=Issuer::from_params(&ca,&ca_key);
+        let mut leaf=CertificateParams::new(vec!["localhost".into()]).map_err(|_|fail("invalid leaf identity"))?;
+        leaf.distinguished_name=DistinguishedName::new();leaf.distinguished_name.push(DnType::CommonName,"localhost");leaf.is_ca=IsCa::ExplicitNoCa;
+        leaf.key_usages=vec![KeyUsagePurpose::DigitalSignature];leaf.extended_key_usages=vec![ExtendedKeyUsagePurpose::ServerAuth];leaf.not_before=now-Duration::minutes(5);leaf.not_after=now+Duration::days(90);
+        let leaf_key=KeyPair::generate().map_err(|_|fail("could not generate its server key"))?;
+        let cert=leaf.signed_by(&leaf_key,&issuer).map_err(|_|fail("could not sign its server certificate"))?;
+        let ca_pem=ca_cert.pem();let cert_pem=cert.pem();let ca_key_pem=Zeroizing::new(ca_key.serialize_pem());let key_pem=Zeroizing::new(leaf_key.serialize_pem());
+        let receipt=Receipt{version:1,extension:extension.into(),ca_sha256:hash(ca_cert.der()),ca_pem_sha256:hash(ca_pem.as_bytes()),cert_sha256:hash(cert_pem.as_bytes()),key_sha256:hash(key_pem.as_bytes()),ca_key_sha256:hash(ca_key_pem.as_bytes()),expires:leaf.not_after.unix_timestamp()};
+        for (name,bytes) in [("ca.der",ca_cert.der().as_ref()),("ca.pem",ca_pem.as_bytes()),("cert.pem",cert_pem.as_bytes()),("key.pem",key_pem.as_bytes()),("ca-key.pem",ca_key_pem.as_bytes())]{write_new(&temporary.join(name),bytes)?;}
+        write_new(&temporary.join("identity.json"),&serde_json::to_vec(&receipt).map_err(|_|fail("could not serialize its receipt"))?)?;
+        if fs::symlink_metadata(data.join("server-tls")).is_ok(){return Err(fail("another identity appeared; review it before retrying"));}
+        fs::rename(&temporary,data.join("server-tls")).map_err(|_|fail("could not commit its identity"))?;
+        load(&data,extension)
+    })();
+    if outcome.is_err(){let _=fs::remove_dir_all(&temporary);}outcome
+}
+
+#[cfg(test)]mod tests{
+ use super::*;
+ #[test]fn identities_are_unique_private_and_reused_without_touching_database(){
+  let first=crate::testing::TempDir::new("tls-identity-one");let second=crate::testing::TempDir::new("tls-identity-two");
+  fs::write(first.path().join("agention.db"),b"retained fixture database").unwrap();let a=prepare(first.path(),"one").unwrap();let b=prepare(second.path(),"two").unwrap();
+  assert_ne!(a.fingerprint,b.fingerprint);assert_eq!(a.fingerprint,prepare(first.path(),"one").unwrap().fingerprint);assert_eq!(fs::read(first.path().join("agention.db")).unwrap(),b"retained fixture database");
+  assert!(!first.path().join("files/server-tls").exists());assert!(!format!("{a:?}").contains("PRIVATE KEY"));
+  #[cfg(unix)]{use std::os::unix::fs::PermissionsExt;assert_eq!(fs::metadata(&a.key_path).unwrap().permissions().mode()&0o077,0);assert_eq!(fs::metadata(first.path().join("server-tls")).unwrap().permissions().mode()&0o077,0);}
+ }
+ #[test]fn changed_material_is_refused_without_replacing_identity(){
+  let temp=crate::testing::TempDir::new("tls-changed");let a=prepare(temp.path(),"fixture").unwrap();fs::write(&a.cert_path,b"changed fixture certificate").unwrap();
+  assert!(prepare(temp.path(),"fixture").is_err());assert_eq!(fs::read(&a.cert_path).unwrap(),b"changed fixture certificate");assert!(prepare(temp.path(),"another").is_err());
+ }
+ #[cfg(unix)]#[test]fn symlinked_identity_directory_never_writes_to_target(){
+  let root=crate::testing::TempDir::new("tls-symlink-root");let outside=crate::testing::TempDir::new("tls-symlink-outside");std::os::unix::fs::symlink(outside.path(),root.path().join("server-tls")).unwrap();
+  assert!(prepare(root.path(),"fixture").is_err());assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
+ }
+}

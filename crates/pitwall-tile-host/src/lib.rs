@@ -162,6 +162,7 @@ pub struct Grants {
     sql_mib: Option<u32>,
     own_server: Option<std::net::SocketAddr>,
     program_servers: Vec<std::net::SocketAddr>,
+    local_https: Vec<pitwall_core::extensions::local_https::Authority>,
 }
 
 impl Grants {
@@ -196,10 +197,13 @@ impl Grants {
         Grants { program_servers: addresses.into_iter().filter(|a| a.ip().is_loopback()).collect(), ..self }
     }
 
+    /// Host-owned certificate authority leases, never component input.
+    pub fn with_local_https(self,authorities:Vec<pitwall_core::extensions::local_https::Authority>)->Grants{Grants{local_https:authorities,..self}}
+
     /// Where its tiles' requests may go.
     pub fn reach(&self) -> net::Reach {
         let hosts = if self.has(NET_PERMISSION) { self.hosts.clone() } else { vec![] };
-        net::Reach { hosts, own_server: self.own_server, programs: self.program_servers.clone(), programs_allowed: self.has(pitwall_core::extensions::permissions::PROGRAMS) }
+        net::Reach { hosts, own_server: self.own_server, programs: self.program_servers.clone(), programs_allowed: self.has(pitwall_core::extensions::permissions::PROGRAMS), local_https: if self.has(pitwall_core::extensions::permissions::PROGRAMS){self.local_https.clone()}else{vec![]} }
     }
 
     /// The most its database may take, in bytes.
@@ -217,7 +221,7 @@ impl Grants {
     pub fn without_acting(&self) -> Grants {
         use pitwall_core::extensions::permissions as p;
         let acting = [p::NET, p::SHOW, p::SHOW_BROWSER, p::NOTIFY, p::AGENTS_QUEUE, p::AGENTS_START, p::AGENTS_FOCUS, p::AGENTS_ENV, p::PROGRAMS, p::FILES_WRITE];
-        Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, program_servers: Vec::new(), ..self.clone() }
+        Grants { granted: self.granted.iter().filter(|g| !acting.contains(&g.as_str()) && !g.starts_with("net.")).cloned().collect(), own_server: None, program_servers: Vec::new(), local_https:Vec::new(), ..self.clone() }
     }
 
     /// Whether `permission` is granted.
@@ -490,6 +494,8 @@ pub enum UiRequest {
     ScrollTo { view: String, key_path: String },
     /// Open the extension's card in Settings.
     OpenSettings,
+    /// Review one declared permission, without changing its decision.
+    OpenPermission(String),
     /// Its badges on sidebar rows now (`badges.set`): the whole set,
     /// checked against the limits and its grants.
     Badges(Vec<ui::Badge>),

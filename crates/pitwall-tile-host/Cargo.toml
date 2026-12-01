@@ -36,6 +36,9 @@ serde_json = "1"
 # (the app's npm client); url (MIT OR Apache-2.0, through ureq) parses
 # addresses and applies IDNA before the host is compared.
 ureq = "2.12"
+# Match ureq: local HTTPS adds a CA only for one live supervised origin.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 url = "2.5"
 # `sql` (src/sql.rs): the extension's own SQLite database, run by Pitwall,
 # not in the guest (platform-services.md §14.2). rusqlite is MIT; SQLite
@@ -66,3 +69,4 @@ rustybuzz = "0.20"
 
 [dev-dependencies]
 tempfile = "3"
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring", "zeroize"] }

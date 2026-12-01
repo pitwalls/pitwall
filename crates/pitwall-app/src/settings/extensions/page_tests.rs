@@ -662,3 +662,33 @@ fn unanswered_extension_permissions_stay_visible_without_opening_management(cx: 
     assert!(!drawn(cx, "extension-agents-hello"));
     assert!(drawn(cx, "extension-open-hello-main"));
 }
+
+#[gpui::test]
+fn requested_permission_is_focused_but_only_operator_changes_the_grant(cx:&mut TestAppContext){
+    let temp=TempDir::new("permission-focus");let root=temp.path().join("data");installed(&root.join("extensions"),None);
+    let file=root.join("extensions/hello/extension.json");let mut manifest:serde_json::Value=serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    manifest["permissions"]["programs"]=serde_json::json!({"reason":"Run a local fixture server","commands":[{"command":"fixture-never-run","args":["--version"]}]});
+    std::fs::write(file,serde_json::to_vec(&manifest).unwrap()).unwrap();init(&root,cx);
+    let (view,cx)=cx.add_window_view(|_,cx|SettingsView::new(true,cx));open_settings(&view,cx);click(cx,"extension-details-hello");click(cx,"extension-enable-hello");click(cx,"extension-permissions-on-hello");
+    let before=cx.update(|_,cx|crate::ui_state::get(cx).extension("hello").grants);
+    view.update(cx,|v,cx|v.open_extension_permission("hello","undeclared",cx));frame(cx);assert!(!drawn(cx,"extension-permission-review"));
+    view.update(cx,|v,cx|v.open_extension_permission("hello","programs",cx));frame(cx);assert!(drawn(cx,"extension-permission-review"));
+    assert_eq!(before,cx.update(|_,cx|crate::ui_state::get(cx).extension("hello").grants));
+    click(cx,"extension-permission-review-cancel-hello");assert!(!drawn(cx,"extension-permission-review"));
+    assert_eq!(before,cx.update(|_,cx|crate::ui_state::get(cx).extension("hello").grants));
+    view.update(cx,|v,cx|v.open_extension_permission("hello","programs",cx));frame(cx);click(cx,"extension-permission-review-allow-hello");
+    assert!(cx.update(|_,cx|crate::ui_state::get(cx).extension("hello").grants["programs"].granted));
+    view.update(cx,|v,cx|v.open_extension_permission("hello","programs",cx));frame(cx);click(cx,"extension-permission-review-refuse-hello");
+    assert!(!cx.update(|_,cx|crate::ui_state::get(cx).extension("hello").grants["programs"].granted));
+}
+
+#[gpui::test]
+fn restart_policy_stays_in_management_during_initial_setup(cx:&mut TestAppContext){
+    let temp=TempDir::new("restart-policy-placement");let root=temp.path().join("data");installed(&root.join("extensions"),None);
+    let file=root.join("extensions/hello/extension.json");let mut manifest:serde_json::Value=serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    manifest["permissions"]["agents.env"]=serde_json::json!({"reason":"Connect newly started fixture agents","names":["FIXTURE_URL"]});
+    std::fs::write(file,serde_json::to_vec(&manifest).unwrap()).unwrap();init(&root,cx);
+    let (view,cx)=cx.add_window_view(|_,cx|SettingsView::new(true,cx));open_settings(&view,cx);click(cx,"extension-details-hello");click(cx,"extension-enable-hello");click(cx,"extension-permissions-on-hello");
+    assert!(!drawn(cx,"extension-restart-hello-default"));click(cx,"extension-manage-hello");assert!(drawn(cx,"extension-restart-hello-default"));
+    click(cx,"extension-manage-hello");assert!(!drawn(cx,"extension-restart-hello-default"));
+}

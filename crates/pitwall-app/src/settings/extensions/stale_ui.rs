@@ -36,7 +36,7 @@ impl SettingsView {
     /// On `m`'s card (an extension whose setup or variables reach agents):
     /// its own choice over the global one, and the running agents that use
     /// its previous setup.
-    pub(super) fn stale_notes(&mut self, ui: &Ui, m: &Manifest, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn stale_notes(&mut self, ui: &Ui, m: &Manifest, policy:bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
         if m.agent_env.is_empty() && m.env_names.is_empty() && !m.actions.iter().any(|a| a.setup) {
             return out;
@@ -44,7 +44,7 @@ impl SettingsView {
         let own = crate::ui_state::get(cx).extension(&m.id).restart_after_update.as_deref().and_then(Restart::parse);
         let global = stale::global_mode(cx);
         let list = stale::stale_agents(&m.id, cx);
-        if !list.is_empty() {
+        if !policy && !list.is_empty() {
             let n = list.len();
             let head = if n == 1 { "1 running agent uses the previous setup".to_string() } else { format!("{n} running agents use the previous setup") };
             let sel = format!("extension-stale-{}", m.id);
@@ -85,6 +85,7 @@ impl SettingsView {
             }))));
             out.push(col.into_any_element());
         }
+        if !policy {return out;}
         let mut row = div().flex().flex_wrap().items_center().gap(px(6.)).child(div().text_size(px(12.)).text_color(ui.t.text_3).child("After its updates, restart agents that use the old setup:")).child(div().flex_1());
         let choices: [(Option<Restart>, String); 4] = [
             (None, format!("As set ({})", global.label())),

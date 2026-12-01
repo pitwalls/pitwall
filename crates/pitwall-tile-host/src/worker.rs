@@ -340,6 +340,7 @@ impl<'a> Worker<'a> {
             stop: stop.clone(),
             extension: ext.id().to_string(),
             known_views: ext.tiles().iter().map(|t| t.id.clone()).collect(),
+            permission_names: manifest.permissions.iter().map(|p|p.name.clone()).collect(),
             setting_defs: manifest.settings.clone(),
             grant_settings: manifest.grant_settings.iter().chain(&manifest.net_setting_hosts).cloned().collect(),
             settings_data: data.clone(),

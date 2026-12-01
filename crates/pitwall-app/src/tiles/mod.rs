@@ -1387,6 +1387,7 @@ fn ui_request(id: &str, req: UiRequest, cx: &mut App) {
         UiRequest::Toast { text, .. } => crate::windows::extension_toast(id, name, text, None, cx),
         UiRequest::OpenView(tile) => crate::windows::open_extension_view(id, &tile, cx),
         UiRequest::OpenSettings => crate::windows::open_extension_settings(id, cx),
+        UiRequest::OpenPermission(name) => crate::windows::open_extension_permission(id, &name, cx),
         // Kept for its view, the sidebar and the floating control in
         // `Tiles::apply`.
         UiRequest::ScrollTo { .. } | UiRequest::Badges(_) | UiRequest::Asks(_) | UiRequest::AskResult { .. } | UiRequest::Status { .. } | UiRequest::PutImage { .. } | UiRequest::DropImage(_) => {}

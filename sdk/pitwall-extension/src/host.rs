@@ -295,6 +295,12 @@ pub mod settings {
     pub fn open() {
         settings::open();
     }
+
+    /// Focus Pitwall's review of one permission declared by this extension.
+    /// This never changes the grant; the operator decides in the host UI.
+    pub fn open_permission(name: &str) -> Result<(), HostError> {
+        settings::open_permission(name).map_err(HostError::from)
+    }
 }
 
 /// Requests about the tile's own views. They act only inside the tile's
