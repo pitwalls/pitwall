@@ -283,7 +283,7 @@ jobs:
       - name: cargo test (conversation tracking)
         run: |
           cargo test -p pitwall-core --lib -- engine::lifecycle::tests::restart_ engine::lifecycle::tests::codex_ exec::local::tests::interactive_
-          cargo test -p pitwall-providers --lib local::codex::tests::
+          cargo test -p pitwall-providers --lib -- local::codex::tests:: local::tests::claude_launch_pins local::tests::an_unusable_absolute_program
 
       # Native terminal argv must survive ConPTY without shell parsing.
       - name: cargo test (terminal task argv)

@@ -2212,7 +2212,7 @@ impl Onboarding {
         let (title, lede) = match self.mode {
             Mode::Welcome => (
                 "Welcome to Pitwall",
-                "Pitwall is looking around for your coding agents and projects. It only reads — nothing on your Mac changes unless you tick a box below.",
+                "Pitwall is looking around for your coding agents and projects. It only reads — nothing on your computer changes unless you tick a box below.",
             ),
             Mode::Rescan => ("Scan again", "Read-only. Pick projects to add and conversations to continue."),
         };

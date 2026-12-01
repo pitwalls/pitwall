@@ -48,6 +48,10 @@ mod procfs;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod xdg;
 
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) mod windows_launchers;
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

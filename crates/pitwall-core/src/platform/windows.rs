@@ -98,6 +98,11 @@ pub fn is_executable(path: &Path) -> bool {
     path.is_file() && ext.is_some_and(|e| path_exts().contains(&e))
 }
 
+/// A runnable launcher, not merely a file with a PATHEXT extension.
+pub fn usable_program(path: &Path) -> bool {
+    is_executable(path) && super::windows_launchers::usable(path)
+}
+
 /// Windows has no executable bit. (Tests use it on every OS.)
 #[allow(dead_code)]
 pub fn make_executable(_path: &Path) -> io::Result<()> {
@@ -272,24 +277,24 @@ pub fn on_path(_program: &str, _path: &str) -> Option<String> {
 /// npm shims meant for bash.
 pub fn which(program: &str) -> Option<String> {
     if program.contains(['\\', '/']) {
-        return executable_candidates(Path::new(program)).into_iter().find(|p| is_executable(p)).map(|p| p.to_string_lossy().into_owned());
+        return executable_candidates(Path::new(program)).into_iter().find(|p| usable_program(p)).map(|p| p.to_string_lossy().into_owned());
     }
     let path = fresh_path();
     let out = LocalExec.run(&Cmd::new(&["where.exe", program]).env(&[("PATH", &path)]).timeout(Duration::from_secs(10))).ok()?;
     if !out.ok() {
         return None;
     }
-    pick_where(&out.stdout_text(), &path_exts())
+    super::windows_launchers::pick_where(&out.stdout_text(), &path_exts())
 }
 
-/// The first line of `where` output that Windows can run directly.
-pub(crate) fn pick_where(out: &str, exts: &[String]) -> Option<String> {
-    let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let runnable = |l: &str| {
-        let lower = l.to_ascii_lowercase();
-        exts.iter().any(|e| lower.ends_with(e.as_str()))
-    };
-    lines.iter().find(|l| runnable(l)).or(lines.first()).map(|l| l.to_string())
+/// Pin a built-in's actual launch to the same validated candidate discovery
+/// selected. Otherwise PowerShell can pick the rejected npm shim again.
+pub fn resolve_launch_command(command: &str) -> Result<String, String> {
+    let command = command.trim();
+    if command == "$SHELL" { return Ok(command.into()); }
+    let program = command.split_whitespace().next().unwrap_or("");
+    let path = which(program).ok_or_else(|| format!("{program} has no usable Windows launcher. Repair or reinstall the CLI, check that it runs in a new terminal, then restart Pitwall."))?;
+    Ok(crate::shell::LoginShell::current().invoke(&path, command[program.len()..].trim()).trim().to_string())
 }
 
 // ---------------------------------------------------------------- hook relay
@@ -540,11 +545,8 @@ mod tests {
     }
 
     #[test]
-    fn where_output_prefers_runnable_files() {
-        let exts: Vec<String> = [".exe", ".cmd"].map(String::from).to_vec();
-        let out = "C:\\Users\\d\\AppData\\Roaming\\npm\\claude\r\nC:\\Users\\d\\AppData\\Roaming\\npm\\claude.cmd\r\n";
-        assert_eq!(pick_where(out, &exts).as_deref(), Some("C:\\Users\\d\\AppData\\Roaming\\npm\\claude.cmd"));
-        assert_eq!(pick_where("", &exts), None);
+    fn current_windows_test_binary_is_a_usable_native_image() {
+        assert!(usable_program(&std::env::current_exe().unwrap()));
     }
 
     #[test]

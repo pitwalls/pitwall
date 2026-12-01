@@ -223,6 +223,16 @@ impl Write for LocalStream {
     }
 }
 
+/// POSIX launches keep shell functions, wrappers and interactive resolution.
+pub fn resolve_launch_command(command: &str) -> Result<String, String> {
+    Ok(command.to_string())
+}
+
+/// POSIX programs may be native images or executable scripts.
+pub fn usable_program(path: &Path) -> bool {
+    is_executable(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

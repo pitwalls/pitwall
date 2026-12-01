@@ -358,6 +358,17 @@ pub fn quote(arg: &str) -> String {
     LoginShell::current().quote(arg)
 }
 
+/// Validate and pin a local built-in's Windows launcher before starting it.
+/// Other platforms preserve their login shell's resolution.
+pub fn resolve_launch_command(command: &str) -> Result<String, String> {
+    platform::resolve_launch_command(command)
+}
+
+/// Whether a discovered absolute path is usable for a local version probe.
+pub fn usable_program(program: &str) -> bool {
+    platform::usable_program(Path::new(program))
+}
+
 /// Where `program` is installed, as the user's shell resolves it (POSIX:
 /// `command -v` in the login shell; Windows: `where`, with PATH as a new
 /// terminal would have it).

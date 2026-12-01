@@ -282,3 +282,18 @@ account_home = "~/.codex"
 ```
 
 `process_names` keeps Pitwall recognising `codex` in the process table now that `command` starts something else.
+
+## Broken Claude Code launchers on Windows
+
+An interrupted npm install or update can leave a text placeholder named
+`claude.exe`. Windows may call it an unsupported 16-bit application even on a
+64-bit PC. Pitwall checks native launcher headers and known npm Claude shims
+before version probes, skips broken entries, and uses the first usable PATH
+entry for both Claude discovery and launch. If none is usable, Claude is not
+offered as installed; attempting to start an existing Claude agent reports that
+the CLI needs repair.
+
+In a new PowerShell terminal, `where.exe claude` lists the PATH entries. Repair
+the CLI using [Claude Code's installation guide](https://code.claude.com/docs/en/setup#install-on-native-windows),
+then check `claude --version` and restart Pitwall. Pitwall does not reinstall
+Claude or change PATH during its scan.
