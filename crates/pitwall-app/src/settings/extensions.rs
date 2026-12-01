@@ -62,7 +62,7 @@ pub use service_ui::ServiceFacts;
 
 /// The page's intro: both kinds of extension, and that installing runs
 /// nothing.
-pub const INTRO: &str = "Add tools beside your agents. Install an extension, review its permissions, then enable it when you're ready."; one you got elsewhere goes in the extensions folder (Open folder).";
+pub const INTRO: &str = "Add tools beside your agents. Install an extension, review its permissions, then enable it when you're ready.";
 
 /// The page's own state.
 #[derive(Default)]
