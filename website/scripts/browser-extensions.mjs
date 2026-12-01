@@ -33,7 +33,7 @@ export async function verifyExtensions({ b, dist, base, origin, until, passed, s
   const visible = () => b.ev('[...document.querySelectorAll("[data-extension-card]")].filter(e=>!e.hidden).length');
   const input = (q) => b.ev(`(()=>{const e=document.querySelector('input[name=q]');e.focus();e.value=${JSON.stringify(q)};e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   await navigate();
-  assert.equal(await visible(), 3);
+  assert.equal(await visible(), extensions.length);
   await b.ev('window.extensionSentinel="same-page"');
   const scroll = await b.ev('document.querySelector(".directory-list").scrollIntoView();scrollY');
   await input("nOtEs");
@@ -46,7 +46,7 @@ export async function verifyExtensions({ b, dist, base, origin, until, passed, s
   assert.equal(await visible(), 0);
   assert.equal(await b.ev('document.querySelector(".extension-empty").hidden'), false);
   await b.click('document.querySelector("[data-reset-extension-filters]")');
-  assert.equal(await visible(), 3);
+  assert.equal(await visible(), extensions.length);
   assert.equal(await b.ev('location.search'), "");
   passed("extension search/category intersect without refresh, preserve focus/scroll and clear an empty state");
   await navigate("?q=notes&category=Productivity");
@@ -86,7 +86,7 @@ export async function verifyExtensions({ b, dist, base, origin, until, passed, s
   passed("every extension detail page shows installation and actual permissions at narrow/wide widths");
   await b.s("Page.navigate", { url: `${origin}${base}` });
   await until('document.readyState==="complete" && document.querySelector("#extensions")');
-  assert.equal(await b.ev('document.querySelectorAll("#extensions .extension-card").length'), 3);
+  assert.equal(await b.ev('document.querySelectorAll("#extensions .extension-card").length'), extensions.length);
   for (const width of [1440, 1000, 768, 390, 320]) {
     await b.s("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: false });
     await b.ev('document.querySelector("#extensions").scrollIntoView();new Promise(requestAnimationFrame)');
@@ -100,8 +100,8 @@ export async function verifyExtensions({ b, dist, base, origin, until, passed, s
   passed("landing extension showcase and navigation stay within phone/tablet/desktop widths");
   await b.s("Emulation.setScriptExecutionDisabled", { value: true });
   await b.s("Page.navigate", { url });
-  await until('document.readyState==="complete" && document.querySelectorAll("[data-extension-card]").length===3');
-  assert.equal(await b.ev('[...document.querySelectorAll("[data-extension-card]")].filter(e=>getComputedStyle(e).display!=="none").length'), 3);
+  await until(`document.readyState==="complete" && document.querySelectorAll("[data-extension-card]").length===${extensions.length}`);
+  assert.equal(await b.ev('[...document.querySelectorAll("[data-extension-card]")].filter(e=>getComputedStyle(e).display!=="none").length'), extensions.length);
   assert.equal(await b.ev('document.querySelector(".extension-filters").hidden'), true);
   await b.s("Emulation.setScriptExecutionDisabled", { value: false });
   passed("extension listings remain complete and crawlable without JavaScript");
