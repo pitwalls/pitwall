@@ -1,6 +1,6 @@
 [package]
 name = "pitwall-simhost"
-version = "0.9.0"
+version = "0.9.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "An iOS Simulator's screen and input for Pitwall's device tiles (docs/spec/device.md), in a process of its own: it loads Xcode's private CoreSimulator and SimulatorKit frameworks at run time from the user's Xcode, so neither the app nor pitwall-core links them, and a crash in them ends only this helper."
