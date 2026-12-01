@@ -70,6 +70,18 @@ fn restore_return(mut ui: super::workspace::UiState) -> super::workspace::UiStat
     ui
 }
 
+/// A Settings drag swaps its slot, while Back still returns the content
+/// that normal opening temporarily displaced. Follow the Settings slot,
+/// never the terminal that has just taken its old position.
+pub(super) fn move_return_slot(ui: &mut super::workspace::UiState, space: &str, pane: &str) {
+    let Some(value) = ui.rest.get(RETURN_SLOT) else { return };
+    let Ok(mut saved) = serde_json::from_value::<ReturnSlot>(value.clone()) else { return };
+    let Node::Pane { id, .. } = &mut saved.original else { return };
+    *id = pane.to_string();
+    saved.space = space.to_string();
+    ui.rest.insert(RETURN_SLOT.into(), serde_json::to_value(saved).expect("Settings return slot"));
+}
+
 fn back_label(cx: &App) -> Option<&'static str> {
     let ui = crate::ui_state::get(cx);
     let saved = return_slot(&ui)?;

@@ -1284,6 +1284,13 @@ impl UiState {
         else {
             return self.drop_on_space(space_id, agent, fit);
         };
+        if target.settings && zone.is_none() {
+            if let Some(source) = self.space(space_id).and_then(|sp| sp.layout.find_by_agent(agent)) {
+                let (next, _) = self.dock(space_id, &tree::Content::Settings, &FilesSpot::Swap(source.id), WEB_SHARE, fit);
+                let next = next.focus_pane(space_id, pane_id);
+                return (next, DropOutcome::Swapped, Some(pane_id.to_string()));
+            }
+        }
         if target.agent_id.as_deref() == Some(agent) || (target.content().is_some() && zone.is_none()) {
             return (self, DropOutcome::Noop, Some(pane_id.to_string()));
         }

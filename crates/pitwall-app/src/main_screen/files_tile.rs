@@ -143,9 +143,11 @@ pub fn zone_at(at: Point<Pixels>, area: Bounds<Pixels>, panes: &[PaneBox], what:
     let own_here = panes.iter().any(|(_, _, k)| matches!(k, Kind::Tile(c) if c == what));
     match kind {
         Kind::Tile(c) if c == what => None,
+        Kind::Empty if *what == Content::Settings && own_here => Some(FilesSpot::Swap(id.clone())),
         Kind::Empty => Some(FilesSpot::Take(id.clone())),
         _ => match side_band(at, *b) {
             Some(side) => Some(FilesSpot::Tile { pane: id.clone(), side }),
+            None if *what == Content::Settings && own_here => Some(FilesSpot::Swap(id.clone())),
             None if *kind == Kind::Agent || own_here => Some(FilesSpot::Replace(id.clone())),
             None => None,
         },
@@ -199,6 +201,11 @@ impl MainScreen {
             Content::Extensions => ("Extensions", ""),
         };
         // In a tile's place: what leaves it, said plainly.
+        if let FilesSpot::Swap(pane) = spot {
+            let target = self.ui.space(space).and_then(|sp| sp.layout.find_pane(pane));
+            let other = target.and_then(|p| p.agent_id).map(|id| format!("{}'s terminal", name(&id))).unwrap_or_else(|| "the other tile".into());
+            return format!("{noun} swap{verb} places with {other}");
+        }
         if let FilesSpot::Replace(pane) = spot {
             match self.ui.space(space).and_then(|sp| sp.layout.find_pane(pane)) {
                 Some(p) if p.files.is_some() => return format!("{noun} swap{verb} places with {}'s files", name(p.files.as_deref().unwrap_or_default())),
@@ -255,7 +262,7 @@ impl MainScreen {
         let (zone, replace) = match &h.spot {
             FilesSpot::Tile { pane: p, side } if p == pane => (Some(*side), false),
             FilesSpot::Take(p) if p == pane => (None, false),
-            FilesSpot::Replace(p) if p == pane => (None, true),
+            FilesSpot::Replace(p) | FilesSpot::Swap(p) if p == pane => (None, true),
             _ => return None,
         };
         Some(indicator(zone, &h.label, if has_head { 38. } else { 6. }, replace, t))
@@ -442,7 +449,8 @@ impl MainScreen {
         t: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let hint = self.drop_hint.as_ref().filter(|(p, _)| p == pane).and_then(|(_, z)| *z);
+        let hint = self.drop_hint.as_ref().filter(|(p, _)| p == pane).map(|(_, z)| *z);
+        let swaps_settings = what == Content::Settings;
         let (move_id, drop_id) = (pane.to_string(), pane.to_string());
         let focused = self.active_space().and_then(|s| s.focused_pane_id.as_deref()) == Some(pane);
         let focus_id = pane.to_string();
@@ -483,7 +491,12 @@ impl MainScreen {
                 if b.contains(&e.event.position) {
                     let fx = f32::from(e.event.position.x - b.left()) / f32::from(b.size.width).max(1.);
                     let fy = f32::from(e.event.position.y - b.top()) / f32::from(b.size.height).max(1.);
-                    let next = tree::drop_zone(fx as f64, fy as f64).map(|z| (move_id.clone(), Some(z)));
+                    let next = tree::drop_zone(fx as f64, fy as f64).map(|z| (move_id.clone(), Some(z)))
+                        .or_else(|| {
+                            let agent = e.drag(cx).id.clone();
+                            (swaps_settings && this.active_space().is_some_and(|sp| sp.layout.find_by_agent(&agent).is_some()))
+                                .then(|| (move_id.clone(), None))
+                        });
                     if this.drop_hint != next {
                         this.drop_hint = next;
                         cx.notify();
@@ -494,13 +507,17 @@ impl MainScreen {
                 }
             }))
             .on_drop(cx.listener(move |this, d: &AgentDrag, window, cx| {
-                let zone = this.drop_hint.take().filter(|(p, _)| *p == drop_id).and_then(|(_, z)| z);
-                if zone.is_some() {
-                    this.drop_on_pane(&drop_id, &d.id, zone, window, cx);
+                if let Some((_, zone)) = this.drop_hint.take().filter(|(p, _)| *p == drop_id) {
+                    if zone.is_some() || swaps_settings {
+                        this.drop_on_pane(&drop_id, &d.id, zone, window, cx);
+                    }
                 }
             }))
             .child(body)
-            .when_some(hint, |d, zone| d.child(indicator(Some(zone), &format!("Split {}", side_word(zone)), 6., false, t)))
+            .when_some(hint, |d, zone| {
+                let label = zone.map(|side| format!("Split {}", side_word(side))).unwrap_or_else(|| "Swap places with Settings".into());
+                d.child(indicator(zone, &label, 6., zone.is_none(), t))
+            })
             .children(self.files_pane_hint(pane, false, t))
             .into_any_element()
     }

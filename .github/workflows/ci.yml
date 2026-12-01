@@ -322,6 +322,9 @@ jobs:
           cargo test -p pitwall-app --lib --
           main_screen::settings_tile_tests::settings_replaces_the_focused_slot_and_back_restores_it
           main_screen::settings_tile_tests::the_tile_moves_to_a_window_and_comes_back_after_a_restart
+          main_screen::settings_tile_tests::dragging_settings_onto_a_terminal_swaps_both_slots
+          main_screen::settings_tile_tests::dragging_a_terminal_onto_settings_swaps_both_slots
+          main_screen::settings_tile_tests::dragging_settings_into_an_empty_slot_keeps_both_slots
 
       - name: cargo test (account usage and API estimates)
         run: |

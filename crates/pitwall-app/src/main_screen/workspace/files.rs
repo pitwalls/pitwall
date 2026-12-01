@@ -24,6 +24,9 @@ pub enum FilesSpot {
     /// [`FilesSpot::Take`]), or another agent's files tile in the same
     /// space (the two swap places).
     Replace(String),
+    /// Exchange two existing slots in the same space, keeping both contents
+    /// and all split proportions. Unlike Replace, neither slot is removed.
+    Swap(String),
     /// A tile of its own wherever there is most room (an empty tile first).
     Auto,
 }
@@ -106,13 +109,31 @@ impl UiState {
         let Some(sp) = self.space(space_id) else { return (self, None) };
         let own = sp.layout.find_content(c).map(|p| p.id);
         let target_ok = match spot {
-            FilesSpot::Tile { pane, .. } | FilesSpot::Take(pane) | FilesSpot::Replace(pane) => {
+            FilesSpot::Tile { pane, .. } | FilesSpot::Take(pane) | FilesSpot::Replace(pane) | FilesSpot::Swap(pane) => {
                 own.as_deref() != Some(pane.as_str()) && sp.layout.find_pane(pane).is_some()
             }
             FilesSpot::Edge(_) | FilesSpot::Auto => true,
         };
         if !target_ok {
             return (self, None);
+        }
+        if let FilesSpot::Swap(theirs) = spot {
+            let Some(mine) = own else { return (self, None) };
+            let target = sp.layout.find_node(theirs).expect("validated target").clone();
+            let source = sp.layout.find_node(&mine).expect("existing source").clone();
+            let target_settings = target.leaves()[0].settings;
+            let next = self.map_space(space_id, |mut sp| {
+                sp.layout = show_pane(&sp.layout, &mine, &target);
+                sp.layout = show_pane(&sp.layout, theirs, &source);
+                sp.maximized_pane_id = None;
+                sp.tidy()
+            });
+            let mut next = next;
+            if *c == Content::Settings || target_settings {
+                let settings_pane = if *c == Content::Settings { theirs } else { &mine };
+                crate::main_screen::settings_tile::move_return_slot(&mut next, space_id, settings_pane);
+            }
+            return (next, Some(theirs.clone()));
         }
         if let FilesSpot::Take(pane) = spot {
             if !sp.layout.find_pane(pane).is_some_and(|p| p.is_empty()) {
@@ -133,6 +154,12 @@ impl UiState {
                     sp.maximized_pane_id = None;
                     sp.tidy()
                 });
+                let mut next = next;
+                if *c == Content::Settings {
+                    crate::main_screen::settings_tile::move_return_slot(&mut next, space_id, &theirs);
+                } else if other == Content::Settings {
+                    crate::main_screen::settings_tile::move_return_slot(&mut next, space_id, &mine);
+                }
                 return (next, Some(theirs));
             }
         }
@@ -158,6 +185,7 @@ impl UiState {
                     }
                     show_content(&sp.layout, pane, c)
                 }
+                FilesSpot::Swap(_) => unreachable!("swap handled before removing any slot"),
                 FilesSpot::Auto => match sp.layout.leaves().into_iter().find(|p| p.is_empty()) {
                     Some(empty) => {
                         placed = Some(empty.id.clone());
@@ -178,6 +206,12 @@ impl UiState {
             sp.maximized_pane_id = None;
             sp.tidy()
         });
+        let mut next = next;
+        if *c == Content::Settings {
+            if let Some(pane) = placed.as_deref() {
+                crate::main_screen::settings_tile::move_return_slot(&mut next, space_id, pane);
+            }
+        }
         (next, placed)
     }
 
@@ -231,6 +265,22 @@ fn parent_split(n: &Node, id: &str) -> Option<(String, usize)> {
         return Some((sid.clone(), children.len()));
     }
     children.iter().find_map(|c| parent_split(c, id))
+}
+
+/// Copy all contents (including an empty slot) without changing the slot id.
+fn show_pane(layout: &Node, pane: &str, source: &Node) -> Node {
+    match layout {
+        Node::Pane { id, .. } if id == pane => {
+            let mut next = source.clone();
+            if let Node::Pane { id: next_id, .. } = &mut next { next_id.clone_from(id); }
+            next
+        }
+        Node::Pane { .. } => layout.clone(),
+        Node::Split { id, dir, children, sizes } => Node::Split {
+            id: id.clone(), dir: *dir, sizes: sizes.clone(),
+            children: children.iter().map(|n| show_pane(n, pane, source)).collect(),
+        },
+    }
 }
 
 /// `layout` with tile `pane` showing `c` (whatever it showed leaves the
