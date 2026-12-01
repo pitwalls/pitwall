@@ -2,6 +2,16 @@
 
 All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org) from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/); see [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
 
+## Unreleased
+
+### Highlights
+
+- Windows discovery skips broken Claude Code native launchers and npm shims instead of opening an unsupported 16-bit application dialog. Claude launches use the validated fallback; valid PowerShell scripts and explicitly selected POSIX shells keep working.
+- Settings opens in the focused tile and swaps places without collapsing the layout.
+- Usage in the top and bottom bars is grouped by profile, with provider logos, compact quota meters and content-sized spacing. Accounts shows combined usage and API-equivalent cost estimates.
+- Extension installation reviews have clearer next steps, readable permission summaries and centered tile controls.
+- The website adds an extensions directory with search, categories and individual extension pages, plus clearer documentation navigation and search metadata.
+
 ## [0.9.0](https://github.com/pitwalls/pitwall/releases/tag/v0.9.0) - 2026-11-29
 
 - Extensions can draw their own Setup view using host-owned settings and secure credential fields. The public SDK supports approved native programs, supervision, pinned downloads, external sign-in links and project-scoped agent environment variables.
