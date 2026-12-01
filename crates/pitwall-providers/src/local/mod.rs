@@ -57,7 +57,7 @@ fn resolve(program: &str) -> Option<String> {
         return None;
     }
     if Path::new(program).is_absolute() {
-        return pitwall_core::shell::usable_program(program).then(|| program.to_string());
+        return (Path::new(program).exists() && pitwall_core::shell::usable_program(program)).then(|| program.to_string());
     }
     pitwall_core::shell::which(program)
 }
@@ -284,6 +284,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(windows)]
     fn an_unusable_absolute_program_is_not_reported_installed() {
         let dir = pitwall_core::testing::TempDir::new("invalid-local-launcher");
         let file = dir.path().join("claude.exe");

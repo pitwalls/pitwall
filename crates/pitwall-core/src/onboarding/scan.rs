@@ -293,8 +293,9 @@ fn scan_agents(views: &[KindView]) -> Vec<ScannedAgent> {
 /// Recheck an absolute path just before probing: discovery may be cached,
 /// while an updater can replace a valid image with a broken stub meanwhile.
 fn scan_agent(k: KindView, usable: impl Fn(&str) -> bool, probe: impl Fn(&str) -> Option<String>) -> ScannedAgent {
+    let had_path = k.path.is_some();
     let path = k.path.filter(|p| usable(p));
-    let installed = k.installed && path.is_some();
+    let installed = k.installed && (!had_path || path.is_some());
     let version = path.as_deref().and_then(probe);
     ScannedAgent { kind: k.id, name: k.name, installed, path, version }
 }

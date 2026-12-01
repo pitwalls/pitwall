@@ -289,7 +289,8 @@ An interrupted npm install or update can leave a text placeholder named
 `claude.exe`. Windows may call it an unsupported 16-bit application even on a
 64-bit PC. Pitwall checks native launcher headers and known npm Claude shims
 before version probes, skips broken entries, and uses the first usable PATH
-entry for both Claude discovery and launch. If none is usable, Claude is not
+entry for both Claude discovery and launch. An explicitly selected POSIX shell
+keeps its own shell-path and script resolution. If no native launcher is usable, Claude is not
 offered as installed; attempting to start an existing Claude agent reports that
 the CLI needs repair.
 

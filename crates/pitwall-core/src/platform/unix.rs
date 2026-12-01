@@ -228,9 +228,10 @@ pub fn resolve_launch_command(command: &str) -> Result<String, String> {
     Ok(command.to_string())
 }
 
-/// POSIX programs may be native images or executable scripts.
-pub fn usable_program(path: &Path) -> bool {
-    is_executable(path)
+/// Other platforms keep the configured shell's interpretation of a
+/// discovered path (including scripts); the extra image check is Windows-only.
+pub fn usable_program(_path: &Path, _flavor: crate::shell::Flavor) -> bool {
+    true
 }
 
 #[cfg(test)]

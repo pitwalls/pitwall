@@ -366,7 +366,7 @@ pub fn resolve_launch_command(command: &str) -> Result<String, String> {
 
 /// Whether a discovered absolute path is usable for a local version probe.
 pub fn usable_program(program: &str) -> bool {
-    platform::usable_program(Path::new(program))
+    platform::usable_program(Path::new(program), LoginShell::current().flavor)
 }
 
 /// Where `program` is installed, as the user's shell resolves it (POSIX:

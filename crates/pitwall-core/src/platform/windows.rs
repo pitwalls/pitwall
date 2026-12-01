@@ -99,7 +99,13 @@ pub fn is_executable(path: &Path) -> bool {
 }
 
 /// A runnable launcher, not merely a file with a PATHEXT extension.
-pub fn usable_program(path: &Path) -> bool {
+pub fn usable_program(path: &Path, flavor: crate::shell::Flavor) -> bool {
+    if flavor == crate::shell::Flavor::Posix {
+        // `command -v` can return MSYS/Cygwin paths Win32 cannot open.
+        // Leave those to the explicitly selected shell; inspect native paths
+        // we can read, including a known .exe or npm shim that became broken.
+        return !path.is_file() || super::windows_launchers::usable(path);
+    }
     is_executable(path) && super::windows_launchers::usable(path)
 }
 
@@ -277,7 +283,7 @@ pub fn on_path(_program: &str, _path: &str) -> Option<String> {
 /// npm shims meant for bash.
 pub fn which(program: &str) -> Option<String> {
     if program.contains(['\\', '/']) {
-        return executable_candidates(Path::new(program)).into_iter().find(|p| usable_program(p)).map(|p| p.to_string_lossy().into_owned());
+        return executable_candidates(Path::new(program)).into_iter().find(|p| usable_program(p, crate::shell::Flavor::PowerShell)).map(|p| p.to_string_lossy().into_owned());
     }
     let path = fresh_path();
     let out = LocalExec.run(&Cmd::new(&["where.exe", program]).env(&[("PATH", &path)]).timeout(Duration::from_secs(10))).ok()?;
@@ -290,11 +296,13 @@ pub fn which(program: &str) -> Option<String> {
 /// Pin a built-in's actual launch to the same validated candidate discovery
 /// selected. Otherwise PowerShell can pick the rejected npm shim again.
 pub fn resolve_launch_command(command: &str) -> Result<String, String> {
+    let shell = crate::shell::LoginShell::current();
+    if shell.flavor == crate::shell::Flavor::Posix { return Ok(command.to_string()); }
     let command = command.trim();
     if command == "$SHELL" { return Ok(command.into()); }
     let program = command.split_whitespace().next().unwrap_or("");
     let path = which(program).ok_or_else(|| format!("{program} has no usable Windows launcher. Repair or reinstall the CLI, check that it runs in a new terminal, then restart Pitwall."))?;
-    Ok(crate::shell::LoginShell::current().invoke(&path, command[program.len()..].trim()).trim().to_string())
+    Ok(shell.invoke(&path, command[program.len()..].trim()).trim().to_string())
 }
 
 // ---------------------------------------------------------------- hook relay
@@ -546,7 +554,22 @@ mod tests {
 
     #[test]
     fn current_windows_test_binary_is_a_usable_native_image() {
-        assert!(usable_program(&std::env::current_exe().unwrap()));
+        assert!(usable_program(&std::env::current_exe().unwrap(), crate::shell::Flavor::PowerShell));
+    }
+
+    #[test]
+    fn explicitly_selected_posix_shells_keep_shell_paths_and_scripts() {
+        use crate::shell::Flavor;
+        assert!(usable_program(Path::new("/c/tools/claude"), Flavor::Posix));
+        assert!(!usable_program(Path::new("/c/tools/claude"), Flavor::PowerShell));
+        let dir = crate::testing::TempDir::new("windows-posix-launcher");
+        let script = dir.path().join("claude");
+        std::fs::write(&script, "#!/bin/sh\nnode cli.js \"$@\"\n").unwrap();
+        assert!(usable_program(&script, Flavor::Posix));
+        assert!(!usable_program(&script, Flavor::PowerShell));
+        let stub = dir.path().join("claude.exe");
+        std::fs::write(&stub, "native binary not installed").unwrap();
+        assert!(!usable_program(&stub, Flavor::Posix));
     }
 
     #[test]
