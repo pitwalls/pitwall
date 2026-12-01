@@ -17,8 +17,9 @@
 //! - `without`: manifest keys left out of the installed copy, each with
 //!   why (a `service`, so that nothing real is started).
 //! - `settings`, `secrets`: values to set; `{url}` is the fake's address.
-//! - `server`: `{method, path, status?, body?, hold?}`, matched in order on
-//!   the method and the path without its query; `hold` keeps the request
+//! - `server`: `{method, path, status?, body?, headers?, hold?}`, matched in order on
+//!   the method and the path without its query; optional string `headers` are returned
+//!   exactly for protocol negotiation tests. `hold` keeps the request
 //!   open (a long poll with no news). Anything else is a 404.
 //! - `size`: the view's width and height.
 //! - `steps`: `{click?, see, shot?, status?}`; `status` also waits for the
@@ -103,12 +104,17 @@ fn answer(mut stream: TcpStream, table: &[Value], seen: &Mutex<Vec<String>>) {
         let _ = reader.read_to_end(&mut Vec::new());
         return;
     }
-    reply(&mut stream, row["status"].as_u64().unwrap_or(200) as u16, &row["body"]);
+    reply_headers(&mut stream, row["status"].as_u64().unwrap_or(200) as u16, &row["body"], row.get("headers"));
 }
 
 fn reply(stream: &mut TcpStream, status: u16, body: &Value) {
+    reply_headers(stream,status,body,None);
+}
+
+fn reply_headers(stream:&mut TcpStream,status:u16,body:&Value,headers:Option<&Value>){
+    let extra=headers.and_then(Value::as_object).into_iter().flatten().map(|(k,v)|format!("{k}: {}\r\n",v.as_str().expect("string header"))).collect::<String>();
     let body = serde_json::to_vec(body).unwrap();
-    let head = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
+    let head = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n{extra}\r\n", body.len());
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(&body);
 }
@@ -171,6 +177,7 @@ fn cases(fixture: &Value, path: &Path) -> Vec<Value> {
             for row in rows {
                 assert!(row["method"].as_str().is_some_and(|v| !v.is_empty()) && row["path"].as_str().is_some_and(|v| v.starts_with('/')), "{at}: each server row needs method and an absolute path");
                 if let Some(status) = row.get("status") { assert!(status.as_u64().is_some_and(|s| (100..=599).contains(&s)), "{at}: server status must be 100–599"); }
+                if let Some(headers)=row.get("headers"){assert!(headers.as_object().is_some_and(|h|h.iter().all(|(k,v)|!k.is_empty()&&k.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-')&&v.as_str().is_some_and(|s|!s.contains(['\r','\n'])))),"{at}: headers must be safe HTTP names and single-line string values");}
                 if let Some(hold) = row.get("hold") { assert!(hold.is_boolean(), "{at}: server hold must be true or false"); }
             }
         }
@@ -516,4 +523,17 @@ fn shipped_fixture_upgrade_keeps_old_key_data_and_new_permission_review() {
         "steps":[{"see":["Release 0.9"]},{"click":"env/set","see":["Variables set: 3"],
             "agentEnv":{"RELEASE_URL":"{url}","RELEASE_AGENT":"{project}","RELEASE_SESSION":"{agent_id}"}}]});
     run_case(t.path(),&cases(&fixture,Path::new("app.json"))[0]);
+}
+
+#[test]
+fn fixture_http_headers_are_optional_and_preserved(){
+    for headers in [None,Some(serde_json::json!({"Agention-API":"10"}))] {
+        let mut row=serde_json::json!({"method":"GET","path":"/example","body":{}});
+        if let Some(value)=&headers{row["headers"]=value.clone();}
+        let fake=Fake::start(vec![row]);
+        let mut stream=TcpStream::connect(fake.url.trim_start_matches("http://")).unwrap();
+        stream.write_all(b"GET /example HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut response=String::new();stream.read_to_string(&mut response).unwrap();
+        assert_eq!(response.contains("Agention-API: 10\r\n"),headers.is_some());
+    }
 }

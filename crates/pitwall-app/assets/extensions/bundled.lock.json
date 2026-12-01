@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "kind": "byte-identical-reviewed-relocation",
+  "version": 2,
+  "kind": "reviewed-relocation-with-signed-imports",
   "sourceContextRepository": "https://github.com/pitwalls/pitwall",
   "sourceContextCommit": "8006f85652110e870242ddd1c13e97011c9f91d1",
   "reproducible": false,
@@ -10,9 +10,9 @@
       "kind": "bundle",
       "path": "crates/pitwall-app/assets/extensions/agention",
       "sourceRepository": "https://github.com/pitwalls/pitwall-agention",
-      "sourceCommit": "87c72935a4f3a65ea416564e51e29a5a41d64d8b",
-      "version": "3.0.0",
-      "componentSha256": "15a4afd6b4e8ca7c4dca9da4bc32f84e46ae9df2416af574902b2ab546e33896"
+      "sourceCommit": "9b1160a44ee2bc03d2848f64cc5cd03657430c97",
+      "version": "4.0.0",
+      "componentSha256": "1cd929c78c45f62ef8bfa26c47de50ee80725803cd644ff18a2e7c6ee9f14de0"
     },
     {
       "id": "c4",
@@ -42,11 +42,12 @@
   "files": [
     {
       "path": "crates/pitwall-app/assets/extensions/agention/CHANGELOG.md",
-      "sha256": "18470c927892e517c32661c65ab33e7540b947b725ac4d093c2e7cf4607916b3",
-      "bytes": 863,
+      "sha256": "be62ecad30d4082f98e314825d5d3a58349bad4aa6a3c1c9a22c2022d3626709",
+      "bytes": 1970,
       "origin": {
-        "gitPath": "extensions/agention/CHANGELOG.md",
-        "gitBlob": "37940b6e981a4578a015510fca26e16e6d9b416e"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "CHANGELOG.md"
       }
     },
     {
@@ -54,71 +55,159 @@
       "sha256": "578fa2ea70acb2edeff0500522009a53e5bea6a4baaebfeba6874c4d45b4618a",
       "bytes": 10839,
       "origin": {
-        "gitPath": "extensions/agention/LICENSE",
-        "gitBlob": "cd67d45856289d5680090ad50f330cf1fc9ef70b"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "LICENSE"
       }
     },
     {
       "path": "crates/pitwall-app/assets/extensions/agention/README.md",
-      "sha256": "a892cb61ec3067fa7854f43f86e4d141849d68b23a5b2e79ad2ead6727c29d7c",
-      "bytes": 8532,
+      "sha256": "f97adb867c8d629243ca7a02a618127e8d48c0100ede20ee8aa846043544857c",
+      "bytes": 9036,
       "origin": {
-        "gitPath": "extensions/agention/README.md",
-        "gitBlob": "0d74fbf06182b44c1f7f9dcea72e74abaad6d4b8"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "README.md"
       }
     },
     {
       "path": "crates/pitwall-app/assets/extensions/agention/extension.json",
-      "sha256": "5e48c784a97f4e90335016b294880c9277e76296a21647a3ed7d0225bb75144d",
-      "bytes": 5412,
+      "sha256": "e1f5d3003e62795c649fcf5096ea6880d94f22b501a372481b70fd922ead7581",
+      "bytes": 6004,
       "origin": {
-        "gitPath": "extensions/agention/extension.json",
-        "gitBlob": "e9682938b699eb852e3cc440835c241c7f132d11"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "extension.json"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/compose-dark.png",
+      "sha256": "9f77637f8735a5f6ad0d29bf89818d90696ea78e38aa673cba0ba6210b86d32d",
+      "bytes": 235285,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/compose-dark.png"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/compose-light.png",
+      "sha256": "85e1ba852a4f6c01822168455923863007ab642f1b4e83774db5114443dd45a2",
+      "bytes": 235694,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/compose-light.png"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/compose.png",
+      "sha256": "9f77637f8735a5f6ad0d29bf89818d90696ea78e38aa673cba0ba6210b86d32d",
+      "bytes": 235285,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/compose.png"
       }
     },
     {
       "path": "crates/pitwall-app/assets/extensions/agention/screenshots/inbox-dark.png",
-      "sha256": "90c409742b3e5c368d554fdff5faa749a700c435c48c87ac807f9951e787e7f4",
-      "bytes": 149116,
+      "sha256": "01712584aef91d740a9909c985d3c23c511554244763b886d5d1b83f740bac5b",
+      "bytes": 199090,
       "origin": {
-        "gitPath": "extensions/agention/screenshots/inbox-dark.png",
-        "gitBlob": "e0c75eb671d98b5acadfdc972ec755d678acf35c"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/inbox-dark.png"
       }
     },
     {
       "path": "crates/pitwall-app/assets/extensions/agention/screenshots/inbox-light.png",
-      "sha256": "f105a4a19b60c804f77f1fa78c0a89f6e0d94c5edcf50acc5b0a26722c4d5d13",
-      "bytes": 149210,
+      "sha256": "99eaf152e7ba718b553f0e2b76f66b7aff768d9e1f6c5074da6afe4f49079d2e",
+      "bytes": 199545,
       "origin": {
-        "gitPath": "extensions/agention/screenshots/inbox-light.png",
-        "gitBlob": "c4a9d377442c13ca23487115454addd496f85013"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/inbox-light.png"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/inbox.png",
+      "sha256": "01712584aef91d740a9909c985d3c23c511554244763b886d5d1b83f740bac5b",
+      "bytes": 199090,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/inbox.png"
       }
     },
     {
       "path": "crates/pitwall-app/assets/extensions/agention/screenshots/setup-dark.png",
-      "sha256": "97246fc36eb734160afc4bb4f241fd922367133b8fc2221beb44f1193bb23574",
-      "bytes": 492465,
+      "sha256": "740150a08d409ee11a758ed290443a81b485b66eb2e6b0e68fc0fefb60dac6b4",
+      "bytes": 421294,
       "origin": {
-        "gitPath": "extensions/agention/screenshots/setup-dark.png",
-        "gitBlob": "559f598fab94c4922bb42786d02a0bb2696152fd"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/setup-dark.png"
       }
     },
     {
       "path": "crates/pitwall-app/assets/extensions/agention/screenshots/setup-light.png",
-      "sha256": "2e331527274eccee8ba0eab846d08dc904822e3dc2009a68ce13b207d6d82017",
-      "bytes": 489634,
+      "sha256": "dc4dd62aed1d0880969bf1c834f5e6ff0156f01da3fa5751dd4feba748e60bd1",
+      "bytes": 417986,
       "origin": {
-        "gitPath": "extensions/agention/screenshots/setup-light.png",
-        "gitBlob": "1d8fbe1ba8825816abfafeabad1534f809e275fe"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/setup-light.png"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/setup.png",
+      "sha256": "740150a08d409ee11a758ed290443a81b485b66eb2e6b0e68fc0fefb60dac6b4",
+      "bytes": 421294,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/setup.png"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/tools-dark.png",
+      "sha256": "96129e0fb521b96b0c47831122d2b31856790411174908d94bb0b6858c5f546a",
+      "bytes": 252790,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/tools-dark.png"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/tools-light.png",
+      "sha256": "65887d99b42b92dc105d99c649549d6e1ff24385721c4ea575cd600c1c03c794",
+      "bytes": 253702,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/tools-light.png"
+      }
+    },
+    {
+      "path": "crates/pitwall-app/assets/extensions/agention/screenshots/tools.png",
+      "sha256": "96129e0fb521b96b0c47831122d2b31856790411174908d94bb0b6858c5f546a",
+      "bytes": 252790,
+      "origin": {
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "screenshots/tools.png"
       }
     },
     {
       "path": "crates/pitwall-app/assets/extensions/agention/tile.wasm",
-      "sha256": "15a4afd6b4e8ca7c4dca9da4bc32f84e46ae9df2416af574902b2ab546e33896",
-      "bytes": 747035,
+      "sha256": "1cd929c78c45f62ef8bfa26c47de50ee80725803cd644ff18a2e7c6ee9f14de0",
+      "bytes": 955095,
       "origin": {
-        "gitPath": "extensions/agention/tile.wasm",
-        "gitBlob": "dcff2a0aca7de8392f766c3ff15e0e81e1b63558"
+        "kind": "signed-package",
+        "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+        "packageMember": "tile.wasm"
       }
     },
     {
@@ -150,11 +239,14 @@
     },
     {
       "path": "crates/pitwall-app/tests/fixtures/extensions/agention/test/app.json",
-      "sha256": "c989a70620bb47c263c588de0a8ce3fb2bc25df410eec81101c33df3ecae5771",
-      "bytes": 13878,
+      "sha256": "85482ff7170c08a3f8c826f95ca39f663f9cbe16837573ebb3511c6cdf392141",
+      "bytes": 25287,
       "origin": {
-        "gitPath": "extensions/agention/test/app.json",
-        "gitBlob": "b642715777f1f15974bb2871862a82d896bea64d"
+        "kind": "reviewed-source-fixture",
+        "sourceRepository": "https://github.com/pitwalls/pitwall-agention",
+        "sourceCommit": "9b1160a44ee2bc03d2848f64cc5cd03657430c97",
+        "gitPath": "test/app.json",
+        "gitBlob": "fadcab4d740641ce640bb5d80c50507b3c2dd4ec"
       }
     },
     {
@@ -464,6 +556,26 @@
         "packageSha256": "1ad25f50f47114935cb3219c84f250de8221e258ea1b4f5650f025796d16c65d",
         "packageMember": "tile.wasm"
       }
+    }
+  ],
+  "imports": [
+    {
+      "id": "agention",
+      "version": "4.0.0",
+      "sourceRepository": "https://github.com/pitwalls/pitwall-agention",
+      "sourceCommit": "9b1160a44ee2bc03d2848f64cc5cd03657430c97",
+      "sdkCommit": "8006f85652110e870242ddd1c13e97011c9f91d1",
+      "runtimeCommit": "4035bb32c6c6ac7900e17c6c15e4a4c7343be5a5",
+      "minimumRuntime": ">=0.9.0",
+      "packagePath": "crates/pitwall-app/assets/extension-packages/agention/4.0.0/agention-4.0.0.pwtile",
+      "signaturePath": "crates/pitwall-app/assets/extension-packages/agention/4.0.0/agention-4.0.0.pwtile.pwsig",
+      "packageUrl": "https://github.com/pitwalls/pitwall-agention/releases/download/v4.0.0/agention-4.0.0.pwtile",
+      "signatureUrl": "https://github.com/pitwalls/pitwall-agention/releases/download/v4.0.0/agention-4.0.0.pwtile.pwsig",
+      "packageSha256": "29eff8c527816e6e50783a5bd6a57eeb3a1f9c8c173ccfc8a9fab100d9db71cd",
+      "signatureSha256": "f391d4c3ff72a2bb6416403803bc97b0e169e8d7f6de4cada1a3bb2170f6a74b",
+      "publisherKey": "pwp1:0mieQgXLC+xCgM1/feh4aGcCYXy0UcWfzU+PYV0ILlQ=",
+      "publisherKeyId": "79f13a6936a890901c662abe9a8f5645e988e3f387aeb5ad3d6b2c7018035748",
+      "reproducible": false
     }
   ]
 }
