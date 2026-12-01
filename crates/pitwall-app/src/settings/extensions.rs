@@ -62,7 +62,7 @@ pub use service_ui::ServiceFacts;
 
 /// The page's intro: both kinds of extension, and that installing runs
 /// nothing.
-pub const INTRO: &str = "Extensions add tiles, inboxes, or both. A tile runs sandboxed, and Pitwall draws it. An inbox brings questions from your agents' tools, from a program that runs only while the extension is on. Installing one turns nothing on; one you got elsewhere goes in the extensions folder (Open folder).";
+pub const INTRO: &str = "Add tools beside your agents. Install an extension, review its permissions, then enable it when you're ready."; one you got elsewhere goes in the extensions folder (Open folder).";
 
 /// The page's own state.
 #[derive(Default)]

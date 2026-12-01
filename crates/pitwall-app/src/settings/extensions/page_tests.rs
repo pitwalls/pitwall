@@ -632,6 +632,15 @@ fn installed_extension_starts_with_enable_and_open_then_optional_controls(cx: &m
     assert!(!drawn(cx, "extension-agents-hello"));
     assert!(drawn(cx, "extension-open-hello-main"));
     assert_eq!(prefs, cx.update(|_, cx| serde_json::to_value(crate::ui_state::get(cx).extension("hello")).unwrap()), "opening management changes no permission or agent preference");
+    for width in [640., 900., 1280.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        frame(cx);
+        let card = cx.debug_bounds("extension-card-hello").unwrap();
+        for key in ["extension-open-hello-main", "extension-open-hello-second", "extension-open-hello-gallery"] {
+            let button = cx.debug_bounds(key).unwrap();
+            assert!(button.left() >= card.left() && button.right() <= card.right(), "{key} stays inside the card at {width}px: {button:?} {card:?}");
+        }
+    }
 }
 
 #[gpui::test]
