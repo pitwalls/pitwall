@@ -7,7 +7,7 @@ use crate::kit::{HoverText, icon_btn, icon_btn_state, kbd, tooltip};
 use crate::menu::OpenSettings;
 use pitwall_proto::Status;
 impl MainScreen {
-    pub(super) fn render_bar_items(&mut self, place: Place, t: &Theme, bp: Breakpoint, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn render_bar_items(&mut self, place: Place, t: &Theme, bp: Breakpoint, window: &mut gpui::Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = vec![];
         let entries = crate::bars::entries(cx);
         self.bar_usage_views.retain(|item, _| entries.iter().any(|e| &e.item == item && e.place != Place::Hidden));
@@ -23,10 +23,11 @@ impl MainScreen {
                 item => self.bar_builtin(item, t, bp, cx),
             };
             if let Some(el) = el {
+                let preferred = item.is_usage().then(|| crate::bars::usage::preferred_width(&item, window, cx));
                 let selector = format!("bar-item-{item:?}");
                 out.push(div().id(selector.clone()).debug_selector(move || selector).flex().items_center().min_w_0().when(item == Item::Status, |d| d.flex_1())
                     .when(!item.is_usage() && item != Item::Status, |d| d.flex_none())
-                    .when(item.is_usage(), |d| d.w(px(if matches!(item, Item::Usage { .. }) { 200. } else { 300. })).min_w(px(24.)).flex_shrink(1.))
+                    .when_some(preferred, |d, width| d.w(px(width)).min_w(px(24.)).flex_shrink(1.))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |s, e: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation(); s.bar_item_menu(item.clone(), e.position, window, cx);
                 })).child(el).into_any_element());
