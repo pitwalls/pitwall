@@ -9,24 +9,31 @@ impl Place {
     pub const ALL: [Self; 3] = [Self::Top, Self::Bottom, Self::Hidden];
     pub fn label(self) -> &'static str { match self { Self::Top => "Top", Self::Bottom => "Bottom", Self::Hidden => "Hidden" } }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Item {
     Search, Counts, Status, Engineer, Review, Wall, Settings,
     Extension { id: String },
     Usage { provider: String, account: Option<String> },
+    ProfileUsage { profile: Option<String> },
 }
 impl Item {
+    pub fn is_usage(&self) -> bool { matches!(self, Self::Usage { .. } | Self::ProfileUsage { .. }) }
     pub fn label(&self, cx: &mut App) -> String {
         match self {
             Self::Search => "Search".into(), Self::Counts => "Agent counts".into(), Self::Status => "Agent status".into(),
             Self::Engineer => "Race Engineer".into(), Self::Review => "Review".into(), Self::Wall => "Wall".into(), Self::Settings => "Settings".into(),
             Self::Extension { id } => crate::extensions::manifest_of(id, cx).map(|m| m.name).unwrap_or_else(|| id.clone()),
+            Self::ProfileUsage { profile } => {
+                let model = crate::accounts::model(cx);
+                format!("{} usage", usage::profile_name(&model.read(cx).list, profile.as_deref()))
+            }
             Self::Usage { provider, account } => {
-                let m = crate::accounts::model(cx);
-                let name = m.read(cx).kind(provider).map(|k| k.name).unwrap_or_else(|| provider.clone());
-                let account = account.as_ref().map(|id| m.read(cx).of_kind(provider).into_iter().find(|a| &a.id == id).map(|a| a.name).unwrap_or_else(|| "Removed account".into())).unwrap_or_else(|| "Default".into());
-                format!("{name} · {account} usage")
+                let model = crate::accounts::model(cx);
+                let model = model.read(cx);
+                let group = usage::legacy_group(model, provider, account.as_deref());
+                let account = account.as_ref().map(|id| model.list.get(id).map(|a| a.name.as_str()).unwrap_or("Removed account")).unwrap_or("Default");
+                format!("{} · {} · {} usage", group, usage::provider_name(provider), account)
             }
         }
     }
@@ -85,7 +92,7 @@ pub fn set_extension_shown(cx: &mut App, id: &str, shown: bool) {
     crate::ui_state::update(cx, |s| *s = std::mem::take(s).with_extension(id, |e| e.toolbar = Some(shown)));
 }
 pub fn entries(cx: &App) -> Vec<Entry> { crate::ui_state::get(cx).bars.entries(&defaults(cx)) }
-pub fn usage_choices(cx: &mut App) -> Vec<Item> {
+pub(crate) fn legacy_usage_choices(cx: &mut App) -> Vec<Item> {
     let m = crate::accounts::model(cx);
     let mut items = vec![];
     for k in m.read(cx).kinds().into_iter().filter(|k| pitwall_core::usage::readable(&k.id)) {
@@ -94,6 +101,13 @@ pub fn usage_choices(cx: &mut App) -> Vec<Item> {
     }
     items
 }
+pub fn usage_choices(cx: &mut App) -> Vec<Item> {
+    let model = crate::accounts::model(cx);
+    let mut out: Vec<_> = model.read(cx).list.profiles.iter().map(|p| Item::ProfileUsage { profile: Some(p.id.clone()) }).collect();
+    out.push(Item::ProfileUsage { profile: None });
+    out
+}
+
 /// Native settings controls, shared by every window through UiStore.
 pub fn editor(t: &crate::theme::Theme, cx: &mut App) -> gpui::Div {
     let choices = usage_choices(cx);
@@ -105,7 +119,7 @@ fn editor_with_choices(t: &crate::theme::Theme, choices: Vec<Item>, cx: &mut App
     let defaults = defaults(cx);
     for (i, e) in entries(cx).into_iter().enumerate() {
         let label = e.item.label(cx);
-        let mut row = div().flex().items_center().gap(px(6.)).child(div().flex_1().child(label));
+        let mut row = div().flex().flex_wrap().items_center().gap(px(6.)).child(div().flex_1().min_w(px(120.)).child(crate::kit::one_line(label)));
         for (j, place) in Place::ALL.into_iter().enumerate() {
             let item = e.item.clone();
             row = row.child(control(format!("bar-place-{i}-{j}"), place.label(), e.place == place, t).on_click(move |_, _, cx| set(cx, item.clone(), place)));
@@ -114,13 +128,13 @@ fn editor_with_choices(t: &crate::theme::Theme, choices: Vec<Item>, cx: &mut App
             let item = e.item.clone(); let defaults = defaults.clone();
             row = row.child(control(format!("bar-order-{i}-{j}"), if earlier { "↑" } else { "↓" }, false, t).on_click(move |_, _, cx| crate::ui_state::update(cx, |s| s.bars.shift(&item, &defaults, earlier))));
         }
-        if matches!(e.item, Item::Usage {..}) {
+        if e.item.is_usage() {
             let item = e.item;
             row = row.child(control(format!("bar-remove-{i}"), "Remove", false, t).on_click(move |_, _, cx| crate::ui_state::update(cx, |s| s.bars.0.retain(|e| e.item != item))));
         }
         col = col.child(row);
     }
-    col = col.child(div().text_size(px(12.)).child("Add account usage"));
+    col = col.child(div().text_size(px(12.)).child("Add profile usage"));
     for (i, item) in choices.into_iter().enumerate() {
         if crate::ui_state::get(cx).bars.0.iter().any(|e| e.item == item) {continue;}
         let label = item.label(cx);
@@ -170,3 +184,4 @@ pub fn usage_text(u: Option<&pitwall_core::usage::Usage>, reading: bool, now: u6
 mod tests;
 
 pub(crate) mod cli;
+pub(crate) mod usage;

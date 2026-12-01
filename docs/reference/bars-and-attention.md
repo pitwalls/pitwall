@@ -11,7 +11,8 @@ for each item, then use the arrows to change its order within that bar.
 Search, counts, agent status, Review, Wall, Settings, Race Engineer and extension
 buttons can move. Window and space navigation stays at the top.
 
-Shortcuts keep working when their button is hidden. The bottom bar’s Customize
+Shortcuts keep working when their button is hidden. At narrow widths, Search
+keeps its icon and shows its shortcut on hover. The bottom bar’s Customize
 bars button stays available even when every item is hidden. Choices apply across
 windows and spaces and survive restarts. **Restore defaults** restores the usual
 layout and each extension’s existing toolbar visibility choice.
@@ -19,28 +20,39 @@ layout and each extension’s existing toolbar visibility choice.
 ![Bar customization in dark mode](images/bars/bars-editor-dark.png)
 ![Bar customization in light mode](images/bars/bars-editor-light.png)
 
-Under **Add account usage**, choose a tool and account to add its usage to the
-bottom bar; it can then move to either bar. **Remove** removes the widget without
-changing its account. A hidden widget stays in the editor so you can show it
-again. Hover a usage item for complete values and their source.
+Under **Add profile usage**, choose a profile to add its usage to the bottom
+bar; it can then move to either bar. Each profile groups its Claude Code and
+Codex logins with provider logos, labelled plan windows and progress meters.
+**Remove** removes the widget without changing the profile or its accounts.
+A hidden widget stays in the editor so you can show it again. Hover for full
+values, reset times and freshness; click to open the Accounts usage detail.
+
+A shared-account indicator means groups use the same plan allowance.
+Each provider keeps its own reported limits: their percentages are never added
+or averaged. Without a reported limit, the widget shows recorded tokens and
+a neutral unavailable state instead of a percentage. Existing account widgets
+keep their placement, order and selected provider, with updated profile labels.
 
 ![Custom bars in dark mode](images/bars/bars-dark.png)
 ![Custom bars in light mode](images/bars/bars-light.png)
 
 ### Arrange bars with the CLI or Race Engineer
 
-Ask Race Engineer to move, hide or reorder a control, or add an account's usage.
+Ask Race Engineer to move, hide or reorder a control, or add a profile's usage.
 It uses the same saved layout as this editor. You can use the commands directly:
 
 ```sh
 pitwall bars list
 pitwall bars set engineer --where bottom --before status
 pitwall bars set counts --where hidden
-pitwall bars add-usage usage:codex --where bottom
+pitwall bars add-usage usage:profile:default --where bottom
 ```
 
 Use `items[].id` and `usageChoices[].id` returned by `list`; a usage choice
-identifies the exact tool and account, with no credentials exposed. `--before`
+identifies a profile, with no credentials exposed. Named profile IDs have the
+form `usage:profile:<profile-id>`; `usage:profile:default` shows the default tool
+logins. Legacy `usage:<provider>[:<account-id>]` IDs remain accepted for existing
+scripts and saved widgets. `--before`
 or `--after` orders an item relative to another in the requested visible bar.
 Without either, the item keeps its relative order. Hidden items stay in `list`.
 `remove-usage <id>` removes only that widget, and `reset` restores defaults
@@ -55,8 +67,8 @@ explicit opt-in below. See [CLI reference](cli.md#bars).
 ### Read usage correctly
 
 Usage comes from the tool’s local records. Reported plan limits keep their
-5-hour, weekly or other windows and reset times. Older observations are marked
-**stale**; after a reset passes, the widget waits for an updated report. Loading
+5-hour, weekly or other windows and reset times. Older observations have an amber freshness marker; hover identifies
+**stale** values; after a reset passes, the widget waits for an updated report. Loading
 and unavailable values have explicit labels. Token totals have separate 5-hour,
 24-hour and 7-day labels; they are never a percentage of your plan allowance.
 

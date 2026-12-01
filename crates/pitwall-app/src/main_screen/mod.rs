@@ -502,6 +502,7 @@ pub struct MainScreen {
     /// Files and web tiles whose content takes the keys by itself (a
     /// click in a page, a field): it then becomes the focused tile.
     tile_keys: files_tile::TileKeys,
+    bar_usage_views: std::collections::HashMap<crate::bars::Item, Entity<crate::bars::usage::UsageWidget>>,
     /// The agent focused when a web or inbox tile was pressed, by space
     /// ([`MainScreen::focused_agent_id`]).
     agent_before_tile: Option<(String, String)>,
@@ -655,6 +656,7 @@ impl MainScreen {
             files_hint: None,
             files_boxes: Default::default(),
             tile_keys: Default::default(),
+            bar_usage_views: Default::default(),
             agent_before_tile: None,
             #[cfg(test)]
             renders: 0,

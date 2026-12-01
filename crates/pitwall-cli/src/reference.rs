@@ -78,7 +78,7 @@ pitwall settings list --human
 
 /// Examples shown under a command, by its path without `pitwall`.
 const EXAMPLES: &[(&str, &str)] = &[
-    ("bars", "pitwall bars list\npitwall bars set engineer --where bottom --before status\npitwall bars set counts --where hidden\npitwall bars add-usage usage:codex --where bottom\npitwall bars reset"),
+    ("bars", "pitwall bars list\npitwall bars set engineer --where bottom --before status\npitwall bars set counts --where hidden\npitwall bars add-usage usage:profile:default --where bottom\npitwall bars reset"),
     ("open", "pitwall open --terminal --name \"Catalog setup\" --where left -- /bin/sh ./setup.sh\npitwall open --terminal --name Shell --where right --of api"),
     ("catalog setup", "pitwall catalog setup --directory /private/path/catalog-keys\npitwall extension sign my-tile-1.0.0.pwtile --key /private/path/catalog-keys/publisher.key"),
     ("agent new", "pitwall agent new --kind claude --project ~/code/api --name api\npitwall agent new --kind claude --name api --prompt \"run the tests and fix what fails\"\npitwall agent new --kind claude --name review --prompt-file task.md   # or --prompt - < task.md\npitwall agent new --kind claude --resume 7f3c2a90-…      # continue a conversation\npitwall agent new --kind shell                           # a terminal in this folder\npitwall agent new --machine my-vm --name fix --workspace work --as admin --template claude"),

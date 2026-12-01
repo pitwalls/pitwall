@@ -68,12 +68,16 @@ mod tests {
             BarsCmd::Set { item:"engineer".into(), place:BarsPlace::Bottom, before:Some("status".into()), after:None },
             BarsCmd::AddUsage { item:"usage:codex:work".into(), place:BarsPlace::Top },
             BarsCmd::RemoveUsage { item:"usage:codex:work".into() },
+            BarsCmd::AddUsage { item:"usage:profile:profile-work".into(), place:BarsPlace::Bottom },
+            BarsCmd::RemoveUsage { item:"usage:profile:profile-work".into() },
             BarsCmd::Reset,
         ] { assert_eq!(run(&mut c, &command).unwrap().json["items"], serde_json::json!([])); }
         let requests = backend.0.lock().unwrap();
-        assert_eq!(requests.len(), 5);
+        assert_eq!(requests.len(), 7);
         assert!(matches!(&requests[1], BarsRequest::Change(BarsChange::Set { place:BarPlace::Bottom, before:Some(id), .. }) if id == "status"));
         assert!(matches!(&requests[2], BarsRequest::Change(BarsChange::AddUsage { item, .. }) if item == "usage:codex:work"));
+        assert!(matches!(&requests[4], BarsRequest::Change(BarsChange::AddUsage { item, place:BarPlace::Bottom }) if item == "usage:profile:profile-work"));
+        assert!(matches!(&requests[5], BarsRequest::Change(BarsChange::RemoveUsage { item }) if item == "usage:profile:profile-work"));
         drop(requests);
         let mut extension = pitwall_daemon::identity::Caller::outside();
         extension.extension = Some(("example".into(), "Example".into()));
@@ -81,7 +85,7 @@ mod tests {
             assert_eq!(pitwall_daemon::methods::dispatch(&server, &extension, method, serde_json::json!({"action":"reset"})).unwrap_err().code, code::UNSUPPORTED);
         }
         assert!(c.call(method::BARS_CHANGE, serde_json::json!({"action":"reset", "unexpected":true})).is_err());
-        assert_eq!(backend.0.lock().unwrap().len(), 5, "refused requests do not reach the UI owner");
+        assert_eq!(backend.0.lock().unwrap().len(), 7, "refused requests do not reach the UI owner");
     }
 
     #[test]

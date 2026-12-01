@@ -11,8 +11,10 @@ stay host-owned; bottom popovers open above their button and snap to the window.
 Appearance settings and context menus update the shared UiStore, which persists
 atomically through its existing debounce and refreshes every window.
 
-Account widgets hold provider/account identity and read AccountsModel’s existing
-background UsageCache. Formatting retains source window labels, reset times and
+Profile widgets hold a stable profile ID (or the default-logins choice), resolve
+its current Claude/Codex account picks, and read AccountsModel’s existing
+background UsageCache. Legacy provider/account widget identities remain valid
+for saved layouts and CLI callers; discovery offers profile choices. Formatting retains source window labels, reset times and
 freshness, and uses token totals only when no actual limit is available. The
 renderer does not read credentials or invent percentages. Telemetry ingestion
 belongs in the managed launch/local usage path, independent of bar layout.

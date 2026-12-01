@@ -9,6 +9,7 @@ fn id(item: &Item) -> String {
         Item::Status => "status".into(), Item::Engineer => "engineer".into(),
         Item::Review => "review".into(), Item::Wall => "wall".into(), Item::Settings => "settings".into(),
         Item::Extension { id } => format!("extension:{id}"),
+        Item::ProfileUsage { profile } => format!("usage:profile:{}", profile.as_deref().unwrap_or("default")),
         Item::Usage { provider, account: None } => format!("usage:{provider}"),
         Item::Usage { provider, account: Some(account) } => format!("usage:{provider}:{account}"),
     }
@@ -50,7 +51,7 @@ fn changed(current: &Layout, defaults: &[Entry], choices: &[Item], change: BarsC
         }
         BarsChange::RemoveUsage { item } => {
             let i = entries.iter().position(|e| id(&e.item) == item).ok_or_else(|| format!("Unknown bar item {item:?}; use pitwall bars list"))?;
-            if !matches!(entries[i].item, Item::Usage { .. }) { return Err("Only usage widgets can be removed; hide built-in and extension items instead".into()); }
+            if !entries[i].item.is_usage() { return Err("Only usage widgets can be removed; hide built-in and extension items instead".into()); }
             entries.remove(i);
         }
         BarsChange::Reset {} => unreachable!(),
@@ -61,6 +62,8 @@ fn changed(current: &Layout, defaults: &[Entry], choices: &[Item], change: BarsC
 pub(crate) fn request(request: BarsRequest, cx: &mut App) -> Result<BarsView, String> {
     let defaults = super::defaults(cx);
     let choices = super::usage_choices(cx);
+    let mut accepted = choices.clone();
+    accepted.extend(super::legacy_usage_choices(cx));
     if let BarsRequest::Change(change) = request {
         let current = crate::ui_state::get(cx).bars;
         let reset = matches!(&change, BarsChange::Reset {});
@@ -69,7 +72,7 @@ pub(crate) fn request(request: BarsRequest, cx: &mut App) -> Result<BarsView, St
                 .and_then(|e| if let Item::Extension { id } = e.item { Some(id) } else { None }),
             _ => None,
         };
-        let layout = changed(&current, &defaults, &choices, change)?;
+        let layout = changed(&current, &defaults, &accepted, change)?;
         crate::ui_state::update(cx, |ui| ui.bars = layout);
         // Match the editor: close only the extension whose button moved.
         if reset || extension.is_some() {
@@ -84,7 +87,7 @@ pub(crate) fn request(request: BarsRequest, cx: &mut App) -> Result<BarsView, St
             Place::Bottom => { let n = bottom; bottom += 1; Some(n) }
             Place::Hidden => None,
         };
-        BarItemView { id: id(&e.item), label: e.item.label(cx), place: shown(e.place), position, removable: matches!(e.item, Item::Usage { .. }) }
+        BarItemView { id: id(&e.item), label: e.item.label(cx), place: shown(e.place), position, removable: e.item.is_usage() }
     }).collect();
     let usage_choices = choices.iter().map(|item| BarUsageChoice {
         id: id(item), label: item.label(cx), added: entries.iter().any(|e| &e.item == item),
@@ -118,5 +121,31 @@ mod tests {
             BarsChange::AddUsage { item:"usage:codex:missing-account".into(), place:BarPlace::Bottom },
         ] { assert!(changed(&added, &d, &choices, bad).is_err()); }
         assert_eq!(changed(&added, &d, &choices, BarsChange::Reset {}).unwrap(), Layout::default());
+    }
+
+    #[test]
+    fn profile_widgets_keep_stable_ids_and_preserve_legacy_placement() {
+        let legacy = Item::Usage { provider: "codex".into(), account: Some("work".into()) };
+        let profile = Item::ProfileUsage { profile: Some("profile-work".into()) };
+        let own = Item::ProfileUsage { profile: None };
+        assert_eq!(id(&legacy), "usage:codex:work");
+        assert_eq!(id(&profile), "usage:profile:profile-work");
+        assert_eq!(id(&own), "usage:profile:default");
+        let current = Layout(vec![Entry { item: legacy.clone(), place: Place::Hidden }]);
+        let choices = [profile.clone(), own, legacy.clone()];
+        let added = changed(&current, &defaults(), &choices, BarsChange::AddUsage { item: id(&profile), place: BarPlace::Bottom }).unwrap();
+        let moved = changed(&added, &defaults(), &choices, BarsChange::Set {
+            item: id(&profile), place: BarPlace::Top, before: Some("settings".into()), after: None,
+        }).unwrap();
+        assert_eq!(moved.place(&legacy, Place::Bottom), Place::Hidden);
+        let visible: Vec<_> = moved.0.iter().filter(|e| e.place == Place::Top).map(|e| id(&e.item)).collect();
+        assert_eq!(visible, ["engineer", "usage:profile:profile-work", "settings"]);
+        let saved = serde_json::to_string(&moved).unwrap();
+        assert_eq!(serde_json::from_str::<Layout>(&saved).unwrap(), moved);
+        // A removed profile can still be hidden or removed from an old layout.
+        let removed = changed(&moved, &defaults(), &[], BarsChange::RemoveUsage { item: id(&profile) }).unwrap();
+        assert!(!removed.0.iter().any(|e| e.item == profile));
+        assert_eq!(removed.place(&legacy, Place::Bottom), Place::Hidden);
+        assert!(changed(&removed, &defaults(), &[], BarsChange::AddUsage { item: id(&profile), place: BarPlace::Top }).is_err());
     }
 }
