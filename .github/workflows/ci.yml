@@ -293,8 +293,11 @@ jobs:
       - name: cargo test (bar customization)
         run: |
           cargo test -p pitwall-cli bars::tests::
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p pitwall-cli args::tests::bar_commands_
-          cargo test -p pitwall-app --lib bars::cli::tests::
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p pitwall-app --lib -- bars::
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p pitwall-app --lib settings::backend::tests::cli_bars_
 
       # The extension review and floating card must also work on Windows;
