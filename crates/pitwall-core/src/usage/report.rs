@@ -28,6 +28,7 @@ pub struct ModelUsage {
 pub struct UsageReport {
     pub windows: [Window; 3],
     pub models: Vec<ModelUsage>,
+    pub profiles: Vec<super::groups::ProfileUsage>,
 }
 
 impl UsageReport {
@@ -62,7 +63,7 @@ mod tests {
     use super::*;
     #[test]
     fn prices_requests_before_combining_their_context_sizes() {
-        let request = |at, input| Entry { at, key: None, tokens: Tokens { input, output: 10_000, ..Default::default() }, provider: "codex", model: Some("gpt-6.1-sol".into()), cache_write_long: 0 };
+        let request = |at, input| Entry { at, key: None, tokens: Tokens { input, output: 10_000, ..Default::default() }, provider: "codex", cwd: None, model: Some("gpt-6.1-sol".into()), cache_write_long: 0 };
         let now = 10 * WEEK;
         let report = UsageReport::from_entries([request(now, 200_000), request(now, 200_000), request(now - 6 * HOUR, 300_000)], now);
         assert!((report.windows[0].cost_usd - 1.).abs() < 1e-9, "two short requests do not become one long-context request");

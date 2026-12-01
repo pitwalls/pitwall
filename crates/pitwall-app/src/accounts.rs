@@ -298,10 +298,13 @@ impl AccountsModel {
             check.into_iter().map(|(id, cmd)| (id, pitwall_core::shell::which(&cmd).is_some())).collect::<BTreeMap<_, _>>()
         });
         let paths = self.paths.clone();
+        let profiles = self.list.clone();
+        let engine = self.engine.clone();
         let task = cx.background_executor().spawn(async move {
+            let projects: Vec<String> = engine.as_ref().map(|e| e.projects().list().into_iter().map(|p| p.path).collect()).unwrap_or_default();
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
             let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-            let snapshot = cache.snapshot(&jobs, now);
+            let snapshot = cache.snapshot_grouped(&jobs, &profiles, &projects, now);
             let mut usage = snapshot.accounts;
             if let Some(paths) = &paths {
                 for ((kind, id), u) in &mut usage {
@@ -339,6 +342,7 @@ impl AccountsModel {
         self.seen = stamp(&file_of(paths));
         remember(&self.list);
         self.logins_at = None;
+        self.usage_at = None;
         cx.notify();
         Ok(())
     }
@@ -357,6 +361,7 @@ impl AccountsModel {
             self.list = list;
             remember(&self.list);
             self.logins_at = None;
+            self.usage_at = None;
             cx.notify();
         }
     }

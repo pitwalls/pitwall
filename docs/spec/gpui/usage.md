@@ -38,3 +38,29 @@ base model; unknown model families do not inherit a guessed rate.
 This estimate excludes tool fees, taxes, regional pricing, speed tiers and
 other adjustments. It reflects available local logs and current snapshot rates,
 not historical invoices. Removed or unavailable logs cannot contribute usage.
+
+## Profile view
+
+The report shows profile cards containing Claude/Codex logos, readable model
+names, token totals, cache breakdowns and API estimates. Each model's bar is
+explicitly its share of that profile's tokens, not a plan quota or provider
+limit. The combined totals above the cards still count each reply once.
+
+Attribution follows the current project/profile configuration. When a log
+records its working folder (Claude assistant records and Codex session/turn
+metadata), the longest matching configured project path determines its
+profile. Nested projects without a profile appear under “No profile”. Path
+components are matched, so a sibling folder cannot inherit an unrelated
+project's profile.
+
+Without matching project metadata, the report uses profiles' current tool
+account picks. An omitted, Default or invalid pick means the tool's default
+login. A record belonging to several profile account aliases appears once in
+“Shared profiles”, labelled with those profiles; unmatched accounts appear
+under “No profile”. Shared folders and copied reply IDs are deduplicated before
+attribution. Profile amounts therefore add up to the combined totals without
+assigning ambiguous shared activity to an arbitrary profile.
+
+This is current attribution of available logs, not a historical audit of which
+profile was selected at the time. Changing project assignments or profile
+account picks changes the grouping after refresh.

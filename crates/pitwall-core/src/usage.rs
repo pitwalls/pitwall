@@ -9,6 +9,7 @@
 //! logs only grow, so a refresh reads only what changed.
 
 pub mod capture;
+pub mod groups;
 pub mod pricing;
 pub mod report;
 pub use report::{Period, UsageReport};
@@ -93,6 +94,7 @@ struct Entry {
     tokens: Tokens,
     provider: &'static str,
     model: Option<String>,
+    cwd: Option<String>,
     cache_write_long: u64,
 }
 
@@ -131,20 +133,37 @@ impl UsageCache {
     /// Read all current logins once and combine their recorded model use.
     /// Shared folders and copied reply records are counted once in the total.
     pub fn snapshot(&mut self, jobs: &[(AgentKind, Option<Account>)], now: u64) -> UsageSnapshot {
-        self.active.clear();
-        let accounts = jobs.iter().filter_map(|(kind, account)| {
-            let usage = self.usage(kind, account.as_ref(), now)?;
-            Some(((kind.id.clone(), account.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| crate::accounts::DEFAULT.into())), usage))
-        }).collect();
+        self.snapshot_grouped(jobs, &crate::accounts::Accounts::default(), &[], now)
+    }
+
+    /// Current projects and account choices attribute each unique reply once.
+    /// Recorded working folders take precedence over account-only fallback.
+    pub fn snapshot_grouped(&mut self, jobs: &[(AgentKind, Option<Account>)], profiles: &crate::accounts::Accounts, projects: &[String], now: u64) -> UsageSnapshot {
+        let mut accounts = BTreeMap::new();
         let mut entries = BTreeMap::new();
-        for path in &self.active {
-            if let Some((_, _, parsed)) = self.files.get(path) {
-                for (i, entry) in parsed.entries.iter().enumerate() {
-                    collect_entry(&mut entries, entry, path, i);
+        let mut owners = BTreeMap::<String, groups::Owners>::new();
+        let mut all_paths = HashSet::new();
+        for (kind, account) in jobs {
+            self.active.clear();
+            let Some(usage) = self.usage(kind, account.as_ref(), now) else { continue };
+            let account = (kind.id.clone(), account.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| crate::accounts::DEFAULT.into()));
+            accounts.insert(account.clone(), usage);
+            for path in &self.active {
+                if let Some((_, _, parsed)) = self.files.get(path) {
+                    for (i, entry) in parsed.entries.iter().enumerate() {
+                        let owner = owners.entry(entry_key(entry, path, i)).or_default();
+                        owner.accounts.insert(account.clone());
+                        if let Some(cwd) = &entry.cwd { owner.folders.insert(cwd.clone()); }
+                        collect_entry(&mut entries, entry, path, i);
+                    }
                 }
             }
+            all_paths.extend(self.active.iter().cloned());
         }
-        UsageSnapshot { accounts, report: UsageReport::from_entries(entries.into_values(), now) }
+        self.active = all_paths;
+        let mut report = UsageReport::from_entries(entries.values().cloned(), now);
+        report.profiles = groups::group(entries, owners, profiles, projects, now);
+        UsageSnapshot { accounts, report }
     }
 
     /// `kind`'s usage on `account` (`None`: the user's own login) at `now`
@@ -197,10 +216,14 @@ impl UsageCache {
     }
 }
 
+fn entry_key(e: &Entry, path: &Path, index: usize) -> String {
+    e.key.clone().unwrap_or_else(|| format!("{}:{}:{index}", e.provider, path.display()))
+}
+
 /// A streamed reply may be recorded repeatedly, with fuller counts later.
 /// Merge its counters instead of charging each content block or keeping a partial one.
 fn collect_entry(entries: &mut BTreeMap<String, Entry>, e: &Entry, path: &Path, index: usize) {
-    let key = e.key.clone().unwrap_or_else(|| format!("{}:{}:{index}", e.provider, path.display()));
+    let key = entry_key(e, path, index);
     entries.entry(key).and_modify(|old| {
         old.at = old.at.min(e.at);
         old.tokens.input = old.tokens.input.max(e.tokens.input);
@@ -262,6 +285,7 @@ fn parse_claude(text: &str) -> Parsed {
             at,
             key: key.map(|key| format!("claude:{key}")),
             provider: "claude",
+            cwd: v.get("cwd").and_then(Value::as_str).map(String::from),
             model: msg.get("model").and_then(Value::as_str).filter(|m| !m.starts_with('<')).map(String::from),
             cache_write_long: usage.get("cache_creation").map(|c| num(c, "ephemeral_1h_input_tokens")).unwrap_or(0),
             tokens: Tokens {
@@ -280,6 +304,7 @@ fn parse_claude(text: &str) -> Parsed {
 fn parse_codex(text: &str) -> Parsed {
     let mut p = Parsed::default();
     let mut model = None;
+    let mut cwd = None;
     let mut session = None;
     let mut turn = None;
     let mut previous_total = None;
@@ -289,11 +314,13 @@ fn parse_codex(text: &str) -> Parsed {
         let Some(payload) = v.get("payload") else { continue };
         match v.get("type").and_then(Value::as_str) {
             Some("session_meta") => {
+                cwd = payload.get("cwd").and_then(Value::as_str).map(String::from);
                 session = payload.get("id").and_then(Value::as_str).map(String::from);
                 model = payload.get("model").and_then(Value::as_str).map(String::from);
                 continue;
             }
             Some("turn_context") => {
+                if let Some(folder) = payload.get("cwd").and_then(Value::as_str) { cwd = Some(folder.to_string()); }
                 model = payload.get("model").and_then(Value::as_str).map(String::from);
                 turn = payload.get("turn_id").and_then(Value::as_str).map(String::from);
                 continue;
@@ -322,6 +349,7 @@ fn parse_codex(text: &str) -> Parsed {
                 at,
                 key,
                 provider: "codex",
+                cwd: cwd.clone(),
                 model: payload.get("model").and_then(Value::as_str).map(String::from).or_else(|| model.clone()),
                 cache_write_long: num(last, "cache_write_12h_input_tokens"),
                 tokens: Tokens {
@@ -544,6 +572,64 @@ mod tests {
         assert_eq!(got.report.windows[1].tokens.input, 80, "cached input is not charged twice");
         assert_eq!(got.report.windows[1].unpriced_tokens, 0);
         assert!(got.report.windows[1].cost_usd > 0.);
+    }
+
+    #[test]
+    fn profile_snapshot_uses_recorded_projects_and_counts_aliases_once() {
+        use crate::accounts::{Accounts, Profile};
+        let tmp = TempDir::new("profile-usage");
+        let dir = tmp.path().join("logs");
+        std::fs::create_dir_all(dir.join("projects/demo")).unwrap();
+        let work = tmp.path().join("work");
+        let personal = work.join("nested");
+        let unassigned = work.join("unassigned");
+        let mut primary = account(&dir); primary.id = "primary".into();
+        let mut alias = primary.clone(); alias.id = "alias".into(); alias.dir = dir.join(".").to_string_lossy().into();
+        let accounts = Accounts {
+            accounts: vec![primary.clone(), alias.clone()],
+            profiles: vec![
+                Profile { id: "work".into(), name: "Work".into(), picks: [("claude".into(), "primary".into())].into(), ..Default::default() },
+                Profile { id: "personal".into(), name: "Personal".into(), picks: [("claude".into(), "alias".into())].into(), ..Default::default() },
+            ],
+            project_profiles: [(work.to_string_lossy().into(), "work".into()), (personal.to_string_lossy().into(), "personal".into())].into(),
+            ..Default::default()
+        };
+        let reply = |id: &str, cwd: Option<&Path>, model: &str| serde_json::json!({
+            "type": "assistant", "timestamp": "2026-10-23T20:00:00Z", "requestId": id, "cwd": cwd,
+            "message": {"id": id, "model": model, "usage": {"input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 20}}
+        }).to_string();
+        std::fs::write(dir.join("projects/demo/a.jsonl"), [
+            reply("one", Some(&work.join("src")), "claude-sonnet-4-6"),
+            reply("two", Some(&personal.join("src")), "claude-sonnet-4-6"),
+            reply("three", Some(&unassigned), "unknown"),
+            reply("four", None, "claude-sonnet-4-6"),
+        ].join("\n")).unwrap();
+        let jobs = [(kind("claude"), Some(primary)), (kind("claude"), Some(alias))];
+        let report = UsageCache::new().snapshot_grouped(&jobs, &accounts, &[unassigned.to_string_lossy().into()], NOW).report;
+        assert_eq!(report.windows[1].tokens.total(), 128, "canonical account aliases do not multiply usage");
+        assert_eq!(report.profiles.len(), 4, "Work, Personal, No profile and ambiguous shared use");
+        for id in ["profile:work", "profile:personal", "unassigned"] {
+            assert_eq!(report.profiles.iter().find(|p| p.id == id).unwrap().windows[1].tokens.total(), 32);
+        }
+        let shared = report.profiles.iter().find(|p| !p.shared.is_empty()).unwrap();
+        assert_eq!(shared.shared, ["Personal", "Work"]);
+        assert_eq!(report.profiles.iter().map(|p| p.windows[1].tokens.total()).sum::<u64>(), report.windows[1].tokens.total());
+        assert_eq!(report.profiles.iter().map(|p| p.windows[1].unpriced_tokens).sum::<u64>(), 32);
+        assert!((report.profiles.iter().map(|p| p.windows[1].cost_usd).sum::<f64>() - report.windows[1].cost_usd).abs() < 1e-12);
+    }
+
+    #[test]
+    fn codex_preserves_session_and_changed_turn_folders_for_profile_attribution() {
+        let token = |n| serde_json::json!({"type":"event_msg", "timestamp":"2026-10-23T20:00:00Z", "payload":{"type":"token_count", "info":{
+            "last_token_usage":{"input_tokens":n,"output_tokens":1}, "total_token_usage":{"input_tokens":n,"output_tokens":n}
+        }}}).to_string();
+        let parsed = parse_codex(&[
+            serde_json::json!({"type":"session_meta", "payload":{"id":"demo", "cwd":"/work/app"}}).to_string(),
+            serde_json::json!({"type":"turn_context", "payload":{"model":"gpt-6.1-sol"}}).to_string(), token(10),
+            serde_json::json!({"type":"turn_context", "payload":{"cwd":"/work/other", "model":"gpt-6.1-sol"}}).to_string(), token(20),
+        ].join("\n"));
+        assert_eq!(parsed.entries[0].cwd.as_deref(), Some("/work/app"));
+        assert_eq!(parsed.entries[1].cwd.as_deref(), Some("/work/other"));
     }
 
     #[test]
