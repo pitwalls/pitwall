@@ -1,6 +1,6 @@
 {
   "source": "https://pitwalls.github.io/pitwall-extensions/v1/index.json",
-  "checkedAt": "2026-11-30T16:49:27Z",
+  "checkedAt": "2026-12-01T21:12:11.129480Z",
   "extensions": [
     {
       "id": "agention",
@@ -58,7 +58,8 @@
       ],
       "guideUrl": "https://github.com/pitwalls/pitwall-agention#readme",
       "setupNote": "Requires Agention 0.9.0 (API 10) and an operator API key. Connect in Setup, then open the inbox. Passkeys, API keys, server drafts and device notifications use Agention’s web UI.",
-      "imagePath": "/extensions/media/agention/inbox"
+      "imagePath": "/extensions/media/agention/inbox",
+      "date": "2026-12-01"
     },
     {
       "id": "c4",
@@ -153,7 +154,8 @@
         "Explore Terraform resources grouped by module, with arrows pointing to dependencies.",
         "Zoom, pan, search and inspect resource identities in a native tile.",
         "Overlay a saved plan’s create, update, replace and destroy actions without displaying attribute values."
-      ]
+      ],
+      "date": "2026-12-01"
     }
   ]
 }
