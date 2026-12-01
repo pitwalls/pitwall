@@ -2,7 +2,7 @@
 
 All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org) from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/); see [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
 
-## Unreleased
+## [0.9.1](https://github.com/pitwalls/pitwall/releases/tag/v0.9.1) - 2026-12-01
 
 ### Highlights
 
@@ -10,7 +10,43 @@ All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org
 - Settings opens in the focused tile and swaps places without collapsing the layout.
 - Usage in the top and bottom bars is grouped by profile, with provider logos, compact quota meters and content-sized spacing. Accounts shows combined usage and API-equivalent cost estimates.
 - Extension installation reviews have clearer next steps, readable permission summaries and centered tile controls.
-- The website adds an extensions directory with search, categories and individual extension pages, plus clearer documentation navigation and search metadata.
+- Extension setup puts Enable and Open first. Optional permissions, agent settings and package details expand when needed, while unanswered permissions and failures stay visible.
+- Pitwall bundles the verified, signed Agention 4.0 extension, with guided connection setup and daily inbox workflows using Agention’s general API 10. It requires Agention server and plugins 0.9; existing settings, saved keys and extension data are retained.
+- The website adds an extensions directory with search, categories and individual extension pages, including the published Terraform Diagrams and Agention 4 releases, plus clearer documentation navigation and search metadata. Preview extensions explain how to include preview releases in Browse.
+
+### Features
+
+- **website:** Improve docs structure and preserve navigation ([`9568c21`](https://github.com/pitwalls/pitwall/commit/9568c21e5e29c4523e40e3df8ecfb09fc33262c9))
+- **app:** Summarize account usage and API-equivalent costs ([#193](https://github.com/pitwalls/pitwall/issues/193)) ([`d065f2d`](https://github.com/pitwalls/pitwall/commit/d065f2db065b81344518165e186a0448eb2a0621))
+- **app:** Show profile usage with logos and token-share bars ([#195](https://github.com/pitwalls/pitwall/issues/195)) ([`7c4bc3b`](https://github.com/pitwalls/pitwall/commit/7c4bc3bc3f6e2fb60e017dfd5878414e9447dd08))
+- **app:** Group bar usage by profile with compact meters ([#196](https://github.com/pitwalls/pitwall/issues/196)) ([`44a4f58`](https://github.com/pitwalls/pitwall/commit/44a4f580b464e2bc4dd6f91aa385b10c9c76bcd7))
+- **website:** Add an extension directory and search metadata ([#198](https://github.com/pitwalls/pitwall/issues/198)) ([`a608fb9`](https://github.com/pitwalls/pitwall/commit/a608fb94a6c306e07b981c80b9a6a38525c6a9fb))
+- **app:** Simplify extension setup and entry actions ([#201](https://github.com/pitwalls/pitwall/issues/201)) ([`4035bb3`](https://github.com/pitwalls/pitwall/commit/4035bb32c6c6ac7900e17c6c15e4a4c7343be5a5))
+- **app:** Bundle verified signed Agention 4.0 ([#203](https://github.com/pitwalls/pitwall/issues/203)) ([`3bce86d`](https://github.com/pitwalls/pitwall/commit/3bce86d34355dd8de0c6867fe85f76e696179208))
+- **website:** Showcase Terraform and Agention 4 extensions ([#202](https://github.com/pitwalls/pitwall/issues/202)) ([`d1ab020`](https://github.com/pitwalls/pitwall/commit/d1ab0207d956661fc910c9d0d631e17ba7a8d8e1))
+
+### Fixes
+
+- **website:** Keep deep docs anchors below the header ([`f260ca0`](https://github.com/pitwalls/pitwall/commit/f260ca0316564d20df1ee782a3925cdbeaf2134f))
+- **website:** Keep documentation table columns readable ([`5057748`](https://github.com/pitwalls/pitwall/commit/5057748cf4d724f254b809bbe9719b20c8dd2ea2))
+- **app:** Show readable extension permission summaries ([#189](https://github.com/pitwalls/pitwall/issues/189)) ([`e886995`](https://github.com/pitwalls/pitwall/commit/e88699529c83221048c53b626efa6df53501a8ef))
+- **app:** Make catalog installation review a clear next step ([#190](https://github.com/pitwalls/pitwall/issues/190)) ([`6815c9a`](https://github.com/pitwalls/pitwall/commit/6815c9aa55d4f34e7a52a15def0546dd2a473bca))
+- **app:** Center icons in extension tile buttons ([#191](https://github.com/pitwalls/pitwall/issues/191)) ([`c6a1e76`](https://github.com/pitwalls/pitwall/commit/c6a1e76270689d931cabeefb24228e5c729952e1))
+- **app:** Open Settings in the focused tile ([#192](https://github.com/pitwalls/pitwall/issues/192)) ([`f8c9400`](https://github.com/pitwalls/pitwall/commit/f8c94005ec3179457975a24b38b70427024cfd7d))
+- **app:** Swap Settings tiles without collapsing their slots ([#194](https://github.com/pitwalls/pitwall/issues/194)) ([`3fed605`](https://github.com/pitwalls/pitwall/commit/3fed6050f2ea27e3f863293928970d671b78124d))
+- **app:** Remove excess spacing from profile usage bars ([#197](https://github.com/pitwalls/pitwall/issues/197)) ([`94a4135`](https://github.com/pitwalls/pitwall/commit/94a4135d260719a95e98fb0466ae78cd42a2027c))
+- **core:** Skip broken Windows Claude launchers ([#199](https://github.com/pitwalls/pitwall/issues/199)) ([`cd80917`](https://github.com/pitwalls/pitwall/commit/cd809177af53d34af5ecf752e6facc56e1e4d338))
+
+### Documentation
+
+- **release:** Record published 0.9 host and signed packages ([`9e266eb`](https://github.com/pitwalls/pitwall/commit/9e266eb678c53832877266b36776735c50a2fb13))
+- **release:** Verify live catalog and released host Browse ([`e9729f7`](https://github.com/pitwalls/pitwall/commit/e9729f7836a1026be6e7ca418f4b61b2459078ff))
+- **release:** Highlight the 0.9.1 desktop fixes ([`7c3ca9d`](https://github.com/pitwalls/pitwall/commit/7c3ca9d098c3ecd3bdfbddc82348b3c75d3c55c3))
+
+### Tests
+
+- **website:** Cover native fragment history restoration ([`83442e3`](https://github.com/pitwalls/pitwall/commit/83442e3e668df2938ba8bedb09959df7d567b9e3))
+
 
 ## [0.9.0](https://github.com/pitwalls/pitwall/releases/tag/v0.9.0) - 2026-11-29
 
