@@ -268,7 +268,9 @@ fn the_detail_page_has_everything_about_it(cx: &mut TestAppContext) {
     open_settings(&view, cx);
     click(cx, "extension-details-hello");
     assert_eq!(state(&view, cx).1.as_deref(), Some("hello"));
-    // Its card, unfolded, with its switch and its footer (Remove …).
+    assert!(!drawn(cx, "extension-readme"), "setup starts without long metadata");
+    click(cx, "extension-about-hello");
+    // Details remain available with its switch and its footer (Remove …).
     for id in ["extension-card-hello", "extension-switch-hello", "extension-remove-hello", "extension-trust-hello", "extension-readme", "extension-screenshots", "extension-detail-permissions", "extension-adds-hello", "extension-detail-versions", "extension-detail-licence", "extension-licence-open-hello"] {
         assert!(drawn(cx, id), "{id} isn't drawn");
     }
@@ -276,7 +278,10 @@ fn the_detail_page_has_everything_about_it(cx: &mut TestAppContext) {
     // Turned on, its permissions have switches on the card.
     click(cx, "extension-switch-hello");
     click(cx, "extension-permissions-on-hello");
-    assert!(drawn(cx, "extension-agents-hello"), "agent tools and their switches");
+    assert!(drawn(cx, "extension-open-hello-main"), "the extension has a direct Open action");
+    assert!(!drawn(cx, "extension-agents-hello"), "optional agent controls start collapsed");
+    click(cx, "extension-manage-hello");
+    assert!(drawn(cx, "extension-agents-hello"), "agent tools and their switches remain available");
     assert!(!drawn(cx, "extension-detail-permissions"), "on: the card has them");
     click(cx, "extension-detail-back");
     assert_eq!(state(&view, cx).1, None);
@@ -284,7 +289,9 @@ fn the_detail_page_has_everything_about_it(cx: &mut TestAppContext) {
     // An agent's show_settings naming it opens its page.
     view.update(cx, |v, cx| v.open_extension("c4", cx));
     assert_eq!(state(&view, cx).1.as_deref(), Some("c4"));
-    assert!(drawn(cx, "extension-readme"), "C4's README");
+    assert!(!drawn(cx, "extension-readme"));
+    click(cx, "extension-about-c4");
+    assert!(drawn(cx, "extension-readme"), "C4's README stays available");
 }
 
 #[gpui::test]
@@ -424,6 +431,7 @@ fn the_detail_page_shows_its_listing_media(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
     open_settings(&view, cx);
     click(cx, "extension-details-hello");
+    click(cx, "extension-about-hello");
     until(cx, "its README", |cx| cx.debug_bounds("md-image").is_some());
     for id in ["extension-detail-facts", "extension-screenshots", "extension-shot-0", "md-image", "md-image-link", "md-image-refused", "extension-homepage-hello"] {
         assert!(drawn(cx, id), "{id} isn't drawn");
@@ -547,6 +555,8 @@ fn the_extensions_surface_is_two_columns_when_wide(cx: &mut TestAppContext) {
     click(cx, "extension-row-hello");
     assert_eq!(state(&view, cx).1.as_deref(), Some("hello"));
     assert!(drawn(cx, "extension-row-c4"), "the list stays");
+    assert!(!drawn(cx, "extension-detail-permissions"), "details start collapsed");
+    click(cx, "extension-about-hello");
     assert!(drawn(cx, "extension-detail-permissions"));
 
     // Narrow: one column, the page alone as in Settings.
@@ -589,4 +599,66 @@ fn the_dialog_is_sized_to_the_window() {
     assert_eq!(fit_size((1000., 700.), (2000., 1400.)), (1000., 700.));
     // A window smaller than the smallest dialog: the smallest.
     assert_eq!(fit_size((1000., 700.), (600., 400.)), (MIN_WIDTH, MIN_HEIGHT));
+}
+
+#[gpui::test]
+fn installed_extension_starts_with_enable_and_open_then_optional_controls(cx: &mut TestAppContext) {
+    let temp = TempDir::new("extension-onboarding");
+    let root = temp.path().join("data");
+    installed(&root.join("extensions"), None);
+    init(&root, cx);
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    click(cx, "extension-details-hello");
+    assert!(drawn(cx, "extension-enable-hello"));
+    assert!(!drawn(cx, "extension-readme"));
+    click(cx, "extension-about-hello");
+    assert!(drawn(cx, "extension-readme"));
+    click(cx, "extension-about-hello");
+    assert!(!drawn(cx, "extension-readme"));
+    assert!(!drawn(cx, "extension-setup-hello"), "disabled extensions do not show a loading setup frame");
+    assert!(!drawn(cx, "extension-open-hello-main"));
+    click(cx, "extension-enable-hello");
+    assert!(drawn(cx, "extension-permissions-on-hello"), "Enable still requires the host permission review");
+    assert!(!cx.update(|_, cx| crate::ui_state::get(cx).extension_on("hello")));
+    click(cx, "extension-permissions-on-hello");
+    assert!(drawn(cx, "extension-open-hello-main"));
+    assert!(drawn(cx, "extension-manage-hello"));
+    assert!(!drawn(cx, "extension-agents-hello"));
+    let prefs = cx.update(|_, cx| serde_json::to_value(crate::ui_state::get(cx).extension("hello")).unwrap());
+    click(cx, "extension-manage-hello");
+    assert!(drawn(cx, "extension-agents-hello"));
+    click(cx, "extension-manage-hello");
+    assert!(!drawn(cx, "extension-agents-hello"));
+    assert!(drawn(cx, "extension-open-hello-main"));
+    assert_eq!(prefs, cx.update(|_, cx| serde_json::to_value(crate::ui_state::get(cx).extension("hello")).unwrap()), "opening management changes no permission or agent preference");
+    for width in [640., 900., 1280.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        frame(cx);
+        let card = cx.debug_bounds("extension-card-hello").unwrap();
+        for key in ["extension-open-hello-main", "extension-open-hello-second", "extension-open-hello-gallery"] {
+            let button = cx.debug_bounds(key).unwrap();
+            assert!(button.left() >= card.left() && button.right() <= card.right(), "{key} stays inside the card at {width}px: {button:?} {card:?}");
+        }
+    }
+}
+
+#[gpui::test]
+fn unanswered_extension_permissions_stay_visible_without_opening_management(cx: &mut TestAppContext) {
+    let temp = TempDir::new("extension-pending-permission");
+    let root = temp.path().join("data");
+    installed(&root.join("extensions"), None);
+    let file = root.join("extensions/hello/extension.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    manifest["permissions"]["notify"] = serde_json::json!({"reason":"Notify when the example finishes"});
+    std::fs::write(file, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    init(&root, cx);
+    cx.update(|cx| crate::ui_state::update(cx, |u| *u = u.clone().set_extension("hello", true)));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    click(cx, "extension-details-hello");
+    assert!(drawn(cx, "extension-permissions"), "unanswered access is not hidden as optional settings");
+    assert!(drawn(cx, "extension-permission-allow-hello-notify"));
+    assert!(!drawn(cx, "extension-agents-hello"));
+    assert!(drawn(cx, "extension-open-hello-main"));
 }

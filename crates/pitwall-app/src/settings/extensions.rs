@@ -50,6 +50,7 @@ use page::Tab;
 mod service_ui;
 mod programs_ui;
 mod setup_ui;
+mod onboarding_ui;
 #[cfg(test)]
 mod setup_tests;
 #[cfg(test)]
@@ -61,7 +62,7 @@ pub use service_ui::ServiceFacts;
 
 /// The page's intro: both kinds of extension, and that installing runs
 /// nothing.
-pub const INTRO: &str = "Extensions add tiles, inboxes, or both. A tile runs sandboxed, and Pitwall draws it. An inbox brings questions from your agents' tools, from a program that runs only while the extension is on. Installing one turns nothing on; one you got elsewhere goes in the extensions folder (Open folder).";
+pub const INTRO: &str = "Add tools beside your agents. Install an extension, review its permissions, then enable it when you're ready.";
 
 /// The page's own state.
 #[derive(Default)]
@@ -90,6 +91,10 @@ pub struct Section {
     failed: HashMap<String, String>,
     /// Cards the user folded or unfolded (else: open while on).
     open: HashMap<String, bool>,
+    /// Optional access/integration controls expanded on an extension detail page.
+    manage: HashSet<String>,
+    /// Supplemental installed-extension metadata expanded by the user.
+    about: HashSet<String>,
     /// "What this extension does on your computer" unfolded.
     disclosed: HashSet<String>,
     /// The connection each card shows (else its default, else its first).
@@ -704,9 +709,14 @@ impl SettingsView {
         // saying so (ui.md §3.12).
         let setup = m.contributes.setup.is_some();
         let asked_here = self.exts.asking.as_ref().is_some_and(|(e, _)| *e == m.id);
+        if detail && !asked_here {
+            card = card.children(self.onboarding_actions(ui, &m, on, cx));
+        }
         if open && setup && !asked_here {
-            if detail {
+            if detail && on {
                 card = card.children(self.setup_frame(ui, &m, cx));
+            } else if detail {
+                self.let_go_setup(None);
             } else if on {
                 card = card.child(self.setup_on_page(ui, &m, cx));
             }
@@ -735,12 +745,19 @@ impl SettingsView {
                 }
             }
             if on {
-                card = card.children(self.permissions_view(ui, &m, cx));
-                card = card.children(self.programs_view(ui, &m, cx));
-                card = card.children(self.agent_tiles_view(ui, &m, cx));
-                card = card.children(Self::projects_view(ui, &m, cx));
-                card = card.children(Self::contributions(ui, &m).map(|d| d.pt(px(10.)).border_t_1().border_color(ui.t.line)));
-                card = card.children(Self::toolbar_row(ui, &m, cx));
+                // Outstanding decisions stay visible; the usual setup does not
+                // need the already answered access and integration controls.
+                let pending = !pitwall_core::extensions::permissions::undecided(&m, &crate::ui_state::get(cx).extension(&m.id).grants).is_empty();
+                let managed = !detail || self.exts.manage.contains(&m.id);
+                if detail { card = card.child(self.management_toggle(ui, &m, managed, cx)); }
+                if pending || managed { card = card.children(self.permissions_view(ui, &m, cx)); }
+                if managed {
+                    card = card.children(self.programs_view(ui, &m, cx));
+                    card = card.children(self.agent_tiles_view(ui, &m, cx));
+                    card = card.children(Self::projects_view(ui, &m, cx));
+                    card = card.children(Self::contributions(ui, &m).map(|d| d.pt(px(10.)).border_t_1().border_color(ui.t.line)));
+                    card = card.children(Self::toolbar_row(ui, &m, cx));
+                }
             } else if asked_here {
                 // The permission screen above says it all.
             } else if setup && detail {

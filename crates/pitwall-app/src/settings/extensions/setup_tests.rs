@@ -2,7 +2,7 @@
 //! §3.12), headless (GPUI's test platform), with the tile host's hello
 //! fixture, whose manifest names one: drawn by its component between the
 //! header and the permissions, in place of the form drawn from the
-//! manifest; a skeleton while it is off; "Setup stopped" with Restart
+//! manifest; an Enable action while it is off; "Setup stopped" with Restart
 //! after its component stops; let go when the page closes. The same
 //! extension without a Setup view keeps its generated form.
 
@@ -93,7 +93,7 @@ fn drawn(v: &Entity<SettingsView>, text: &str, cx: &mut VisualTestContext) -> bo
 }
 
 /// Its page: the header, its Setup view drawn by its component, then the
-/// permissions; no form drawn from the manifest. Off: a skeleton, and
+/// permissions; no form drawn from the manifest. Off: an Enable action, and
 /// nothing held; back to the list: let go.
 #[gpui::test]
 fn the_setup_view_shows_on_its_page(cx: &mut TestAppContext) {
@@ -108,6 +108,10 @@ fn the_setup_view_shows_on_its_page(cx: &mut TestAppContext) {
     assert_eq!(held(&v, cx).map(|(id, t)| (id, t.read_with(cx, |t, _| t.tile().to_string()))), Some(("hello".into(), "setup".into())));
     assert!(cx.debug_bounds("extension-setup-skeleton").is_none());
     assert!(cx.debug_bounds("extension-checklist").is_none(), "no form drawn from the manifest");
+    assert!(cx.debug_bounds("extension-permissions").is_none(), "answered controls start collapsed");
+    let manage = cx.debug_bounds("extension-manage-hello").unwrap();
+    cx.simulate_click(manage.center(), gpui::Modifiers::none());
+    frame(cx);
     let setup = cx.debug_bounds("extension-setup-hello").unwrap();
     let perms = cx.debug_bounds("extension-permissions").expect("its permissions");
     let card = cx.debug_bounds("extension-card-hello").unwrap();
@@ -115,9 +119,10 @@ fn the_setup_view_shows_on_its_page(cx: &mut TestAppContext) {
     // Its height is its content's.
     assert!(f32::from(setup.size.height) < super::setup_ui::SETUP_MAX_HEIGHT, "{setup:?}");
     assert!(f32::from(setup.size.height) > 60., "{setup:?}");
-    // Off: a skeleton; its component let go.
+    // Off: the explicit Enable action; its component let go.
     cx.update(|_, cx| crate::ui_state::update(cx, |u| *u = std::mem::take(u).set_extension("hello", false)));
-    until(cx, "the skeleton", |cx| cx.debug_bounds("extension-setup-skeleton").is_some());
+    until(cx, "the Enable action", |cx| cx.debug_bounds("extension-enable-hello").is_some());
+    assert!(cx.debug_bounds("extension-setup-skeleton").is_none(), "not loading while disabled");
     assert!(held(&v, cx).is_none());
     // On again: drawn again; back to the list, let go.
     cx.update(|_, cx| crate::ui_state::update(cx, |u| *u = std::mem::take(u).set_extension("hello", true)));
@@ -192,6 +197,10 @@ fn without_a_setup_view_the_page_keeps_its_form(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("extension-card-plain").is_some());
     assert!(cx.debug_bounds("extension-setup-plain").is_none());
     assert!(cx.debug_bounds("extension-checklist").is_some(), "its generated form");
+    assert!(cx.debug_bounds("extension-permissions").is_none(), "optional controls start collapsed");
+    let manage = cx.debug_bounds("extension-manage-plain").unwrap();
+    cx.simulate_click(manage.center(), gpui::Modifiers::none());
+    frame(cx);
     assert!(cx.debug_bounds("extension-permissions").is_some());
     assert!(held(&v, cx).is_none());
 }

@@ -1,7 +1,7 @@
 //! Screenshots of an extension's page with its Setup view (docs/spec/
 //! tile-sdk/ui.md §3.12), headless (GPUI's test platform, no window
 //! shown), dark and light, in the Extensions tile: the hello fixture's
-//! page with its Setup view drawn, its skeleton while it is off, "Setup
+//! page with its Setup view drawn, its Enable action while it is off, "Setup
 //! stopped", and the same extension without a Setup view (header and
 //! permissions, with the form drawn from its manifest until 8c4). Run by
 //! hand:
@@ -140,7 +140,7 @@ fn setup_shots() {
     cx.update(|cx| crate::tiles::tiles(cx).update(cx, |t, cx| t.restart("hello", cx)));
     settle(&mut cx, "its Setup view again", &mut |cx| drawn(cx, &settings));
 
-    // Off: the skeleton.
+    // Off: the Enable action.
     cx.update(|cx| crate::ui_state::update(cx, |s| *s = s.clone().set_extension("hello", false)));
     settle(&mut cx, "let go", &mut |cx| settings.read(cx).setup_view_shown().is_none());
     shoot(&mut cx, "off");
