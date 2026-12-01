@@ -276,7 +276,10 @@ fn the_detail_page_has_everything_about_it(cx: &mut TestAppContext) {
     // Turned on, its permissions have switches on the card.
     click(cx, "extension-switch-hello");
     click(cx, "extension-permissions-on-hello");
-    assert!(drawn(cx, "extension-agents-hello"), "agent tools and their switches");
+    assert!(drawn(cx, "extension-open-hello-main"), "the extension has a direct Open action");
+    assert!(!drawn(cx, "extension-agents-hello"), "optional agent controls start collapsed");
+    click(cx, "extension-manage-hello");
+    assert!(drawn(cx, "extension-agents-hello"), "agent tools and their switches remain available");
     assert!(!drawn(cx, "extension-detail-permissions"), "on: the card has them");
     click(cx, "extension-detail-back");
     assert_eq!(state(&view, cx).1, None);
@@ -589,4 +592,52 @@ fn the_dialog_is_sized_to_the_window() {
     assert_eq!(fit_size((1000., 700.), (2000., 1400.)), (1000., 700.));
     // A window smaller than the smallest dialog: the smallest.
     assert_eq!(fit_size((1000., 700.), (600., 400.)), (MIN_WIDTH, MIN_HEIGHT));
+}
+
+#[gpui::test]
+fn installed_extension_starts_with_enable_and_open_then_optional_controls(cx: &mut TestAppContext) {
+    let temp = TempDir::new("extension-onboarding");
+    let root = temp.path().join("data");
+    installed(&root.join("extensions"), None);
+    init(&root, cx);
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    click(cx, "extension-details-hello");
+    assert!(drawn(cx, "extension-enable-hello"));
+    assert!(!drawn(cx, "extension-setup-hello"), "disabled extensions do not show a loading setup frame");
+    assert!(!drawn(cx, "extension-open-hello-main"));
+    click(cx, "extension-enable-hello");
+    assert!(drawn(cx, "extension-permissions-on-hello"), "Enable still requires the host permission review");
+    assert!(!cx.update(|_, cx| crate::ui_state::get(cx).extension_on("hello")));
+    click(cx, "extension-permissions-on-hello");
+    assert!(drawn(cx, "extension-open-hello-main"));
+    assert!(drawn(cx, "extension-manage-hello"));
+    assert!(!drawn(cx, "extension-agents-hello"));
+    let prefs = cx.update(|_, cx| serde_json::to_value(crate::ui_state::get(cx).extension("hello")).unwrap());
+    click(cx, "extension-manage-hello");
+    assert!(drawn(cx, "extension-agents-hello"));
+    click(cx, "extension-manage-hello");
+    assert!(!drawn(cx, "extension-agents-hello"));
+    assert!(drawn(cx, "extension-open-hello-main"));
+    assert_eq!(prefs, cx.update(|_, cx| serde_json::to_value(crate::ui_state::get(cx).extension("hello")).unwrap()), "opening management changes no permission or agent preference");
+}
+
+#[gpui::test]
+fn unanswered_extension_permissions_stay_visible_without_opening_management(cx: &mut TestAppContext) {
+    let temp = TempDir::new("extension-pending-permission");
+    let root = temp.path().join("data");
+    installed(&root.join("extensions"), None);
+    let file = root.join("extensions/hello/extension.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    manifest["permissions"]["notify"] = serde_json::json!({"reason":"Notify when the example finishes"});
+    std::fs::write(file, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    init(&root, cx);
+    cx.update(|cx| crate::ui_state::update(cx, |u| *u = u.clone().set_extension("hello", true)));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    click(cx, "extension-details-hello");
+    assert!(drawn(cx, "extension-permissions"), "unanswered access is not hidden as optional settings");
+    assert!(drawn(cx, "extension-permission-allow-hello-notify"));
+    assert!(!drawn(cx, "extension-agents-hello"));
+    assert!(drawn(cx, "extension-open-hello-main"));
 }

@@ -67,3 +67,12 @@ Until Browse opens to everyone, set `PITWALL_EXTENSION_INDEX` to an index's http
 ## Narrow
 
 ![The Extensions tile, narrow, dark](images/settings/extensions-page-narrow-dark.png) ![The Extensions tile, narrow, light](images/settings/extensions-page-narrow-light.png)
+
+## Getting started after installation
+
+Open the installed extension’s page and choose **Enable extension**. Pitwall
+shows its permission review before it runs. Once enabled, its setup view (when
+needed) stays at the top, with direct **Open** buttons for its tiles.
+**Permissions and agent settings** expands optional access, agent integration,
+project and program controls. New unanswered permissions and errors stay visible
+without expanding that section. Expanding it changes no grants or settings.

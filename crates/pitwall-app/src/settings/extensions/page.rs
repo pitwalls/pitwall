@@ -1139,7 +1139,7 @@ impl SettingsView {
         }
         // While it is off its card is folded to its switch: what it asks
         // for and adds are said here (on, the card has them).
-        if !on {
+        if !on && !self.exts.asking.as_ref().is_some_and(|(ext, _)| *ext == m.id) {
             let m2 = m.clone();
             v.push(Part::section(("ext-detail-off", m.id.clone()), move |s, ui, _, cx| s.off_facts(ui, &m2, cx).into_any_element()));
         }
