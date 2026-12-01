@@ -70,7 +70,7 @@ pub(crate) fn usable(path: &Path) -> bool {
         .unwrap_or_default();
     match ext.as_str() {
         "exe" | "com" => native_image(path),
-        "cmd" | "bat" => {
+        "cmd" | "bat" | "ps1" => {
             // npm's launcher forwards directly to this package-relative image.
             // Old Node/cli.js shims and unrelated command scripts stay valid.
             let name = path
@@ -90,7 +90,7 @@ pub(crate) fn usable(path: &Path) -> bool {
                 .replace('/', "\\")
                 .to_ascii_lowercase();
             if text.contains("@anthropic-ai\\claude-code\\bin\\claude.exe")
-                && (text.contains("%dp0%") || text.contains("%~dp0"))
+                && (text.contains("%dp0%") || text.contains("%~dp0") || text.contains("$basedir"))
             {
                 return path.parent().is_some_and(|root| {
                     native_image(
@@ -192,6 +192,23 @@ mod tests {
         )
         .unwrap();
         assert!(usable(&cmd));
+        let ps1 = dir.path().join("claude.ps1");
+        std::fs::write(
+            &ps1,
+            r#"& "$basedir/node_modules/@anthropic-ai/claude-code/bin/claude.exe" $args"#,
+        )
+        .unwrap();
+        assert!(!usable(&ps1));
+        std::fs::write(&target, "native binary not installed").unwrap();
+        assert!(!usable(&ps1));
+        image(&target);
+        assert!(usable(&ps1));
+        std::fs::write(
+            &ps1,
+            r#"& node "$basedir/node_modules/@anthropic-ai/claude-code/cli.js" $args"#,
+        )
+        .unwrap();
+        assert!(usable(&ps1));
     }
 
     #[test]

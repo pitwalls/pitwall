@@ -106,7 +106,9 @@ pub fn usable_program(path: &Path, flavor: crate::shell::Flavor) -> bool {
         // we can read, including a known .exe or npm shim that became broken.
         return !path.is_file() || super::windows_launchers::usable(path);
     }
-    is_executable(path) && super::windows_launchers::usable(path)
+    let powershell_script = flavor == crate::shell::Flavor::PowerShell
+        && path.is_file() && path.extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("ps1"));
+    (is_executable(path) || powershell_script) && super::windows_launchers::usable(path)
 }
 
 /// Windows has no executable bit. (Tests use it on every OS.)
@@ -282,15 +284,18 @@ pub fn on_path(_program: &str, _path: &str) -> Option<String> {
 /// what Windows can start directly (`.exe`, `.cmd`, …) over extensionless
 /// npm shims meant for bash.
 pub fn which(program: &str) -> Option<String> {
+    let flavor = crate::shell::LoginShell::current().flavor;
     if program.contains(['\\', '/']) {
-        return executable_candidates(Path::new(program)).into_iter().find(|p| usable_program(p, crate::shell::Flavor::PowerShell)).map(|p| p.to_string_lossy().into_owned());
+        return executable_candidates(Path::new(program)).into_iter().find(|p| usable_program(p, flavor)).map(|p| p.to_string_lossy().into_owned());
     }
     let path = fresh_path();
     let out = LocalExec.run(&Cmd::new(&["where.exe", program]).env(&[("PATH", &path)]).timeout(Duration::from_secs(10))).ok()?;
     if !out.ok() {
         return None;
     }
-    super::windows_launchers::pick_where(&out.stdout_text(), &path_exts())
+    let mut exts = path_exts();
+    if flavor == crate::shell::Flavor::PowerShell { exts.push(".ps1".into()); }
+    super::windows_launchers::pick_where(&out.stdout_text(), &exts)
 }
 
 /// Pin a built-in's actual launch to the same validated candidate discovery
@@ -567,6 +572,9 @@ mod tests {
         std::fs::write(&script, "#!/bin/sh\nnode cli.js \"$@\"\n").unwrap();
         assert!(usable_program(&script, Flavor::Posix));
         assert!(!usable_program(&script, Flavor::PowerShell));
+        let ps1 = dir.path().join("wrapper.ps1");
+        std::fs::write(&ps1, "Write-Output ready").unwrap();
+        assert!(usable_program(&ps1, Flavor::PowerShell));
         let stub = dir.path().join("claude.exe");
         std::fs::write(&stub, "native binary not installed").unwrap();
         assert!(!usable_program(&stub, Flavor::Posix));
