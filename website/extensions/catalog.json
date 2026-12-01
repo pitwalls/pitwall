@@ -1,0 +1,124 @@
+{
+  "source": "https://pitwalls.github.io/pitwall-extensions/v1/index.json",
+  "checkedAt": "2026-11-30T16:49:27Z",
+  "extensions": [
+    {
+      "id": "agention",
+      "name": "Agention",
+      "description": "Your coding agents’ questions, replies and server setup in one inbox",
+      "tagline": "Questions from every agent, answered in one place",
+      "repository": "https://github.com/pitwalls/pitwall-agention",
+      "license": "Apache-2.0",
+      "permissions": [
+        {
+          "name": "agents.env",
+          "reason": "So the plugin in newly started agents finds this server and uses its own project and session identity"
+        },
+        {
+          "name": "agents.read",
+          "reason": "To put questions and counts on the right agent"
+        },
+        {
+          "name": "net",
+          "reason": "To read threads and send your answers to your server",
+          "hosts": [
+            "{setting:server}"
+          ]
+        },
+        {
+          "name": "programs",
+          "reason": "To install and run the local Agention server and manage the agent plugins you choose; every exact command asks first"
+        },
+        {
+          "name": "shortcut",
+          "reason": "To open your inbox with ⌘⇧U"
+        },
+        {
+          "name": "show.browser",
+          "reason": "To open your server’s sign-in and API key pages in your browser"
+        }
+      ],
+      "version": "3.0.0",
+      "requires": ">=0.9.0",
+      "date": "2026-11-30",
+      "image": "agention-inbox",
+      "guide": "agention-answer-your-agents-in-one-inbox",
+      "category": "Monitoring",
+      "features": [
+        "Read questions and replies grouped by agent and session.",
+        "Answer with a suggestion or your own words.",
+        "Connect your Agention server through secure host-owned settings."
+      ]
+    },
+    {
+      "id": "c4",
+      "name": "C4 diagrams",
+      "description": "C4 diagrams your agents draw and your docs hold, shown next to their terminal, with click to zoom",
+      "tagline": "Architecture diagrams your agents draw",
+      "repository": "https://github.com/pitwalls/pitwall-c4",
+      "license": "Apache-2.0",
+      "permissions": [
+        {
+          "name": "files.read",
+          "reason": "To draw the Mermaid diagrams in your project's docs and redraw them when a doc changes"
+        },
+        {
+          "name": "show",
+          "reason": "To open a diagram's doc at its line in Pitwall's editor"
+        }
+      ],
+      "version": "0.1.0",
+      "requires": ">=0.9.0",
+      "date": "2026-11-30",
+      "image": "c4-drawn",
+      "guide": "c4-diagrams-ask-an-agent-to-draw-it",
+      "category": "Diagrams",
+      "features": [
+        "Ask an agent to draw architecture beside its terminal.",
+        "Zoom, pan and follow links into more detailed diagrams.",
+        "Compare changes when an agent updates the diagram."
+      ]
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "description": "Plain-text notes beside your agents, in your project or private, saved as you type",
+      "tagline": "Notes beside your agents, sent when you're ready",
+      "repository": "https://github.com/pitwalls/pitwall-notes",
+      "license": "Apache-2.0",
+      "permissions": [
+        {
+          "name": "agents.queue",
+          "reason": "To put a note in an agent's Next up, waiting for your Send"
+        },
+        {
+          "name": "agents.read",
+          "reason": "To list the agents you can send a note to"
+        },
+        {
+          "name": "files.read",
+          "reason": "To list and read notes in the projects you choose"
+        },
+        {
+          "name": "files.write",
+          "reason": "To save notes in the notes/ folder of the projects you choose"
+        },
+        {
+          "name": "show",
+          "reason": "To open a project note in Pitwall's editor"
+        }
+      ],
+      "version": "0.1.0",
+      "requires": ">=0.9.0",
+      "date": "2026-11-30",
+      "image": "notes-send",
+      "guide": "notes-send-a-note-to-an-agent",
+      "category": "Productivity",
+      "features": [
+        "Keep private notes in your workspace.",
+        "Edit plain text and switch to a rendered preview.",
+        "Queue a selection, section or note in an agent’s Next up."
+      ]
+    }
+  ]
+}

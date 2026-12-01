@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { renderExtensions, writeExtensionPages, extensionSchema, extensionSocialImage } from "./scripts/extensions.mjs";
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { REPO_URL, PAGES_URL, RELEASES_URL, RELEASE_API_URL, COMMUNITY_URL, NEW_LABEL } from "./site.config.js";
@@ -139,7 +140,8 @@ function seo() {
         if (!title || !description) throw new Error(`${ctx.path}: needs a <title> and a meta description`);
         const notFound = path === NOT_FOUND;
         const url = absolute(path);
-        const image = absolute(OG_IMAGE.path);
+        const socialImage = extensionSocialImage(path) ?? OG_IMAGE;
+        const image = absolute(socialImage.path);
         const tags = [
           notFound ? `<meta name="robots" content="noindex" />` : `<link rel="canonical" href="${url}" />`,
           `<meta name="theme-color" content="#0a0b0d" media="(prefers-color-scheme: dark)" />`,
@@ -151,14 +153,14 @@ function seo() {
           ...(notFound ? [] : [`<meta property="og:url" content="${url}" />`]),
           `<meta property="og:image" content="${image}" />`,
           `<meta property="og:image:type" content="image/png" />`,
-          `<meta property="og:image:width" content="${OG_IMAGE.width}" />`,
-          `<meta property="og:image:height" content="${OG_IMAGE.height}" />`,
-          `<meta property="og:image:alt" content="${attr(OG_IMAGE.alt)}" />`,
+          `<meta property="og:image:width" content="${socialImage.width}" />`,
+          `<meta property="og:image:height" content="${socialImage.height}" />`,
+          `<meta property="og:image:alt" content="${attr(socialImage.alt)}" />`,
           `<meta name="twitter:card" content="summary_large_image" />`,
           `<meta name="twitter:title" content="${title}" />`,
           `<meta name="twitter:description" content="${description}" />`,
           `<meta name="twitter:image" content="${image}" />`,
-          `<meta name="twitter:image:alt" content="${attr(OG_IMAGE.alt)}" />`,
+          `<meta name="twitter:image:alt" content="${attr(socialImage.alt)}" />`,
         ];
         if (path === "") {
           const app = {
@@ -174,10 +176,13 @@ function seo() {
             downloadUrl: absolute("download/"),
             image,
             codeRepository: REPO_URL,
+            featureList: ["Coding agent terminals", "Code review", "Files and web previews", "Native extensions"],
           };
           const json = JSON.stringify(app, null, 2).replace(/</g, "\\u003c").replace(/\n/g, "\n  ");
           tags.push(`<script type="application/ld+json">\n  ${json}\n  </script>`);
         }
+        const schema = extensionSchema(path, PAGES_URL);
+        if (schema) tags.push(`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, "\\u003c")}</script>`);
         return html.replace(/(<meta name="description"[^>]*>)/, `$1\n  ${tags.join("\n  ")}`);
       },
     },
@@ -215,13 +220,15 @@ function fontLicenses() {
 // `--base` (see scripts/build.mjs); it defaults to "/".
 export default defineConfig({
   server: { port: 4321 },
-  plugins: [markdownPages(), seo(), siteLinks(), fontLicenses()],
+  plugins: [markdownPages(), { name: "pitwall-extension-pages", transformIndexHtml: { order: "pre", handler: (html) => reserveDocImageSpace(renderExtensions(html)) } }, seo(), siteLinks(), fontLicenses()],
   build: {
     outDir: "dist",
     rollupOptions: {
       input: {
         index: resolve(import.meta.dirname, "index.html"),
         download: resolve(import.meta.dirname, "download/index.html"),
+        extensiondirectory: resolve(import.meta.dirname, "extensions/index.html"),
+        ...writeExtensionPages(),
         docs: resolve(import.meta.dirname, "docs/index.html"),
         quickstart: resolve(import.meta.dirname, "docs/quick-start/index.html"),
         cli: resolve(import.meta.dirname, "docs/cli/index.html"),

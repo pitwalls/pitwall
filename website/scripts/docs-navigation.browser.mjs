@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { open } from "./cdp.mjs";
+import { verifyExtensions } from "./browser-extensions.mjs";
 import { verifyDocsTables } from "./browser-docs-tables.mjs";
 
 const site = resolve(import.meta.dirname, "..");
@@ -308,6 +309,8 @@ try {
   passed("leaving docs uses native navigation and keeps the marketing page functional");
 
   await verifyDocsTables({ b, dist, base, origin, until, passed, screenshots });
+
+  await verifyExtensions({ b, dist, base, origin, until, passed, screenshots });
 
   await b.s("Emulation.setScriptExecutionDisabled", { value: true });
   await b.s("Page.navigate", { url: url("quick-start/") });

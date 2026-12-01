@@ -48,7 +48,7 @@ image is rendered by `node scripts/og-image.mjs` (headless Chrome, demo content 
 ## Layout
 
 ```
-index.html                    landing: hero, demo with tabs, features carousel, details, download / GitHub
+index.html                    landing: hero, demo with tabs, features carousel, extensions showcase, details, download / GitHub
 download/index.html           per-OS downloads, first-launch notes, build from source
 docs/how-it-works/index.html  flags, Wall, Next up, Review, files agents show you, terminals, agents, rules, agw, CLI, roadmap
 docs/quick-start/index.html   install, build from source, first steps
@@ -265,3 +265,22 @@ CDP at 1120×700; encode at 10 fps, 1120 px wide, `img2webp -lossy -q 55`.
 ## TODO
 
 - Re-record the README animation when the UI changes (see Demo); the current one predates the Apex P top-bar logo, and the files and web tiles beside a terminal.
+
+## Public extension directory
+
+`/extensions/` lists the published preview extensions with instant search and category
+filters; `/extensions/<id>/` provides crawlable detail pages with features, requested
+permissions, install instructions and source links. The landing page highlights the
+same extensions. Theme-matched screenshots reuse the documented native captures.
+
+`extensions/catalog.json` is a reviewed snapshot of the official catalog, with
+curated features and screenshots. When a listing or version changes, refresh its
+metadata from the `source` URL and update `checkedAt`; website builds stay offline
+and do not fetch or install packages. No install counts or review badges are inferred.
+`scripts/extensions.mjs` renders the directory and generates ignored detail-page
+shells from `extensions/index.html` when Vite loads.
+
+All four pages use the existing canonical, Open Graph, Twitter card and sitemap
+pipeline. The directory adds CollectionPage/ItemList structured data; detail pages
+add SoftwareApplication and breadcrumbs. Browser checks cover search, category,
+empty/reset state, URL persistence, themes, narrow layouts and script-free content.
