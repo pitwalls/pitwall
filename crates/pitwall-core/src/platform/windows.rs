@@ -567,7 +567,7 @@ mod tests {
         let selected = super::super::windows_launchers::pick_where(
             &format!("{}\r\n{}\r\n", shim.display(), native.display()), &[".cmd".into(), ".exe".into()]
         ).unwrap();
-        assert_eq!(Path::new(&selected), native);
+        assert_eq!(Path::new(&selected), native.as_path());
         let shell = crate::shell::LoginShell::current();
         let (program, args) = shell.run(&shell.invoke(&selected, "--list"));
         let argv: Vec<_> = std::iter::once(program.as_str()).chain(args.iter().map(String::as_str)).collect();
