@@ -78,7 +78,7 @@ These work with every command.
 - [`machine`](#machine): Where agents can run (this Mac, agw VMs, …)
 - [`session`](#session): Sessions on other machines (agw) that can be added to Pitwall
 - [`settings`](#settings): Pitwall's settings (theme, look, density, hooks, …): list, get, set, reset. Applied live when Pitwall runs; otherwise `ui.json` is edited (safe settings only)
-- [`bars`](#bars): Arrange top/bottom bars and account usage widgets in the running app. Discover item and usage-choice IDs with list. Applies across windows
+- [`bars`](#bars): Arrange top/bottom bars and profile usage widgets in the running app. Discover item and usage-choice IDs with list. Applies across windows
 - [`queue`](#queue): Prompts queued for agents (sent when they are free)
 - [`space`](#space): Spaces (tabs of agents) and the windows they are in
 - [`project`](#project): Pitwall's project list (folders in the sidebar), and what each project's agents launch with (its profile and picks)
@@ -416,11 +416,11 @@ pitwall settings reset [OPTIONS] <KEY>
 
 ## bars
 
-Arrange top/bottom bars and account usage widgets in the running app. Discover item and usage-choice IDs with list. Applies across windows.
+Arrange top/bottom bars and profile usage widgets in the running app. Discover item and usage-choice IDs with list. Applies across windows.
 
 ### bars list
 
-Current items (stable IDs, top/bottom/hidden, order) and available account usage choices. JSON positions are zero-based within each bar.
+Current items (stable IDs, top/bottom/hidden, order) and available profile usage choices. JSON positions are zero-based within each bar.
 
 ```bash
 pitwall bars list [OPTIONS]
@@ -446,7 +446,7 @@ pitwall bars set [OPTIONS] --where <PLACE> <ITEM>
 
 ### bars add-usage
 
-Add a usageChoices ID from list (including its exact tool/account). Adding it again updates placement; it never creates a duplicate.
+Add a profile usageChoices ID from list. Legacy tool/account IDs still work. Adding it again updates placement; it never creates a duplicate.
 
 ```bash
 pitwall bars add-usage [OPTIONS] <ITEM>

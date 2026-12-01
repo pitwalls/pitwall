@@ -230,11 +230,11 @@ impl MainScreen {
                     }),
             );
 
-        let right = no_drag(div().id("topbar-right")).flex().items_center().gap(px(6.)).min_w_0()
+        let right = no_drag(div().id("topbar-right")).flex().items_center().gap(px(if compact { 4. } else { 6. })).min_w_0()
             .children(self.render_bar_items(crate::bars::Place::Top, t, bp, cx));
 
         let bar = div()
-            .id("topbar")
+            .id("topbar").debug_selector(|| "usage-topbar".into())
             .h(TOPBAR_H)
             .flex_none()
             .flex()
@@ -487,7 +487,7 @@ impl MainScreen {
                 .child(icon("plus", 14., t.text_3))
                 .into_any_element(),
         );
-        no_drag(div().id("tabs"))
+        no_drag(div().id("tabs").debug_selector(|| "usage-tabs".into()))
             .flex()
             .items_end()
             .gap(px(2.))

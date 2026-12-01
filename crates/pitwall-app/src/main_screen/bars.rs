@@ -9,28 +9,25 @@ use pitwall_proto::Status;
 impl MainScreen {
     pub(super) fn render_bar_items(&mut self, place: Place, t: &Theme, bp: Breakpoint, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = vec![];
-        for entry in crate::bars::entries(cx).into_iter().filter(|e| e.place == place) {
+        let entries = crate::bars::entries(cx);
+        self.bar_usage_views.retain(|item, _| entries.iter().any(|e| &e.item == item && e.place != Place::Hidden));
+        for entry in entries.into_iter().filter(|e| e.place == place) {
             let item = entry.item.clone();
             let el = match &entry.item {
                 Item::Status => Some(div().w_full().min_w_0().when(place == Place::Top, |d| d.max_w(px(420.))).child(self.render_agent_status(t, bp, cx)).into_any_element()),
                 Item::Extension { id } => self.render_toolbar_items_at(t, place, Some(id), cx),
-                Item::Usage {provider, account} => {
-                    let model = crate::accounts::model(cx);
-                    let u = model.update(cx, |m, cx| m.usage(provider, account.as_deref(), false, cx));
-                    let reading = model.read(cx).usage_loading();
-                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-                    let (text, mut tip) = crate::bars::usage_text(u.as_ref(), reading, now);
-                    if provider == "claude" && u.as_ref().is_none_or(|u| u.limits.is_empty()) {
-                        tip.push_str(" Enable Claude plan capture in Settings → Appearance, then restart the local agent and wait for its first response. Existing custom status lines are preserved; capture is skipped when one is configured. Capture is available on macOS and Linux.");
-                    }
-                    let label = entry.item.label(cx);
-                    let summary = crate::bars::usage_summary(u.as_ref(), &text, now);
-                    Some(div().id(format!("bar-usage-{provider}-{}", account.as_deref().unwrap_or("default"))).max_w(px(420.)).min_w_0().overflow_hidden().text_size(px(11.5)).text_color(t.text_2).tooltip(tooltip(format!("{label}: {text}. {tip}"))).child(crate::kit::one_line(format!("{}: {summary}", label.trim_end_matches(" usage")))).into_any_element())
+                Item::Usage { .. } | Item::ProfileUsage { .. } => {
+                    let view = self.bar_usage_views.entry(item.clone()).or_insert_with(|| cx.new(|cx| crate::bars::usage::UsageWidget::new(item.clone(), cx))).clone();
+                    Some(div().w_full().min_w_0().child(view).into_any_element())
                 },
                 item => self.bar_builtin(item, t, bp, cx),
             };
             if let Some(el) = el {
-                out.push(div().id(format!("bar-item-{item:?}")).flex().items_center().min_w_0().when(item == Item::Status, |d| d.flex_1()).on_mouse_down(MouseButton::Right, cx.listener(move |s, e: &gpui::MouseDownEvent, window, cx| {
+                let selector = format!("bar-item-{item:?}");
+                out.push(div().id(selector.clone()).debug_selector(move || selector).flex().items_center().min_w_0().when(item == Item::Status, |d| d.flex_1())
+                    .when(!item.is_usage() && item != Item::Status, |d| d.flex_none())
+                    .when(item.is_usage(), |d| d.w(px(if matches!(item, Item::Usage { .. }) { 200. } else { 300. })).min_w(px(24.)).flex_shrink(1.))
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |s, e: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation(); s.bar_item_menu(item.clone(), e.position, window, cx);
                 })).child(el).into_any_element());
             }
@@ -162,6 +159,7 @@ impl MainScreen {
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_route(Route::Wall, cx)))).into_any_element(),
             Item::Settings => (icon_btn("tb-settings", "gear", "Settings", false, t)
+                    .debug_selector(|| "tb-settings".into())
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx))).into_any_element(),
             _ => return None,
         })

@@ -137,10 +137,10 @@ impl MainScreen {
     }
 
     pub(super) fn render_strip(&mut self, t: &Theme, bp: Breakpoint, cx: &mut Context<Self>) -> impl IntoElement {
-        div().id("bottom-bar").h(px(STRIP_H)).flex_none().flex().items_center().gap(px(8.)).bg(t.surface).border_t_1().border_color(t.line)
+        div().id("bottom-bar").debug_selector(|| "usage-bottom-bar".into()).h(px(STRIP_H)).flex_none().flex().items_center().gap(px(8.)).bg(t.surface).border_t_1().border_color(t.line)
             .children(self.render_bar_items(crate::bars::Place::Bottom, t, bp, cx))
             .when(!crate::bars::entries(cx).iter().any(|e| e.item == crate::bars::Item::Status && e.place == crate::bars::Place::Bottom), |d| d.child(div().flex_1()))
-            .child(crate::kit::icon_btn("customize-bars", "gear", "Customize bars", false, t).on_click(|_, window, cx| {
+            .child(crate::kit::icon_btn("customize-bars", "gear", "Customize bars", false, t).debug_selector(|| "customize-bars".into()).on_click(|_, window, cx| {
                 crate::settings::data::set_page(cx, pitwall_proto::settings::Page::Appearance);
                 window.dispatch_action(Box::new(crate::menu::OpenSettings), cx);
             }))

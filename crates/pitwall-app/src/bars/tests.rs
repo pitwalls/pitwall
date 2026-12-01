@@ -7,7 +7,8 @@ struct Editor;
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<crate::theme::Theme>().clone();
-        div().size_full().bg(t.bg).text_color(t.text).font_family(crate::kit::UI_FONT).text_size(px(13.)).p(px(16.)).child(editor_with_choices(&t, vec![usage(), Item::Usage {provider:"codex".into(), account:None}], cx))
+        let choices = if crate::accounts::model(cx).read(cx).list.profiles.is_empty() { vec![usage(), Item::Usage {provider:"codex".into(), account:None}] } else { usage_choices(cx) };
+        div().size_full().bg(t.bg).text_color(t.text).font_family(crate::kit::UI_FONT).text_size(px(13.)).p(px(16.)).child(editor_with_choices(&t, choices, cx))
     }
 }
 #[gpui::test]
@@ -76,33 +77,36 @@ fn bars_usage_preserves_actual_windows_and_never_infers_a_limit() {
 fn bars_screenshots() {
     use std::sync::Arc;
     use gpui::{HeadlessAppContext, size};
-    let Ok(out) = std::env::var("PITWALL_BAR_SHOTS") else {return};
+    let Ok(out) = std::env::var("PITWALL_BAR_SHOTS") else { return };
     let out = std::path::PathBuf::from(out);
     std::fs::create_dir_all(&out).unwrap();
-    let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
-    let mut cx = HeadlessAppContext::with_platform(text, Arc::new(crate::kit::Assets), gpui_platform::current_headless_renderer);
-    cx.allow_parking();
-    cx.update(|cx| {
-        crate::kit::init(cx);
-        crate::ui_state::init(None, cx);
-        crate::main_screen::init(cx);
-        set(cx, usage(), Place::Bottom);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-        let u = pitwall_core::usage::Usage {
-            limits: vec![pitwall_core::usage::Limit {used_percent: 24., window_minutes: 300, resets_at: Some(now+7_200_000)}, pitwall_core::usage::Limit {used_percent: 62., window_minutes: 10080, resets_at: Some(now+172_800_000)}],
-            limits_at: Some(now), ..Default::default()
-        };
-        crate::accounts::model(cx).update(cx, |m, _| m.fixture_usage("claude", u));
-    });
-    let win = cx.open_window(size(px(1440.), px(800.)), |window, cx| {
-        let agents = cx.new(|_| crate::agents::AgentStore::new(vec![crate::agents::tests::agent("worker", "/work/example", "working", 1, true)]));
-        cx.new(|cx| crate::main_screen::MainScreen::new(agents, window, cx))
-    }).unwrap();
-    for (name, light) in [("dark", false), ("light", true)] {
-        cx.update(|cx| cx.set_global(if light {crate::theme::Theme::light()} else {crate::theme::Theme::dark()}));
-        for _ in 0..5 {cx.run_until_parked(); cx.update_window(win.into(), |_, w, _| w.refresh()).unwrap(); std::thread::sleep(std::time::Duration::from_millis(60));}
-        cx.run_until_parked();
-        cx.capture_screenshot(win.into()).unwrap().save(out.join(format!("bars-{name}.png"))).unwrap();
+    for width in [480., 700., 1100., 1440.] {
+        for (name, light) in [("dark", false), ("light", true)] {
+            let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+            let mut cx = HeadlessAppContext::with_platform(text, Arc::new(crate::kit::Assets), gpui_platform::current_headless_renderer);
+            cx.allow_parking();
+            cx.update(|cx| {
+                profile_fixture(cx);
+                profile_toolbar_fixture(cx);
+                cx.set_global(if light { crate::theme::Theme::light() } else { crate::theme::Theme::dark() });
+                set(cx, Item::ProfileUsage {profile:Some("work".into())}, Place::Top);
+                set(cx, Item::ProfileUsage {profile:Some("personal".into())}, Place::Bottom);
+                set(cx, Item::ProfileUsage {profile:None}, Place::Bottom);
+            });
+            let win = cx.open_window(size(px(width), px(800.)), |window, cx| {
+                let agents = cx.new(|_| crate::agents::AgentStore::new(vec![crate::agents::tests::agent("worker", "/work/example", "working", 1, true)]));
+                cx.new(|cx| crate::main_screen::MainScreen::new(agents, window, cx))
+            }).unwrap();
+            for _ in 0..8 { cx.run_until_parked(); cx.update_window(win.into(), |_, w, _| w.refresh()).unwrap(); }
+            cx.run_until_parked();
+            let img = cx.capture_screenshot(win.into()).unwrap();
+            img.save(out.join(format!("bars-{width}-{name}.png"))).unwrap();
+            let scale = img.width() as f32 / width;
+            let top = (44. * scale).round() as u32;
+            let footer = (28. * scale).round() as u32;
+            image::imageops::crop_imm(&img, 0, 0, img.width(), top).to_image().save(out.join(format!("bars-top-{width}-{name}.png"))).unwrap();
+            image::imageops::crop_imm(&img, 0, img.height()-footer, img.width(), footer).to_image().save(out.join(format!("bars-bottom-{width}-{name}.png"))).unwrap();
+        }
     }
 }
 
@@ -146,9 +150,9 @@ fn bars_editor_screenshots() {
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(crate::kit::Assets), gpui_platform::current_headless_renderer);
     cx.allow_parking();
     cx.update(|cx| {
-        crate::kit::init(cx);
-        crate::ui_state::init(None, cx);
-        set(cx, usage(), Place::Bottom);
+        profile_fixture(cx);
+        set(cx, Item::ProfileUsage {profile:Some("work".into())}, Place::Bottom);
+        set(cx, Item::ProfileUsage {profile:Some("personal".into())}, Place::Top);
     });
     let win = cx.open_window(size(px(900.), px(700.)), |_,cx| cx.new(|_| Editor)).unwrap();
     for (name, light) in [("dark", false), ("light", true)] {
@@ -207,4 +211,118 @@ fn capture_opt_in_updates_the_engine_with_its_usage_widget_hidden(cx: &mut TestA
             assert_eq!(crate::ui_state::get(cx).bars.place(&usage(), Place::Top), Place::Hidden);
         });
     }
+}
+
+fn profile_fixture(cx: &mut gpui::App) {
+    use pitwall_core::{accounts::{Account, Profile}, usage::{Limit, Usage}};
+    crate::kit::init(cx);
+    crate::ui_state::init(None, cx);
+    crate::main_screen::init(cx);
+    cx.set_global(crate::theme::Theme::dark());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    crate::accounts::model(cx).update(cx, |m, _| {
+        m.list.accounts = vec![Account { id:"work-claude".into(), kind:"claude".into(), name:"Work login".into(), dir:"/fixture/work".into(), ..Default::default() }];
+        m.list.profiles = vec![
+            Profile {id:"work".into(), name:"Work profile with a long name".into(), picks:[("claude".into(), "work-claude".into())].into(), ..Default::default()},
+            Profile {id:"personal".into(), name:"Personal profile with a long name".into(), ..Default::default()},
+        ];
+        let observed = |a, b| Usage { limits:vec![Limit{used_percent:a,window_minutes:300,resets_at:Some(now+7200000)},Limit{used_percent:b,window_minutes:10080,resets_at:Some(now+172800000)}], limits_at:Some(now), ..Default::default() };
+        m.fixture_account_usage("claude",Some("work-claude"),observed(42.,81.));
+        let mut token_only = Usage::default(); token_only.last_24h.input=12345;
+        m.fixture_account_usage("claude",None,token_only);
+        let mut stale = observed(22.,63.); stale.limits_at=Some(now-7200000);
+        m.fixture_account_usage("codex",None,stale);
+    });
+}
+
+fn profile_toolbar_fixture(cx: &mut gpui::App) {
+    let manifest = pitwall_core::extensions::parse(r#"{"v":2,"id":"diagram-tool","name":"Diagrams","contributes":{"toolbar":{"icon":"grid","tooltip":"Open diagrams","action":{"kind":"tile","tile":"main"},"visibleByDefault":true},"tiles":[{"id":"main","title":"Diagrams","wasm":"tile.wasm"}]}}"#).unwrap();
+    cx.set_global(crate::extensions::Installed {found:std::rc::Rc::new(vec![pitwall_core::extensions::Found {folder:"diagram-tool".into(),manifest:Ok(manifest)}]),..Default::default()});
+    crate::ui_state::update(cx, |s| *s = s.clone().with_extension("diagram-tool", |e| e.enabled = true));
+}
+
+#[test]
+fn profile_meters_keep_real_windows_stale_values_and_neutral_fallbacks() {
+    use pitwall_core::usage::{Limit, Usage};
+    use super::usage::{meters, selected_account};
+    let mut usage = Usage::default(); usage.last_24h.input = 12345;
+    let fallback = meters(Some(&usage),false,5000000);
+    assert_eq!((fallback[0].value.as_str(),fallback[0].window.as_str(),fallback[0].percent),("12k","24h tok",None));
+    usage.limits = vec![Limit{used_percent:42.,window_minutes:300,resets_at:Some(4999999)},Limit{used_percent:81.,window_minutes:10080,resets_at:None},Limit{used_percent:f64::NAN,window_minutes:300,resets_at:None}];
+    usage.limits_at=Some(4999000);
+    let real=meters(Some(&usage),false,5000000);
+    assert_eq!(real.len(),2);
+    assert_eq!(real.iter().map(|m|m.value.as_str()).collect::<Vec<_>>(),["—","81%"]);
+    assert_eq!(real[0].percent,None,"a reset window waits for telemetry rather than replaying the old fill");
+    assert!(real[0].stale,"an expired observation stays marked until new telemetry arrives");
+    assert!(!real[1].stale);
+    usage.limits_at=Some(1);
+    assert!(meters(Some(&usage),false,5000000).iter().all(|m|m.stale));
+    usage.limits[0].used_percent = -3.; usage.limits[1].used_percent=f64::INFINITY;
+    assert!(meters(Some(&usage),false,5000000).iter().all(|m|m.percent.is_none()),"invalid observations cannot become a made-up zero-percent meter");
+    assert_eq!(meters(None,false,0)[0].value,"—");
+    let mut accounts=pitwall_core::accounts::Accounts::default();
+    accounts.profiles.push(pitwall_core::accounts::Profile{id:"work".into(),name:"Work".into(),..Default::default()});
+    assert_eq!(selected_account(&accounts,Some("work"),"codex"),None);
+    accounts.profiles[0].picks.insert("codex".into(),"removed".into());
+    assert_eq!(selected_account(&accounts,Some("work"),"codex"),None,"invalid picks resolve to Default");
+}
+
+#[gpui::test]
+fn profile_choices_shared_sources_and_editor_preserve_legacy_placements(cx:&mut TestAppContext) {
+    cx.update(|cx| {
+        profile_fixture(cx);
+        let model=crate::accounts::model(cx);
+        assert_eq!(super::usage::source_profiles(model.read(cx),"codex",None).len(),2,"omitted Codex picks share the same default account limit");
+        assert_eq!(super::usage::legacy_group(model.read(cx),"claude",Some("work-claude")),"Work profile with a long name");
+        assert!(matches!(usage_choices(cx)[0],Item::ProfileUsage{..}));
+        set(cx,Item::Usage{provider:"codex".into(),account:None},Place::Hidden);
+    });
+    let (_,cx)=cx.add_window_view(|_,_|Editor);
+    cx.run_until_parked();
+    let add=cx.debug_bounds("bar-add-0").unwrap();
+    cx.simulate_click(add.center(),Modifiers::none());cx.run_until_parked();
+    cx.update(|_,cx| {
+        let entries=crate::ui_state::get(cx).bars;
+        assert_eq!(entries.place(&Item::ProfileUsage{profile:Some("work".into())},Place::Hidden),Place::Bottom);
+        assert_eq!(entries.place(&Item::Usage{provider:"codex".into(),account:None},Place::Top),Place::Hidden);
+        let roundtrip:Layout=serde_json::from_value(serde_json::to_value(&entries).unwrap()).unwrap();
+        assert_eq!(roundtrip,entries);
+    });
+}
+
+#[gpui::test]
+fn profile_widgets_fit_real_top_and_bottom_bars_and_open_details(cx:&mut TestAppContext) {
+    cx.update(|cx| {
+        profile_fixture(cx);
+        profile_toolbar_fixture(cx);
+        set(cx,Item::ProfileUsage{profile:Some("work".into())},Place::Top);
+        set(cx,Item::ProfileUsage{profile:Some("personal".into())},Place::Top);
+        set(cx,Item::ProfileUsage{profile:None},Place::Bottom);
+        set(cx,Item::Usage{provider:"claude".into(),account:Some("work-claude".into())},Place::Bottom);
+    });
+    let (_,cx)=cx.add_window_view(|window,cx| {
+        let store=cx.new(|_|crate::agents::AgentStore::new(vec![crate::agents::tests::agent("worker","/work/example","working",1,true)]));
+        crate::main_screen::MainScreen::new(store,window,cx)
+    });
+    for width in [480.,700.,1100.,1440.] {
+        cx.simulate_resize(gpui::size(px(width),px(800.)));
+        for _ in 0..6 {cx.run_until_parked();}
+        let top=cx.debug_bounds("usage-topbar").unwrap(); let bottom=cx.debug_bounds("usage-bottom-bar").unwrap();
+        assert_eq!(top.size.height,px(44.));assert_eq!(bottom.size.height,px(28.));
+        for (selector,bar) in [("bar-usage-profile-work",top),("bar-usage-profile-personal",top),("bar-usage-profile-default",bottom),("bar-usage-claude-work-claude",bottom),("tb-settings",top),("customize-bars",bottom)] {
+            let bounds=cx.debug_bounds(selector).unwrap_or_else(||panic!("missing {selector} at {width}"));
+            assert!(bounds.left()>=bar.left()-px(1.) && bounds.right()<=bar.right()+px(1.),"{selector} outside {width}px bar: {bounds:?}, bar {bar:?}");
+            assert!(bounds.top()>=bar.top()-px(1.) && bounds.bottom()<=bar.bottom()+px(1.),"{selector} breaks fixed bar height");
+        }
+        assert!(cx.debug_bounds("usage-tabs").unwrap().size.width>px(10.),"space tabs remain reachable at {width}");
+        let selectors = ["usage-tabs","bar-item-Search","bar-item-Counts",r#"bar-item-Extension { id: "diagram-tool" }"#,"bar-item-Engineer","bar-item-Review","bar-item-Wall","bar-item-Settings","bar-usage-profile-work","bar-usage-profile-personal"];
+        let bounds: Vec<_> = selectors.iter().map(|selector| cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector} at {width}"))).collect();
+        for (i, pair) in bounds.windows(2).enumerate() {
+            assert!(pair[0].right() <= pair[1].left()+px(1.),"{} overlaps {} at {width}: {:?}",selectors[i],selectors[i+1],pair);
+        }
+    }
+    let usage=cx.debug_bounds("bar-usage-profile-work").unwrap();
+    cx.simulate_click(usage.center(),Modifiers::none());cx.run_until_parked();
+    cx.update(|_,cx|assert_eq!(crate::settings::data::page(cx),pitwall_proto::settings::Page::Accounts));
 }

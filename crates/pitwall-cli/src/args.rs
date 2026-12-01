@@ -41,7 +41,7 @@ pub enum Command {
     /// (safe settings only).
     #[command(subcommand)]
     Settings(SettingsCmd),
-    /// Arrange top/bottom bars and account usage widgets in the running app.
+    /// Arrange top/bottom bars and profile usage widgets in the running app.
     /// Discover item and usage-choice IDs with list. Applies across windows.
     #[command(subcommand)]
     Bars(BarsCmd),
@@ -1074,7 +1074,7 @@ pub enum BarsPlace { Top, Bottom, Hidden }
 #[derive(Debug, Subcommand, PartialEq)]
 pub enum BarsCmd {
     /// Current items (stable IDs, top/bottom/hidden, order) and available
-    /// account usage choices. JSON positions are zero-based within each bar.
+    /// profile usage choices. JSON positions are zero-based within each bar.
     List,
     /// Place, hide or reorder an item from list. --before/--after names an
     /// item already in the requested visible bar. Invalid requests change nothing.
@@ -1087,7 +1087,7 @@ pub enum BarsCmd {
         #[arg(long, conflicts_with = "before")]
         after: Option<String>,
     },
-    /// Add a usageChoices ID from list (including its exact tool/account).
+    /// Add a profile usageChoices ID from list. Legacy tool/account IDs still work.
     /// Adding it again updates placement; it never creates a duplicate.
     AddUsage {
         item: String,
@@ -1324,6 +1324,12 @@ mod tests {
             Command::Bars(BarsCmd::Set { place: BarsPlace::Bottom, .. })));
         assert!(matches!(parse(&["bars", "add-usage", "usage:codex:work"]).unwrap().command,
             Command::Bars(BarsCmd::AddUsage { place: BarsPlace::Bottom, .. })));
+        for id in ["usage:profile:profile-work", "usage:profile:default"] {
+            assert!(matches!(parse(&["bars", "add-usage", id, "--where", "top"]).unwrap().command,
+                Command::Bars(BarsCmd::AddUsage { item, place: BarsPlace::Top }) if item == id));
+            assert!(matches!(parse(&["bars", "remove-usage", id]).unwrap().command,
+                Command::Bars(BarsCmd::RemoveUsage { item }) if item == id));
+        }
         assert!(parse(&["bars", "set", "engineer", "--where", "sideways"]).is_err());
         assert!(parse(&["bars", "set", "engineer"]).is_err());
         assert!(parse(&["bars", "set", "engineer", "--where", "top", "--before", "review", "--after", "settings"]).is_err());

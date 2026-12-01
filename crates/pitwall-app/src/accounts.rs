@@ -35,6 +35,7 @@ pub struct AccountsModel {
     /// (kind, account id or `default`) → its usage, read off the UI thread.
     usage: BTreeMap<(String, String), Usage>,
     usage_report: Option<UsageReport>,
+    usage_roots: BTreeMap<(String, String), std::path::PathBuf>,
     usage_at: Option<Instant>,
     usage_reading: bool,
     /// Parsed logs, kept between reads (logs only grow).
@@ -129,6 +130,7 @@ pub fn model(cx: &mut App) -> Entity<AccountsModel> {
         logins_at: None,
         usage: BTreeMap::new(),
         usage_report: None,
+        usage_roots: BTreeMap::new(),
         usage_at: None,
         usage_reading: false,
         usage_cache: Arc::new(Mutex::new(UsageCache::new())),
@@ -261,6 +263,11 @@ impl AccountsModel {
         self.usage.get(&(kind.to_string(), id.unwrap_or(accounts::DEFAULT).to_string())).cloned()
     }
 
+    /// Canonical account directories, resolved off the UI thread during usage reads.
+    pub(crate) fn usage_root(&self, kind: &str, account: Option<&str>) -> Option<&std::path::Path> {
+        self.usage_roots.get(&(kind.into(), account.unwrap_or(accounts::DEFAULT).into())).map(|p| p.as_path())
+    }
+
     pub fn usage_loading(&self) -> bool { self.usage_reading }
 
     /// Combined local tokens and API-equivalent costs for the Accounts page.
@@ -277,9 +284,9 @@ impl AccountsModel {
         self.usage_at = Some(Instant::now());
     }
 
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn fixture_usage(&mut self, kind: &str, usage: Usage) {
-        self.usage.insert((kind.into(), accounts::DEFAULT.into()), usage);
+    #[cfg(test)]
+    pub(crate) fn fixture_account_usage(&mut self, kind: &str, account: Option<&str>, usage: Usage) {
+        self.usage.insert((kind.into(), account.unwrap_or(accounts::DEFAULT).into()), usage);
         self.usage_at = Some(Instant::now());
     }
 
@@ -304,6 +311,11 @@ impl AccountsModel {
             let projects: Vec<String> = engine.as_ref().map(|e| e.projects().list().into_iter().map(|p| p.path).collect()).unwrap_or_default();
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
             let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+            let roots: BTreeMap<_, _> = jobs.iter().filter_map(|(kind, account)| {
+                let path = accounts::dir_of(kind, account.as_ref())?;
+                let path = path.canonicalize().unwrap_or(path);
+                Some(((kind.id.clone(), account.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| accounts::DEFAULT.into())), path))
+            }).collect();
             let snapshot = cache.snapshot_grouped(&jobs, &profiles, &projects, now);
             let mut usage = snapshot.accounts;
             if let Some(paths) = &paths {
@@ -313,10 +325,10 @@ impl AccountsModel {
                     }
                 }
             }
-            (usage, snapshot.report)
+            (usage, snapshot.report, roots)
         });
         cx.spawn(async move |this, cx| {
-            let (usage, report) = task.await;
+            let (usage, report, roots) = task.await;
             let installed = installed.await;
             let _ = this.update(cx, |m, cx| {
                 if !installed.is_empty() {
@@ -324,6 +336,7 @@ impl AccountsModel {
                 }
                 m.usage = usage;
                 m.usage_report = Some(report);
+                m.usage_roots = roots;
                 m.usage_reading = false;
                 cx.notify();
             });

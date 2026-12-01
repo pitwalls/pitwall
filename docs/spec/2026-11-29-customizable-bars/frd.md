@@ -6,7 +6,11 @@ and extension visibility remain the default. Window and space navigation stays
 at the top. Settings → Appearance and item context menus expose native controls;
 no drag gesture is required.
 
-Optional account usage items identify a provider and account. Usage comes from
+Optional profile usage items group the profile’s Claude Code and Codex logins.
+Provider logos, readable values and compact progress meters appear in either
+bar without increasing its height. Legacy account widgets keep their selection,
+placement and order. Shared plan allowances are identified; independent provider
+percentages are never combined. Usage comes from
 existing local records: each recorded limit keeps its own window, percentage,
 reset and freshness; token totals never imply a plan allowance. Loading,
 unavailable and stale data are explicit. No authentication changes or external
