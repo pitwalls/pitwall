@@ -57,9 +57,18 @@ fn resolve(program: &str) -> Option<String> {
         return None;
     }
     if Path::new(program).is_absolute() {
-        return Path::new(program).exists().then(|| program.to_string());
+        return (Path::new(program).exists() && pitwall_core::shell::usable_program(program)).then(|| program.to_string());
     }
     pitwall_core::shell::which(program)
+}
+
+/// Claude discovery and actual launch must agree on the usable PATH entry.
+fn claude_launch_kind(kind: &pitwall_core::kind::AgentKind, resolve: impl FnOnce(&str) -> std::result::Result<String, String>) -> Result<pitwall_core::kind::AgentKind> {
+    let mut kind = kind.clone();
+    if kind.id == "claude" {
+        kind.command = resolve(&kind.command).map_err(PwError::unsupported)?;
+    }
+    Ok(kind)
 }
 
 impl LocalProvider {
@@ -93,6 +102,7 @@ impl LocalProvider {
             LaunchIntent::Fresh => (None, false),
             LaunchIntent::Resume(id) => (Some(id.as_str()), true),
         };
+        let launch_kind = claude_launch_kind(spec.kind, pitwall_core::shell::resolve_launch_command)?;
         let hook = spec.hooks.as_ref().map_or("", |h| h.command.as_str());
         let capture = pitwall_core::usage::capture::for_launch(spec.kind, std::path::Path::new(spec.cwd), spec.env);
         // Codex allocates its own ID. Obtain a durable empty conversation
@@ -100,7 +110,7 @@ impl LocalProvider {
         let created = if spec.kind.id == "codex" && !resume && codex::supports(spec) { Some(codex::create(&self.exec, spec)?) } else { None };
         let plan = match created {
             Some(id) => codex::seeded_plan(spec, id, hook, capture),
-            None => launch::plan_with_statusline(spec.kind, session_id, resume, hook, spec.mcp.as_ref(), spec.worktree, capture),
+            None => launch::plan_with_statusline(&launch_kind, session_id, resume, hook, spec.mcp.as_ref(), spec.worktree, capture),
         };
         let socket = self.socket(&loc);
         let env: Vec<(String, String)> = spec.env.iter().cloned().chain(plan.env.iter().cloned()).collect();
@@ -272,6 +282,29 @@ impl Provider for LocalProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn an_unusable_absolute_program_is_not_reported_installed() {
+        let dir = pitwall_core::testing::TempDir::new("invalid-local-launcher");
+        let file = dir.path().join("claude.exe");
+        std::fs::write(&file, "native binary not installed").unwrap();
+        assert!(resolve(file.to_str().unwrap()).is_none());
+    }
+
+    #[test]
+    fn claude_launch_pins_the_validated_fallback_or_fails_before_starting() {
+        let kind = pitwall_core::kind::load_kinds(Path::new("/nonexistent/pitwall-agents")).into_iter().find(|k| k.id == "claude").unwrap();
+        let ps = pitwall_core::shell::LoginShell::new("powershell.exe");
+        let expected = ps.invoke(r"C:\Program Files\CLI\claude.exe", "").trim().to_string();
+        let selected = claude_launch_kind(&kind, |_| Ok(expected.clone())).unwrap();
+        let plan = launch::plan(&selected, Some("session"), true, "", None, None);
+        assert!(plan.command_line.starts_with(&format!("{expected} ")), "{}", plan.command_line);
+        assert!(plan.command_line.contains("--resume"));
+        assert!(claude_launch_kind(&kind, |_| Err("Repair the CLI installation".into())).is_err());
+        let custom = pitwall_core::kind::custom_kind("echo hello");
+        assert_eq!(claude_launch_kind(&custom, |_| panic!("custom commands retain shell semantics")).unwrap().command, custom.command);
+    }
 
     fn provider(holder: std::result::Result<PathBuf, String>) -> LocalProvider {
         let dir = std::env::temp_dir().join(format!("pw-local-{}", std::process::id()));

@@ -223,6 +223,17 @@ impl Write for LocalStream {
     }
 }
 
+/// POSIX launches keep shell functions, wrappers and interactive resolution.
+pub fn resolve_launch_command(command: &str) -> Result<String, String> {
+    Ok(command.to_string())
+}
+
+/// Other platforms keep the configured shell's interpretation of a
+/// discovered path (including scripts); the extra image check is Windows-only.
+pub fn usable_program(_path: &Path, _flavor: crate::shell::Flavor) -> bool {
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

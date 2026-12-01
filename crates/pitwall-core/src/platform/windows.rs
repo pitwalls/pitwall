@@ -98,6 +98,19 @@ pub fn is_executable(path: &Path) -> bool {
     path.is_file() && ext.is_some_and(|e| path_exts().contains(&e))
 }
 
+/// A runnable launcher, not merely a file with a PATHEXT extension.
+pub fn usable_program(path: &Path, flavor: crate::shell::Flavor) -> bool {
+    if flavor == crate::shell::Flavor::Posix {
+        // `command -v` can return MSYS/Cygwin paths Win32 cannot open.
+        // Leave those to the explicitly selected shell; inspect native paths
+        // we can read, including a known .exe or npm shim that became broken.
+        return !path.is_file() || super::windows_launchers::usable(path);
+    }
+    let powershell_script = flavor == crate::shell::Flavor::PowerShell
+        && path.is_file() && path.extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("ps1"));
+    (is_executable(path) || powershell_script) && super::windows_launchers::usable(path)
+}
+
 /// Windows has no executable bit. (Tests use it on every OS.)
 #[allow(dead_code)]
 pub fn make_executable(_path: &Path) -> io::Result<()> {
@@ -271,25 +284,30 @@ pub fn on_path(_program: &str, _path: &str) -> Option<String> {
 /// what Windows can start directly (`.exe`, `.cmd`, …) over extensionless
 /// npm shims meant for bash.
 pub fn which(program: &str) -> Option<String> {
+    let flavor = crate::shell::LoginShell::current().flavor;
     if program.contains(['\\', '/']) {
-        return executable_candidates(Path::new(program)).into_iter().find(|p| is_executable(p)).map(|p| p.to_string_lossy().into_owned());
+        return executable_candidates(Path::new(program)).into_iter().find(|p| usable_program(p, flavor)).map(|p| p.to_string_lossy().into_owned());
     }
     let path = fresh_path();
     let out = LocalExec.run(&Cmd::new(&["where.exe", program]).env(&[("PATH", &path)]).timeout(Duration::from_secs(10))).ok()?;
     if !out.ok() {
         return None;
     }
-    pick_where(&out.stdout_text(), &path_exts())
+    let mut exts = path_exts();
+    if flavor == crate::shell::Flavor::PowerShell { exts.push(".ps1".into()); }
+    super::windows_launchers::pick_where(&out.stdout_text(), &exts)
 }
 
-/// The first line of `where` output that Windows can run directly.
-pub(crate) fn pick_where(out: &str, exts: &[String]) -> Option<String> {
-    let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let runnable = |l: &str| {
-        let lower = l.to_ascii_lowercase();
-        exts.iter().any(|e| lower.ends_with(e.as_str()))
-    };
-    lines.iter().find(|l| runnable(l)).or(lines.first()).map(|l| l.to_string())
+/// Pin a built-in's actual launch to the same validated candidate discovery
+/// selected. Otherwise PowerShell can pick the rejected npm shim again.
+pub fn resolve_launch_command(command: &str) -> Result<String, String> {
+    let shell = crate::shell::LoginShell::current();
+    if shell.flavor == crate::shell::Flavor::Posix { return Ok(command.to_string()); }
+    let command = command.trim();
+    if command == "$SHELL" { return Ok(command.into()); }
+    let program = command.split_whitespace().next().unwrap_or("");
+    let path = which(program).ok_or_else(|| format!("{program} has no usable Windows launcher. Repair or reinstall the CLI, check that it runs in a new terminal, then restart Pitwall."))?;
+    Ok(shell.invoke(&path, command[program.len()..].trim()).trim().to_string())
 }
 
 // ---------------------------------------------------------------- hook relay
@@ -540,11 +558,53 @@ mod tests {
     }
 
     #[test]
-    fn where_output_prefers_runnable_files() {
-        let exts: Vec<String> = [".exe", ".cmd"].map(String::from).to_vec();
-        let out = "C:\\Users\\d\\AppData\\Roaming\\npm\\claude\r\nC:\\Users\\d\\AppData\\Roaming\\npm\\claude.cmd\r\n";
-        assert_eq!(pick_where(out, &exts).as_deref(), Some("C:\\Users\\d\\AppData\\Roaming\\npm\\claude.cmd"));
-        assert_eq!(pick_where("", &exts), None);
+    fn current_windows_test_binary_is_a_usable_native_image() {
+        assert!(usable_program(&std::env::current_exe().unwrap(), crate::shell::Flavor::PowerShell));
+    }
+
+    #[test]
+    fn explicitly_selected_posix_shells_keep_shell_paths_and_scripts() {
+        use crate::shell::Flavor;
+        assert!(usable_program(Path::new("/c/tools/claude"), Flavor::Posix));
+        assert!(!usable_program(Path::new("/c/tools/claude"), Flavor::PowerShell));
+        let dir = crate::testing::TempDir::new("windows-posix-launcher");
+        let script = dir.path().join("claude");
+        std::fs::write(&script, "#!/bin/sh\nnode cli.js \"$@\"\n").unwrap();
+        assert!(usable_program(&script, Flavor::Posix));
+        assert!(!usable_program(&script, Flavor::PowerShell));
+        let ps1 = dir.path().join("wrapper.ps1");
+        std::fs::write(&ps1, "Write-Output ready").unwrap();
+        assert!(usable_program(&ps1, Flavor::PowerShell));
+        let stub = dir.path().join("claude.exe");
+        std::fs::write(&stub, "native binary not installed").unwrap();
+        assert!(!usable_program(&stub, Flavor::Posix));
+    }
+
+    #[test]
+    fn a_validated_fallback_runs_through_the_windows_probe_shell() {
+        let dir = crate::testing::TempDir::new("windows-native-probe");
+        let bad = dir.path().join("npm");
+        let good = dir.path().join("valid tools");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::create_dir_all(&good).unwrap();
+        let shim = bad.join("claude.cmd");
+        std::fs::write(&shim, r#"@echo off
+"%~dp0\node_modules\@anthropic-ai\claude-code\bin\claude.exe" %*"#).unwrap();
+        let target = bad.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, "#!/bin/sh\necho native binary not installed\n").unwrap();
+        let native = good.join("claude.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &native).unwrap();
+        let selected = super::super::windows_launchers::pick_where(
+            &format!("{}\r\n{}\r\n", shim.display(), native.display()), &[".cmd".into(), ".exe".into()]
+        ).unwrap();
+        assert_eq!(Path::new(&selected), native.as_path());
+        let shell = crate::shell::LoginShell::current();
+        let (program, args) = shell.run(&shell.invoke(&selected, "--list"));
+        let argv: Vec<_> = std::iter::once(program.as_str()).chain(args.iter().map(String::as_str)).collect();
+        let output = LocalExec.run(&Cmd::new(&argv).timeout(Duration::from_secs(20))).unwrap();
+        assert!(output.ok(), "{}", output.stderr_text());
+        assert!(output.stdout_text().contains("a_validated_fallback_runs_through_the_windows_probe_shell"));
     }
 
     #[test]

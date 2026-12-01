@@ -212,7 +212,7 @@ pub fn scan(
         match running_elsewhere(&folders, kinds) {
             Some(list) => {
                 result.running = list;
-                let here = (!result.running.is_empty()).then(|| format!("{} on this Mac", result.running.len()));
+                let here = (!result.running.is_empty()).then(|| format!("{} on this computer", result.running.len()));
                 let parts: Vec<String> = here.into_iter().chain(elsewhere).collect();
                 StepOutcome::Done(if parts.is_empty() { "none".into() } else { parts.join(" · ") })
             }
@@ -281,22 +281,23 @@ fn scan_agents(views: &[KindView]) -> Vec<ScannedAgent> {
         let handles: Vec<_> = views
             .into_iter()
             .map(|k| {
-                s.spawn(move || {
-                    let version = k.path.as_deref().and_then(|p| {
-                        login_shell(&shell::LoginShell::current().invoke(p, "--version")).and_then(|o| version_line(&o))
-                    });
-                    ScannedAgent {
-                        kind: k.id,
-                        name: k.name,
-                        installed: k.installed,
-                        path: k.path,
-                        version,
-                    }
-                })
+                s.spawn(move || scan_agent(k, shell::usable_program, |p| {
+                    login_shell(&shell::LoginShell::current().invoke(p, "--version")).and_then(|o| version_line(&o))
+                }))
             })
             .collect();
         handles.into_iter().filter_map(|h| h.join().ok()).collect()
     })
+}
+
+/// Recheck an absolute path just before probing: discovery may be cached,
+/// while an updater can replace a valid image with a broken stub meanwhile.
+fn scan_agent(k: KindView, usable: impl Fn(&str) -> bool, probe: impl Fn(&str) -> Option<String>) -> ScannedAgent {
+    let had_path = k.path.is_some();
+    let path = k.path.filter(|p| usable(p));
+    let installed = k.installed && (!had_path || path.is_some());
+    let version = path.as_deref().and_then(probe);
+    ScannedAgent { kind: k.id, name: k.name, installed, path, version }
 }
 
 /// The version in the last output line that has one: "codex-cli 0.142.0" →
@@ -963,6 +964,18 @@ pub fn rules_in(dir: &Path) -> RulesInfo {
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn a_broken_windows_launcher_never_reaches_the_version_probe() {
+        let dir = crate::testing::TempDir::new("onboarding-windows-stub");
+        let file = dir.path().join("claude.exe");
+        std::fs::write(&file, "#!/bin/sh\necho native binary not installed\n").unwrap();
+        let kind = KindView { id: "claude".into(), name: "Claude Code".into(), installed: true,
+            path: Some(file.to_string_lossy().into_owned()), worktree: false, caps: Default::default() };
+        let agent = scan_agent(kind, |p| crate::platform::windows_launchers::usable(Path::new(p)), |_| panic!("must never execute a broken image"));
+        assert!(!agent.installed);
+        assert!(agent.path.is_none() && agent.version.is_none());
+    }
 
     fn reader(s: &str) -> &[u8] {
         s.as_bytes()
