@@ -1,6 +1,6 @@
-# C4 diagrams, Notes and Agention
+# C4 diagrams, Notes, Agention and Terraform
 
-**Preview.** Three extensions built on the public Tile SDK, with independently maintained sources: [C4 diagrams](https://github.com/pitwalls/pitwall-c4), [Notes](https://github.com/pitwalls/pitwall-notes), and [Agention](https://github.com/pitwalls/pitwall-agention). They require Pitwall 0.9.0 or later. Agention is available from Pitwall’s bundled extensions. To build another extension from source, follow its repository’s README, then install its built folder with Settings → Extensions → Install from folder… or `pitwall extension install <folder>`. Find the published preview packages in Settings → Extensions → Browse; Pitwall checks the signed package and shows its permission requests before it runs.
+**Preview.** Four extensions built on the public Tile SDK, with independently maintained sources: [C4 diagrams](https://github.com/pitwalls/pitwall-c4), [Notes](https://github.com/pitwalls/pitwall-notes), [Agention](https://github.com/pitwalls/pitwall-agention), and [Terraform Diagrams](https://github.com/pitwalls/pitwall-terraform-diagrams). They require Pitwall 0.9.0 or later. Agention is available from Pitwall’s bundled extensions. To build another extension from source, follow its repository’s README, then install its built folder with Settings → Extensions → Install from folder… or `pitwall extension install <folder>`. Find the published preview packages in Settings → Extensions → Browse, turning off **Verified only** to include previews; Pitwall checks the signed package and shows its permission requests before it runs.
 
 ## C4 diagrams: ask an agent to draw it
 
@@ -40,31 +40,69 @@ A note longer than 4 000 characters is too long to send whole: select a part or 
 
 ## Agention: answer your agents in one inbox
 
-Agention 3.0.0 groups threads by agent and session. Pick a suggested answer,
-write your own words, decline, or reply to a thread. Sends have a five-second
-Undo window. Questions also appear in Pitwall's floating attention control;
-the toolbar shows their count.
+Agention 4.0.0 requires an **Agention 0.9.0 server with API 10**. Threads are
+grouped by agent and session. Answer questions, decline, reply, start a thread,
+or edit your own message. Sends have a five-second Undo window. Questions also
+appear in Pitwall’s floating attention control; the toolbar shows their count.
 
 ![Agention inbox, dark](images/seed-tiles/agention-inbox-dark.png)
 ![Agention inbox, light](images/seed-tiles/agention-inbox-light.png)
 
-Open **Set up**, enter your server address, and save an operator API key with
-`threads:read`, `threads:write` and `sessions:read`. The fields are host-owned:
-Pitwall keeps the key in its secure store and adds it to granted requests by
-reference. The extension never reads its value. Setup explains missing,
-expired or revoked keys and network refusals.
+Open **Set up**, enter your server address, and add an operator API key with
+`threads:read`, `threads:write` and `sessions:read`. Select **Connect**, then
+**Open inbox**. Pitwall keeps the key in its secure store and adds it to granted
+requests by reference. The extension never reads its value. Missing scopes,
+incompatible servers, expired keys and network refusals have actionable states.
 
 ![Agention Setup, dark](images/seed-tiles/agention-setup-dark.png)
 ![Agention Setup, light](images/seed-tiles/agention-setup-light.png)
 
-Optionally install and supervise a local Agention 0.8.0 server using Node.js 24
-or later and npm. Configure its public HTTPS origin and a reverse proxy or
-Tailscale Serve for the loopback listener. Each native command needs approval.
-First sign-in opens its one-time link privately in the browser.
+Optional controls stay collapsed. **Connect your agents** checks, installs or
+removes the pinned 0.9.0 plugins for Claude Code and Codex’s default profiles.
+**Need a server? Run one locally** installs and supervises Agention 0.9.0 with
+Node.js 24 or later and npm. Configure the public HTTPS origin and a reverse
+proxy or Tailscale Serve for the loopback listener. Every native command needs
+approval; first sign-in opens its one-time link privately in the browser.
 
-Setup can also check, install or remove the pinned Agention plugins for Claude
-Code and Codex's default profiles, and publish server/project/session environment variables to
-new agents when allowed. Restart existing agents to load changed plugins or
-environment. Named Pitwall accounts need their own plugin setup. See [Agention's README](https://github.com/pitwalls/pitwall-agention/blob/87c72935a4f3a65ea416564e51e29a5a41d64d8b/README.md)
-for setup, permissions and upgrading from 2.0.0 while retaining data and the
-saved API key.
+The inbox tools provide message search, saved views, tags and registration
+approval with the appropriate API-key scopes. Project attachment upload and
+new-file download use separate file permissions; transfers are limited to the
+smaller of the server limit and 8 MiB. Passkeys, API keys, server drafts and
+device notifications remain in Agention’s signed-in web UI.
+
+**Updating from 3.0.0:** update the server and agent plugins to 0.9.0; the old
+operator API has been removed upstream. Saved settings, the secure key and
+local data are retained. Restart existing agents to load changed plugins and
+environment, then approve their registrations. Named Pitwall profiles need
+their own plugin setup. See the [Agention guide](https://github.com/pitwalls/pitwall-agention/blob/v4.0.0/README.md)
+and [coverage matrix](https://github.com/pitwalls/pitwall-agention/blob/v4.0.0/docs/upstream-compatibility.md)
+for the exact native workflows, scopes and platform limits.
+
+## Terraform Diagrams: inspect infrastructure dependencies
+
+Terraform Diagrams 0.1.0 groups resources inside module frames and draws arrows
+from each resource to its dependencies. Zoom, pan, search and click a resource
+to inspect its address, type, module and action. The diagram describes resource
+dependencies; it does not describe network traffic.
+
+![Terraform resources and plan changes, dark](images/seed-tiles/terraform-diagram-dark.png)
+![Terraform resources and plan changes, light](images/seed-tiles/terraform-diagram-light.png)
+
+Choose **Load example** to try a diagram immediately. For a project, export the
+default `terraform graph` output to a DOT file. Choose **Import**, enter its
+project-relative path, and select **Import files**. File imports need **Read
+project files**; an agent can present inline DOT without that permission.
+
+An optional saved-plan JSON export from `terraform show -json saved.tfplan`
+adds create, update, replace, destroy, read, import and forget labels. The
+extension retains resource identities and action kinds, discarding plan
+attribute values, variables and outputs. It does not run Terraform or contact
+cloud services. Streaming `terraform plan -json` and operational graphs are
+not supported inputs.
+
+Ask an agent to show the project’s Terraform resource diagram beside its
+terminal. Updating the same item updates that diagram; Undo restores the
+previous presentation. Imports are limited to 512 KiB of DOT, 4 MiB of plan
+JSON, 200 resource instances and 600 links. See the
+[Terraform Diagrams guide](https://github.com/pitwalls/pitwall-terraform-diagrams/blob/v0.1.0/README.md)
+for export examples and limits.
