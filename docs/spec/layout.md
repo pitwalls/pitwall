@@ -245,7 +245,10 @@ narrower than 560 px it wraps in rows above the page. There is no fixed
 width or height as in the dialog, and no head (the tile's own bar has its
 name, Move…, Maximise, Open in a window of its own and Close).
 
-- **Opening it.** "Open as a tile" (a button in the dialog's head),
+- **Opening it.** Settings' shortcut, the gear and Settings… replace the
+  currently focused workspace slot without changing its neighbours. A visible
+  Back action restores that slot's previous content; its agent keeps running.
+  "Open as a tile" (a button in the dialog's head),
   "Open Settings as a tile" in the command palette, or an agent's
   `show_settings` / `pitwall open --settings [<page>]` (below). From the
   dialog or the palette it goes where the inbox goes: into the focused
@@ -255,7 +258,13 @@ name, Move…, Maximise, Open in a window of its own and Close).
   Linux) maximises and restores it; its bar drags it in the layout or out
   of every window (a window of its own, as an inbox); Move… places it or
   opens it in a window; Dock… brings it back, the same Settings. Close
-  closes it.
+  closes it. Dragging Settings onto the centre of another tile in the same
+  space exchanges their contents, including terminals or an empty slot; dragging a shown
+  terminal onto Settings' centre exchanges them too. Both slots keep their
+  sizes and neighbours, and the drop indicator says Swap. Back follows Settings
+  to its new slot, restoring the content it originally displaced without
+  duplicating the exchanged terminal. Explicit Move… → Replace remains a
+  replacement; it does not silently exchange slots.
 - **Kept.** The pane is saved with `"settings": true` in `ui.json`; in a
   window of its own, `settingsWindow: true`. The page is `settingsPage`,
   shared with the dialog. After a restart the tile (or its window) is back
@@ -266,8 +275,8 @@ name, Move…, Maximise, Open in a window of its own and Close).
   in any window, its view going into the tile when there is none yet.
   While the tile is placed (in a layout or its own window), Settings'
   shortcut, the menu's Settings… and the palette's "Settings: <page>"
-  focus the tile (showing its space, bringing its window forward) instead
-  of opening the dialog. So two copies of Settings' fields never exist,
+  reuse its view in the currently focused workspace slot instead of opening
+  another dialog. So two copies of Settings' fields never exist,
   and none can diverge: there is one view, and its fields are in one
   place.
 - **Agents** (`show_settings`, `settings.open`, `agents.showSettings`):

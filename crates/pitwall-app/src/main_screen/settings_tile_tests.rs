@@ -555,3 +555,131 @@ fn the_paused_tiles_toast_offers_resume_keep_paused_and_turn_off(cx: &mut TestAp
     });
     assert!(screen.read_with(cx, |s, _| s.toast_titles()).is_empty(), "answered");
 }
+
+/// The normal Settings slot has temporarily displaced api; worker is still
+/// visible next to it. Uneven splits make a collapsed/rebuilt layout visible.
+fn settings_swap_fixture(cx: &mut TestAppContext) -> (String, String, String, Vec<(String, tree::Rect)>) {
+    let space = app(cx, 1500.);
+    cx.update(|cx| {
+        let store = cx.global::<super::inbox_tests::Main>().1.clone();
+        store.update(cx, |s, cx| {
+            s.apply(crate::bridge::AppEvent::Engine(pitwall_core::events::Event::AgentsChanged(vec![
+                agent("api", "/work/alpha", "idle", 1, true),
+                agent("worker", "/work/beta", "idle", 2, true),
+            ])), cx);
+            cx.notify();
+        });
+        crate::ui_state::update(cx, |ui| {
+            let sp = ui.spaces.iter_mut().find(|sp| sp.id == space).unwrap();
+            sp.layout = tree::build_preset(tree::Preset::Two, &["api".into(), "worker".into()]);
+            if let tree::Node::Split { sizes, .. } = &mut sp.layout { *sizes = vec![0.35, 0.65]; }
+            sp.members = vec!["api".into(), "worker".into()];
+            sp.focused_pane_id = Some(sp.layout.find_by_agent("api").unwrap().id);
+        });
+    });
+    frames(cx);
+    main_view(cx).update(cx, |v, _, cx| v.open_settings(cx)).unwrap();
+    frames(cx);
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        let layout = &ui.space(&space).unwrap().layout;
+        (space.clone(), layout.find_content(&Content::Settings).unwrap().id, layout.find_by_agent("worker").unwrap().id,
+         tree::pane_rects(layout, tree::Rect { x: 0., y: 0., w: 1., h: 1. }))
+    })
+}
+
+fn pane_box(cx: &mut TestAppContext, pane: &str) -> gpui::Bounds<gpui::Pixels> {
+    main_view(cx).update(cx, |v, _, cx| v.screen().unwrap().read(cx).files_boxes.pane(pane)).unwrap().unwrap()
+}
+
+fn begin_swap_drag(cx: &mut TestAppContext, grab: gpui::Point<gpui::Pixels>, target: gpui::Point<gpui::Pixels>) {
+    let h = main_view(cx);
+    let mut visual = VisualTestContext::from_window(h.into(), cx);
+    visual.simulate_mouse_down(grab, gpui::MouseButton::Left, Modifiers::none());
+    visual.simulate_mouse_move(grab + gpui::point(gpui::px(20.), gpui::px(20.)), gpui::MouseButton::Left, Modifiers::none());
+    assert!(visual.update(|_, cx| cx.has_active_drag()), "the real header drag started");
+    visual.simulate_mouse_move(target, gpui::MouseButton::Left, Modifiers::none());
+    frames(cx);
+}
+
+fn finish_swap_drag(cx: &mut TestAppContext, target: gpui::Point<gpui::Pixels>) {
+    let h = main_view(cx);
+    VisualTestContext::from_window(h.into(), cx).simulate_mouse_up(target, gpui::MouseButton::Left, Modifiers::none());
+    frames(cx);
+}
+
+fn assert_settings_swap(cx: &mut TestAppContext, space: &str, settings: &str, terminal: &str, before: &[(String, tree::Rect)]) {
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        let sp = ui.space(space).unwrap();
+        assert_eq!(sp.layout.find_content(&Content::Settings).unwrap().id, settings);
+        assert_eq!(sp.layout.find_by_agent("worker").unwrap().id, terminal);
+        assert_eq!(sp.layout.leaves().len(), 2, "a swap never removes a slot");
+        assert_eq!(tree::pane_rects(&sp.layout, tree::Rect { x: 0., y: 0., w: 1., h: 1. }), before, "same split ids and sizes");
+        assert_eq!(sp.maximized_pane_id, None, "a swap does not maximise Settings");
+        assert!(sp.members.contains(&"api".into()) && sp.members.contains(&"worker".into()));
+    });
+    assert!(bounds(cx, "settings-tile-back").is_some(), "Back follows Settings to its new slot");
+    click(cx, "settings-tile-back");
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        let sp = ui.space(space).unwrap();
+        assert_eq!(sp.layout.find_by_agent("api").unwrap().id, settings, "Back restores api where Settings moved");
+        assert_eq!(sp.layout.find_by_agent("worker").unwrap().id, terminal, "the exchanged terminal stays in its new slot");
+        assert_eq!(sp.layout.agents().len(), 2, "no duplicate or lost terminal");
+        assert!(sp.layout.find_content(&Content::Settings).is_none());
+    });
+}
+
+#[gpui::test]
+fn dragging_settings_onto_a_terminal_swaps_both_slots(cx: &mut TestAppContext) {
+    let (space, settings, terminal, before) = settings_swap_fixture(cx);
+    let grab = bounds(cx, "settings-tile-grip").unwrap().center();
+    let target = pane_box(cx, &terminal).center();
+    begin_swap_drag(cx, grab, target);
+    let hint = main_view(cx).update(cx, |v, _, cx| v.screen().unwrap().read(cx).files_hint().cloned()).unwrap().unwrap();
+    assert!(hint.label.contains("swaps places with worker's terminal"), "{}", hint.label);
+    finish_swap_drag(cx, target);
+    assert_settings_swap(cx, &space, &terminal, &settings, &before);
+}
+
+#[gpui::test]
+fn dragging_a_terminal_onto_settings_swaps_both_slots(cx: &mut TestAppContext) {
+    let (space, settings, terminal, before) = settings_swap_fixture(cx);
+    let terminal_box = pane_box(cx, &terminal);
+    let grab = gpui::point(terminal_box.left() + gpui::px(80.), terminal_box.top() + gpui::px(18.));
+    let target = pane_box(cx, &settings).center();
+    begin_swap_drag(cx, grab, target);
+    assert!(bounds(cx, "files-drop-replace").is_some(), "the reverse swap has a visible drop indicator");
+    finish_swap_drag(cx, target);
+    assert_settings_swap(cx, &space, &terminal, &settings, &before);
+}
+
+#[gpui::test]
+fn dragging_settings_into_an_empty_slot_keeps_both_slots(cx: &mut TestAppContext) {
+    let (space, settings, terminal, before) = settings_swap_fixture(cx);
+    cx.update(|cx| crate::ui_state::update(cx, |ui| {
+        let sp = ui.spaces.iter_mut().find(|sp| sp.id == space).unwrap();
+        sp.layout = sp.layout.set_pane_agent(&terminal, None);
+    }));
+    frames(cx);
+    let grab = bounds(cx, "settings-tile-grip").unwrap().center();
+    let target = pane_box(cx, &terminal).center();
+    begin_swap_drag(cx, grab, target);
+    finish_swap_drag(cx, target);
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        let sp = ui.space(&space).unwrap();
+        assert_eq!(sp.layout.leaves().len(), 2, "moving Settings to an empty slot must not collapse the split");
+        assert!(sp.layout.find_pane(&settings).unwrap().is_empty(), "the old Settings slot becomes empty");
+        assert_eq!(sp.layout.find_content(&Content::Settings).unwrap().id, terminal);
+        assert_eq!(sp.layout.leaves().len(), 2);
+        assert_eq!(tree::pane_rects(&sp.layout, tree::Rect { x: 0., y: 0., w: 1., h: 1. }), before);
+        assert!(sp.maximized_pane_id.is_none());
+    });
+    click(cx, "settings-tile-back");
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        assert_eq!(ui.space(&space).unwrap().layout.find_by_agent("api").unwrap().id, terminal);
+    });
+}
