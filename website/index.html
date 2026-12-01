@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Pitwall: a workstation for coding agents, with terminals, files, source and web in one layout</title>
-  <meta name="description" content="Open-source desktop app for macOS, Linux and Windows: run Claude Code, Codex, Gemini CLI and other terminal coding agents side by side, with their files, changes and web pages in one layout, and see which needs you." />
+  <title>Pitwall: A Workspace for AI Coding Agents &amp; Extensions</title>
+  <meta name="description" content="Run Claude Code, Codex and other coding agents side by side. Bring terminals, code review, files and extensions into one open-source desktop workspace." />
   <meta name="color-scheme" content="dark light" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
@@ -27,11 +27,12 @@
         <svg class="mark" viewBox="7 7 50 50" width="28" height="28" aria-hidden="true"><defs><mask id="mk-h" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path d="M1 52H10C19 52 24 48 24 40V13H33A12.5 12.5 0 0 1 33 38H24" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/></mask></defs><g transform="translate(6.5 -.5)"><path class="mark-s" d="M1 52H10C19 52 24 48 24 40V13H33A12.5 12.5 0 0 1 33 38H24" fill="none" stroke-width="9" stroke-linejoin="round"/><path class="mark-b" mask="url(#mk-h)" d="M1 47.5h4.5V52H1zM5.5 52H10v4.5H5.5zM10 47.5h4.5V52H10zM14.5 52H19v4.5h-4.5z"/></g></svg>
         <span>PITWALL</span>
       </a>
-      <nav class="site-nav" aria-label="Main">
+      <nav class="site-nav landing-nav" aria-label="Main">
         <a class="hide-sm" href="/docs/how-it-works/">How it works</a>
+        <a class="hide-sm" href="/extensions/">Extensions</a>
         <a href="/docs/">Docs</a>
-        <a class="hide-sm" href="/changelog/">Changelog</a>
-        <a class="hide-sm" href="/roadmap/">Roadmap</a>
+        <a class="hide-sm hide-md" href="/changelog/">Changelog</a>
+        <a class="hide-sm hide-md" href="/roadmap/">Roadmap</a>
         <a href="/download/">Download</a>
         <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch theme">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg>
@@ -67,7 +68,7 @@
             <a class="btn btn-primary" href="/download/" data-dl-label>Download</a>
             <a class="btn" href="%REPO_URL%">Star on GitHub</a>
           </div>
-          <p class="hero-note">Free and open source under Apache-2.0.</p>
+          <p class="hero-note">Free and open source under Apache-2.0. <a href="#extensions">Explore extensions →</a></p>
         </div>
 
         <div class="demo" id="demo" data-demo>
@@ -118,7 +119,7 @@
           <li><a href="#demo" data-demo-view="review"><strong>Source control</strong><span>Review each agent's changes by task, comment, merge. Worktrees and branches per agent.</span></a></li>
           <li><a href="#demo" data-demo-view="web"><strong>Web</strong><span>Docs, dashboards and your dev server's Preview as tiles. Agents can open pages for you.</span></a></li>
         </ul>
-        <p class="ov-more">More kinds of tiles will follow. What's being worked on is on the <a href="/roadmap/">roadmap</a>.</p>
+        <p class="ov-more">Add diagrams, notes and more with <a href="#extensions">extensions</a>. See what's next on the <a href="/roadmap/">roadmap</a>.</p>
       </div>
     </section>
 
@@ -381,6 +382,59 @@
     </section>
 
 
+    <section class="extensions" id="extensions" aria-labelledby="extensions-h">
+      <div class="wrap">
+        <div class="extensions-heading">
+          <p class="label">Extensions <span class="extension-preview">Preview</span></p>
+          <h2 id="extensions-h">Your tools, beside your agents.</h2>
+          <p>Add diagrams, notes and an attention inbox as native tiles in the same layout. Open them beside a terminal, move them where you need them, and keep working.</p>
+        </div>
+        <div class="extension-grid">
+          <article class="extension-card">
+            <a class="extension-shot" href="/extensions/c4/" aria-label="Explore C4 diagrams">
+              <img class="extension-dark" src="/docs/extensions/images/seed-tiles/c4-drawn-dark.png" alt="C4 diagrams running as a native Pitwall tile, dark theme" loading="lazy" decoding="async" />
+              <img class="extension-light" src="/docs/extensions/images/seed-tiles/c4-drawn-light.png" alt="C4 diagrams running as a native Pitwall tile, light theme" loading="lazy" decoding="async" />
+            </a>
+            <div class="extension-copy">
+              <p class="extension-purpose">Understand the system</p>
+              <h3><a href="/extensions/c4/">C4 diagrams <span aria-hidden="true">↗</span></a></h3>
+              <p>Ask an agent to draw your architecture. Explore the diagram, zoom into its parts, and see what changed after an update.</p>
+            </div>
+          </article>
+          <article class="extension-card">
+            <a class="extension-shot" href="/extensions/notes/" aria-label="Explore Notes">
+              <img class="extension-dark" src="/docs/extensions/images/seed-tiles/notes-send-dark.png" alt="Notes running as a native Pitwall tile, dark theme" loading="lazy" decoding="async" />
+              <img class="extension-light" src="/docs/extensions/images/seed-tiles/notes-send-light.png" alt="Notes running as a native Pitwall tile, light theme" loading="lazy" decoding="async" />
+            </a>
+            <div class="extension-copy">
+              <p class="extension-purpose">Keep the context</p>
+              <h3><a href="/extensions/notes/">Notes <span aria-hidden="true">↗</span></a></h3>
+              <p>Keep notes beside the work. Send a selection, a section or a whole note to an agent’s Next up when you’re ready.</p>
+            </div>
+          </article>
+          <article class="extension-card">
+            <a class="extension-shot" href="/extensions/agention/" aria-label="Explore Agention">
+              <img class="extension-dark" src="/docs/extensions/images/seed-tiles/agention-inbox-dark.png" alt="Agention running as a native Pitwall tile, dark theme" loading="lazy" decoding="async" />
+              <img class="extension-light" src="/docs/extensions/images/seed-tiles/agention-inbox-light.png" alt="Agention running as a native Pitwall tile, light theme" loading="lazy" decoding="async" />
+            </a>
+            <div class="extension-copy">
+              <p class="extension-purpose">Answer in one place</p>
+              <h3><a href="/extensions/agention/">Agention <span aria-hidden="true">↗</span></a></h3>
+              <p>Questions and decisions from your agents, grouped by agent and session. Connect your Agention server to read and reply inside Pitwall.</p>
+            </div>
+          </article>
+        </div>
+        <div class="extensions-start">
+          <div>
+            <h3>Find your next tool.</h3>
+            <p>In Pitwall, open <strong>Settings → Extensions → Browse</strong>. Review an extension’s permissions before installing.</p>
+          </div>
+          <a class="btn btn-primary" href="/extensions/">Browse extensions <span aria-hidden="true">→</span></a>
+        </div>
+        <p class="extensions-build">Have a tool in mind? <a href="/docs/extensions/quick-start/">Build an extension with the Tile SDK →</a></p>
+      </div>
+    </section>
+
     <section class="pit" aria-label="Details">
       <div class="wrap">
         <div class="pit-panel">
@@ -442,6 +496,7 @@
         <a class="brand" href="/"><svg class="mark" viewBox="7 7 50 50" width="24" height="24" aria-hidden="true"><defs><mask id="mk-f" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path d="M1 52H10C19 52 24 48 24 40V13H33A12.5 12.5 0 0 1 33 38H24" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/></mask></defs><g transform="translate(6.5 -.5)"><path class="mark-s" d="M1 52H10C19 52 24 48 24 40V13H33A12.5 12.5 0 0 1 33 38H24" fill="none" stroke-width="9" stroke-linejoin="round"/><path class="mark-b" mask="url(#mk-f)" d="M1 47.5h4.5V52H1zM5.5 52H10v4.5H5.5zM10 47.5h4.5V52H10zM14.5 52H19v4.5h-4.5z"/></g></svg><span>PITWALL</span></a>
         <nav aria-label="Footer">
           <a href="/docs/how-it-works/">How it works</a>
+          <a href="/extensions/">Extensions</a>
           <a href="/docs/">Docs</a>
           <a href="/download/">Download</a>
           <a href="/changelog/">Changelog</a>

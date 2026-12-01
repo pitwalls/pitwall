@@ -45,3 +45,6 @@ scratch/
 
 # Agent tool worktrees (e.g. Claude Code sub-agents)
 /.claude/worktrees/
+
+# Extension detail shells generated from the directory template.
+/website/extensions/*/index.html

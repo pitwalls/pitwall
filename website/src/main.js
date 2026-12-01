@@ -1,10 +1,12 @@
 import "./site.css";
+import { setupExtensionDirectory } from "./extensions.js";
 import { setupDocsNavigation } from "./docs.js";
 
 const root = document.documentElement;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 root.classList.add("js");
 setupDocsNavigation(import.meta.env.BASE_URL);
+setupExtensionDirectory();
 
 // ---------- motion: header glass, reveals, pausing what nobody can see ----------
 // The header frosts in once the page scrolls (CSS fades the glass layer in).

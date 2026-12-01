@@ -1,6 +1,6 @@
 # C4 diagrams, Notes and Agention
 
-**Preview.** Three extensions built on the public Tile SDK, with independently maintained sources: [C4 diagrams](https://github.com/pitwalls/pitwall-c4), [Notes](https://github.com/pitwalls/pitwall-notes), and [Agention](https://github.com/pitwalls/pitwall-agention). They require Pitwall 0.9.0 or later. Agention is available from Pitwall’s bundled extensions. To build another extension from source, follow its repository’s README, then install its built folder with Settings → Extensions → Install from folder… or `pitwall extension install <folder>`. The public catalog is not activated yet.
+**Preview.** Three extensions built on the public Tile SDK, with independently maintained sources: [C4 diagrams](https://github.com/pitwalls/pitwall-c4), [Notes](https://github.com/pitwalls/pitwall-notes), and [Agention](https://github.com/pitwalls/pitwall-agention). They require Pitwall 0.9.0 or later. Agention is available from Pitwall’s bundled extensions. To build another extension from source, follow its repository’s README, then install its built folder with Settings → Extensions → Install from folder… or `pitwall extension install <folder>`. Find the published preview packages in Settings → Extensions → Browse; Pitwall checks the signed package and shows its permission requests before it runs.
 
 ## C4 diagrams: ask an agent to draw it
 
