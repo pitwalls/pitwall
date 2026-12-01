@@ -71,6 +71,14 @@ class SignedArtifacts(unittest.TestCase):
         signature = b'{"format":"pitwall-signature","version":1,"purpose":"package","publicKey":"pwp1:11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=","signature":"n8o2tRsuNNejOH6HJjnsWK9Lm1TDHZC+AartMrjMPUtVYH2b+PEIAwEq4aPrMfmP33We2E8Xlp9P44lQcPiJAw=="}'
         self.assertEqual(artifacts.verify_signature(b"fixture-package", signature, key), hashlib.sha256(artifacts.public_bytes(key)).hexdigest())
 
+    def test_signature_envelope_obeys_rust_2048_byte_limit(self):
+        signature = self.sign(b"package")
+        exact = signature + b" " * (2048 - len(signature))
+        self.assertEqual(artifacts.MAX_SIGNATURE, 2048)
+        artifacts.verify_signature(b"package", exact, self.publisher)
+        with self.assertRaisesRegex(ValueError, "signed input is too large"):
+            artifacts.verify_signature(b"package", exact + b" ", self.publisher)
+
     def test_tampered_bytes_and_embedded_key_cannot_replace_pin(self):
         signature = self.sign(b"package")
         with self.assertRaisesRegex(ValueError, "does not match"):

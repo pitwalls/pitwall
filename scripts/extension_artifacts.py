@@ -15,7 +15,7 @@ import zipfile
 PUBLISHER = "pwp1:0mieQgXLC+xCgM1/feh4aGcCYXy0UcWfzU+PYV0ILlQ="
 IMPORTS = {"agention": ("4.0.0", "https://github.com/pitwalls/pitwall-agention", PUBLISHER)}
 MAX_PACKAGE = 50 << 20
-MAX_SIGNATURE = 4096
+MAX_SIGNATURE = 2048
 MAX_FILES = 5000
 BUNDLE = Path("crates/pitwall-app/assets/extensions")
 EVIDENCE = Path("crates/pitwall-app/assets/extension-packages")
