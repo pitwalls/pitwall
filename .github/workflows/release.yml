@@ -89,6 +89,9 @@ jobs:
       SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Recovery dispatches use this workflow revision with the immutable release source.
+          ref: ${{ inputs.tag || github.ref }}
 
       # Installs the version pinned in rust-toolchain.toml (+ both macOS targets).
       - run: rustup toolchain install
@@ -178,9 +181,10 @@ jobs:
         run: |
           out=release-assets
           mkdir -p "$out"
+          git rev-parse HEAD > "$out/SOURCE_COMMIT.txt"
           cp "target/package/Pitwall_${VERSION}_universal.dmg" "$out/"
           tar -C target/package -czf "$out/Pitwall_${VERSION}_universal.app.tar.gz" Pitwall.app
-          (cd "$out" && shasum -a 256 -- *.dmg *.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd "$out" && shasum -a 256 -- *.dmg *.tar.gz SOURCE_COMMIT.txt > SHA256SUMS.txt && cat SHA256SUMS.txt)
           echo "dir=$out" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -202,6 +206,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Recovery dispatches use this workflow revision with the immutable release source.
+          ref: ${{ inputs.tag || github.ref }}
 
       # GPUI's build and runtime libraries, plus what cargo-packager's
       # AppImage step (linuxdeploy) needs.
@@ -229,6 +236,20 @@ jobs:
       - name: cargo-packager
         run: cargo packager --version 2>/dev/null || cargo install cargo-packager --locked --version "$CARGO_PACKAGER_VERSION"
 
+      # cargo-packager 0.11.8 downloads AppRun with 0764 permissions, copied
+      # as 0744 under umask 022. Current appimagetool correctly refuses that.
+      # Seed the same upstream binary with a pinned digest and public execute
+      # permissions; the packager preserves an existing cache entry.
+      - name: Prepare the pinned AppImage launcher
+        run: |
+          app_run=$(mktemp)
+          trap 'rm -f "$app_run"' EXIT
+          curl --fail --location --retry 3 \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 \
+            --output "$app_run"
+          echo "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f  $app_run" | sha256sum --check --status
+          install -D -m 0755 "$app_run" "${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage/AppRun-x86_64"
+
       - name: Build the AppImage and .deb
         run: scripts/package-app.sh
 
@@ -239,6 +260,7 @@ jobs:
         run: |
           out=release-assets
           mkdir -p "$out"
+          git rev-parse HEAD > "$out/SOURCE_COMMIT.txt"
           appimage=$(find target/package -maxdepth 1 -name "*.AppImage" | head -1)
           deb=$(find target/package -maxdepth 1 -name "*.deb" | head -1)
           dpkg-deb -I "$deb"
@@ -254,7 +276,7 @@ jobs:
           cp "$appimage" "$out/Pitwall_${VERSION}_amd64.AppImage"
           cp "$deb" "$out/Pitwall_${VERSION}_amd64.deb"
           chmod +x "$out"/*.AppImage
-          (cd "$out" && sha256sum -- *.AppImage *.deb > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd "$out" && sha256sum -- *.AppImage *.deb SOURCE_COMMIT.txt > SHA256SUMS.txt && cat SHA256SUMS.txt)
           echo "dir=$out" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -280,6 +302,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Recovery dispatches use this workflow revision with the immutable release source.
+          ref: ${{ inputs.tag || github.ref }}
 
       - run: rustup toolchain install
 
@@ -333,10 +358,11 @@ jobs:
         run: |
           out=release-assets
           mkdir -p "$out"
+          git rev-parse HEAD > "$out/SOURCE_COMMIT.txt"
           for b in pitwall pitwall-hold pitwall-cli pitwall-hook; do test -f "target/package/bin/$b.exe"; done
           cp "$(find target/package -maxdepth 1 -name "*-setup.exe" | head -1)" "$out/Pitwall_${VERSION}_x64-setup.exe"
           cp "$(find target/package -maxdepth 1 -name "*.msi" | head -1)" "$out/Pitwall_${VERSION}_x64.msi"
-          (cd "$out" && sha256sum -- *.exe *.msi > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd "$out" && sha256sum -- *.exe *.msi SOURCE_COMMIT.txt > SHA256SUMS.txt && cat SHA256SUMS.txt)
           echo "dir=$out" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -364,6 +390,8 @@ jobs:
       # previous tag.
       - uses: actions/checkout@v4
         with:
+          # Recovery dispatches use this workflow revision with the immutable release source.
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
@@ -423,9 +451,28 @@ jobs:
           MODE: ${{ needs.macos.outputs.mode }}
           WINDOWS_MODE: ${{ needs.windows.outputs.mode }}
         run: |
-          for dir in artifacts/*/; do (cd "$dir" && sha256sum -c SHA256SUMS.txt); done
+          source_commit=$(git rev-parse HEAD)
+          test "$source_commit" = "$(git rev-parse "$TAG^{commit}")"
+          for dir in artifacts/*/; do
+            (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+            test "$(cat "$dir/SOURCE_COMMIT.txt")" = "$source_commit"
+          done
           mkdir -p assets
           find artifacts -type f ! -name SHA256SUMS.txt -exec cp {} assets/ \;
+          python3 - <<'PY_RECEIPT'
+          import json, os, pathlib, subprocess
+          receipt = {
+              "schema": 1,
+              "tag": os.environ["TAG"],
+              "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "workflow_commit": os.environ["GITHUB_WORKFLOW_SHA"],
+              "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
+              "event": os.environ["GITHUB_EVENT_NAME"],
+              "run": f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+          }
+          pathlib.Path("assets/BUILD_RECEIPT.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          PY_RECEIPT
           (cd assets && sha256sum -- * > ../SHA256SUMS.txt) && mv SHA256SUMS.txt assets/
           cat assets/SHA256SUMS.txt
           note="macOS: Apple silicon and Intel (universal). Linux: x86_64 AppImage and .deb."
