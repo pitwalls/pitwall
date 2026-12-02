@@ -692,3 +692,16 @@ fn restart_policy_stays_in_management_during_initial_setup(cx:&mut TestAppContex
     assert!(!drawn(cx,"extension-restart-hello-default"));click(cx,"extension-manage-hello");assert!(drawn(cx,"extension-restart-hello-default"));
     click(cx,"extension-manage-hello");assert!(!drawn(cx,"extension-restart-hello-default"));
 }
+
+#[gpui::test]
+fn connection_setup_is_primary_until_the_author_reports_ready(cx:&mut TestAppContext){
+    use pitwall_core::extensions::protocol::ConnState;
+    let temp=TempDir::new("connection-setup-primary");let root=temp.path().join("data");installed(&root.join("extensions"),None);
+    let file=root.join("extensions/hello/extension.json");let mut manifest:serde_json::Value=serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    manifest["contributes"]["status"]=serde_json::json!(true);manifest["contributes"]["setup"]=serde_json::json!({"view":"setup"});std::fs::write(file,serde_json::to_vec(&manifest).unwrap()).unwrap();
+    init(&root,cx);let(view,cx)=cx.add_window_view(|_,cx|SettingsView::new(true,cx));open_settings(&view,cx);click(cx,"extension-details-hello");click(cx,"extension-enable-hello");click(cx,"extension-permissions-on-hello");
+    cx.update(|_,cx|crate::extensions::hub::hub(cx).update(cx,|h,cx|{h.reconcile(cx);h.tile_reported("hello",ConnState::SignedOut,"Add the server key".into(),cx);}));frame(cx);
+    assert!(drawn(cx,"extension-setup-hello"));assert!(!drawn(cx,"extension-open-hello-main"),"author Setup owns the signed-out next step");
+    cx.update(|_,cx|crate::extensions::hub::hub(cx).update(cx,|h,cx|h.tile_reported("hello",ConnState::Ready,"Connected".into(),cx)));frame(cx);
+    assert!(drawn(cx,"extension-open-hello-main"),"connected extensions retain their direct Open action");
+}
