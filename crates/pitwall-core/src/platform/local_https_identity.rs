@@ -28,9 +28,8 @@ fn safe_file(path:&Path)->Result<Vec<u8>,String>{
     if bytes.len()>MAX_FILE{return Err(fail("a file exceeds its limit"));}Ok(bytes)
 }
 fn private_directory(path:&Path)->Result<(),String>{
-    #[cfg(unix)]{use std::os::unix::fs::DirBuilderExt;fs::DirBuilder::new().mode(0o700).create(path).map_err(|_|fail("could not create a private directory"))?;}
-    #[cfg(not(unix))] fs::create_dir(path).map_err(|_|fail("could not create its directory"))?;
-    Ok(())
+    fs::create_dir(path).map_err(|_|fail("could not create its private directory"))?;
+    crate::platform::private_dir(path).map_err(|_|fail("could not enforce owner-only directory access"))
 }
 fn write_new(path:&Path,bytes:&[u8])->Result<(),String>{
     let mut options=fs::OpenOptions::new();options.write(true).create_new(true);
@@ -56,7 +55,7 @@ pub fn load(data:&Path,extension:&str)->Result<PublicIdentity,String>{
 /// Generate without installing OS/browser trust. The caller must own an existing
 /// private extension-data parent; Windows inherits that user-owned parent's ACL.
 pub fn prepare(data:&Path,extension:&str)->Result<PublicIdentity,String>{
-    if !super::programs::valid_name(extension){return Err(fail("invalid extension identity"));}
+    if !crate::extensions::programs::valid_name(extension){return Err(fail("invalid extension identity"));}
     let data=data.canonicalize().map_err(|_|fail("its private data parent is unavailable"))?;
     if fs::symlink_metadata(data.join("server-tls")).is_ok(){return load(&data,extension);}
     let temporary=data.join(format!(".server-tls-{}",uuid::Uuid::new_v4()));private_directory(&temporary)?;
@@ -79,7 +78,7 @@ pub fn prepare(data:&Path,extension:&str)->Result<PublicIdentity,String>{
         for (name,bytes) in [("ca.der",ca_cert.der().as_ref()),("ca.pem",ca_pem.as_bytes()),("cert.pem",cert_pem.as_bytes()),("key.pem",key_pem.as_bytes()),("ca-key.pem",ca_key_pem.as_bytes())]{write_new(&temporary.join(name),bytes)?;}
         write_new(&temporary.join("identity.json"),&serde_json::to_vec(&receipt).map_err(|_|fail("could not serialize its receipt"))?)?;
         if fs::symlink_metadata(data.join("server-tls")).is_ok(){return Err(fail("another identity appeared; review it before retrying"));}
-        fs::rename(&temporary,data.join("server-tls")).map_err(|_|fail("could not commit its identity"))?;
+        crate::platform::publish_dir_new(&temporary,&data.join("server-tls")).map_err(|_|fail("could not commit its identity"))?;
         load(&data,extension)
     })();
     if outcome.is_err(){let _=fs::remove_dir_all(&temporary);}outcome

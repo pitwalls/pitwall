@@ -1,9 +1,9 @@
 //! Host-owned identities for supervised local HTTPS. No private material crosses
 //! the component API. Network authority is an exact-origin, revocable lease.
 use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
-use super::{Manifest,SettingKind,programs};
+use super::{Manifest,SettingDef,SettingKind,programs};
 
-pub mod identity;
+pub use crate::platform::local_https_identity as identity;
 
 pub const CERT_ARG:&str="{data}/server-tls/cert.pem";
 pub const KEY_ARG:&str="{data}/server-tls/key.pem";
@@ -18,13 +18,16 @@ pub struct Plan {
 }
 impl Plan {
     pub fn checked(manifest:&Manifest,program:&str,port:u16,origin_setting:&str,listen_setting:&str)->Result<Self,String>{
+        Self::checked_parts(manifest.programs.as_ref(),&manifest.settings,&manifest.net_setting_hosts,program,port,origin_setting,listen_setting)
+    }
+    pub fn checked_parts(permission:Option<&programs::Permission>,settings:&[SettingDef],net_settings:&[String],program:&str,port:u16,origin_setting:&str,listen_setting:&str)->Result<Self,String>{
         if !programs::valid_name(program) || port<1024{return Err("Choose a program name and an unprivileged loopback port (1024–65535).".into());}
-        if !manifest.settings.iter().any(|d|d.key==origin_setting && d.kind==SettingKind::Url) || !manifest.settings.iter().any(|d|d.key==listen_setting && d.kind==SettingKind::Text) || origin_setting==listen_setting {
+        if !settings.iter().any(|d|d.key==origin_setting && d.kind==SettingKind::Url) || !settings.iter().any(|d|d.key==listen_setting && d.kind==SettingKind::Text) || origin_setting==listen_setting {
             return Err("Local HTTPS needs separate declared URL and text listener settings.".into());
         }
-        if !manifest.net_setting_hosts.iter().any(|k|k==origin_setting){return Err("The URL setting must be declared in this extension's network permission.".into());}
+        if !net_settings.iter().any(|k|k==origin_setting){return Err("The URL setting must be declared in this extension's network permission.".into());}
         let origin=format!("{{setting:{origin_setting}}}");let listen=format!("{{setting:{listen_setting}}}");
-        if !manifest.programs.as_ref().is_some_and(|p|p.commands.iter().any(|c|[origin.as_str(),listen.as_str(),CERT_ARG,KEY_ARG].iter().all(|required|c.args.iter().any(|a|a==required)))) {
+        if !permission.is_some_and(|p|p.commands.iter().any(|c|[origin.as_str(),listen.as_str(),CERT_ARG,KEY_ARG].iter().all(|required|c.args.iter().any(|a|a==required)))) {
             return Err("Declare the server's exact TLS certificate, key, origin and listener arguments in Programs.".into());
         }
         Ok(Self{program:program.into(),port,origin_setting:origin_setting.into(),listen_setting:listen_setting.into()})
@@ -32,6 +35,13 @@ impl Plan {
     pub fn origin(&self)->String{format!("https://localhost:{}",self.port)}
     pub fn listen(&self)->String{format!("127.0.0.1:{}",self.port)}
 }
+
+/// Public progress only. Private certificate/key bytes are never represented.
+#[derive(Debug,Clone,Copy,Default,PartialEq,Eq)]
+pub enum Phase {#[default]Unset,Preparing,Approval,Trust,Ready,Unsupported,Denied,Failed}
+#[derive(Debug,Clone,Default,PartialEq,Eq)]
+pub struct Info {pub phase:Phase,pub origin:Option<String>,pub listen:Option<String>,pub ca_fingerprint:Option<String>,pub message:Option<String>}
+pub fn event_name(program:&str)->String{format!("/local-https/{program}")}
 
 /// The public authority belongs to one approved, currently owned process.
 /// All outstanding snapshots share its revocation flag. No CA key is stored.
