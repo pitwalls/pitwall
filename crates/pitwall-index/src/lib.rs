@@ -202,7 +202,9 @@ pub struct Written {
 /// what is there already read as the previous index, every new version
 /// downloaded and checked (and run headless with `run`), then
 /// `index.json` and `blocked.json` signed by `key` and written with their
-/// `.pwsig`, and new screenshots under `screens/`. Nothing is written
+/// `.pwsig`, and every latest listing's screenshots/README/media files. Retained
+/// releases keep their dates and history; only their media is reconstructed from
+/// the publisher-verified latest archive. Nothing is written
 /// unless all of it checks.
 pub fn build(repo_dir: &Path, out: &Path, key: &signing::SecretKey, http: &dyn Http, now: &str, run: bool) -> Result<Written, Vec<String>> {
     let r = repo::load(repo_dir)?;

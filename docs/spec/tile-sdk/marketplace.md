@@ -204,7 +204,13 @@ What phase 5 built for the index, publishing, Verified and takedowns
   first screenshots also stay in `screens` for older Pitwalls. Pitwall
   fetches them only from the index's base address, checks each file's
   type and size again, and draws a README image only when its path is
-  in `images`. Older readers ignore the new fields.
+  in `images`. A fresh publication reconstructs every latest listing's
+  files from its publisher-verified package, even when only the previous
+  `index.json` remains. Retained versions keep their original dates,
+  history and review state and are not reported as new releases. Browse's
+  explicit Refresh retries failed image/README reads while retaining
+  successful immutable cache entries; ordinary redraws do not retry errors.
+  Older readers ignore the new fields.
 - **Signatures.** `index.json` and `blocked.json` are checked against the
   index keys Pitwall ships (`OFFICIAL_INDEX_KEYS`: current and next).
   Only those keys count, never a key named inside the signature. None
