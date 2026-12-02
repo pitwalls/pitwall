@@ -16,7 +16,7 @@ from extension_artifacts import FROZEN, IMPORTS, json_bytes, plain_under, verify
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(root=ROOT):
+def check(root=ROOT, import_pins=None):
     # Parameterized only so the importer can validate a staged tree before writing.
     root = Path(root)
     bundle = root / "crates/pitwall-app/assets/extensions"
@@ -31,7 +31,7 @@ def check(root=ROOT):
         assert not lock.get("imports"), "signed imports require receipt version 2"
     else:
         assert lock.get("imports"), "mixed receipt needs a signed import"
-    imports = verify_imports(root, lock)
+    imports = verify_imports(root, lock, import_pins)
     expected = set()
     for row in lock["files"]:
         rel = Path(row["path"])
