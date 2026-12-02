@@ -218,6 +218,7 @@ impl SettingsView {
             b.fetch_generation = b.fetch_generation.wrapping_add(1);
             b.screens.retain(|_, value| value.is_ok());
             b.texts.retain(|_, value| value.is_ok());
+            b.readme_media.clear();
             b.fetching.clear();
         }
         let generation = b.fetch_generation;
@@ -894,6 +895,15 @@ impl SettingsView {
     pub(super) fn browse_media_cached(&self, path: &str) -> Option<bool> {
         let b = &self.exts.page.browse;
         b.screens.get(path).map(Result::is_ok).or_else(|| b.texts.get(path).map(Result::is_ok))
+    }
+
+    #[cfg(test)]
+    pub(super) fn browse_readme_images(&self, id: &str) -> Vec<String> {
+        self.exts.page.browse.readme_media.get(id).map(|(_, media)| {
+            let mut paths: Vec<_> = media.images.keys().cloned().collect();
+            paths.sort();
+            paths
+        }).unwrap_or_default()
     }
 
     /// Tests: whether listing `id`'s download is being looked at on the
