@@ -528,7 +528,9 @@ mod tests {
         assert_eq!(host.history(), b"before ");
         assert_eq!(host.last_activity.load(Ordering::Relaxed), 0);
         ctl.output(b"live");
-        assert!(wait_until(|| host.history() == b"before live"));
+        // The reader publishes ring bytes before finishing screen/preview and
+        // activity bookkeeping. Wait for the whole live update, not its prefix.
+        assert!(wait_until(|| host.history() == b"before live" && host.last_activity.load(Ordering::Relaxed) == 10_000));
         assert_eq!(host.last_activity.load(Ordering::Relaxed), 10_000);
         assert!(host.screen_text().0.contains("before live"));
         assert_eq!(host.pid(), Some(7));
