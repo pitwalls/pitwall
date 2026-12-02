@@ -98,6 +98,12 @@ pub fn granted(id: &str, cx: &App) -> bool {
     super::manifest_of(id, cx).is_some_and(|m| m.programs.is_some() && crate::ui_state::get(cx).extension_on(id) && crate::tiles::grants_of(&m, cx).has(PROGRAMS))
 }
 
+/// Includes an unanswered approval, a stopping process, and prior generations.
+/// A displayed Stopped state alone must never authorize key-file replacement.
+pub(super) fn unsettled(id:&str,name:&str,cx:&App)->bool{
+    try_model(cx).is_some_and(|p|p.read(cx).managed.get(id).is_some_and(|m|m.pending.contains(name)||!m.supervisor.settled_name(name)||m.previous.iter().any(|s|!s.settled_name(name))))
+}
+
 pub(super) fn generation(id: &str, cx: &App) -> Option<u64> {
     crate::tiles::try_tiles(cx)?.read(cx).generation(id)
 }
@@ -219,6 +225,7 @@ impl Programs {
             self.stop(id, name, cx);
             return;
         }
+        if super::local_https::mutation_in_flight(id,cx){self.refuse(id,gen,&request,"Finish local HTTPS setup before starting a native program.".into(),cx);return;}
         if let Request::Download { .. } = &request { self.download(id, gen, request, cx); return; }
         let command = match &request { Request::Run { command, .. } | Request::Start { command, .. } => command, _ => unreachable!() };
         let m = super::manifest_of(id, cx).unwrap();
@@ -276,6 +283,7 @@ impl Programs {
     }
 
     fn approved(&mut self, id: &str, gen: u64, request: Request, approved: Prepared, always: bool, cx: &mut Context<Self>) {
+        if super::local_https::mutation_in_flight(id,cx){self.refuse(id,gen,&request,"Local HTTPS setup began while this command was awaiting approval. Nothing was run; retry when setup finishes.".into(),cx);return;}
         if self.managed.get(id).is_some_and(|m| m.generation == gen && m.cancelled_pending.contains(&name(&request))) {
             self.refuse(id, gen, &request, "The program was stopped while approval was pending. Nothing was run.".into(), cx); return;
         }

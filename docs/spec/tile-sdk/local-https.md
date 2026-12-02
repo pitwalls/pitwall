@@ -38,7 +38,11 @@ The included server receives only fixed `{data}/server-tls/cert.pem` and
 
 Certificate preparation must reject symlinks, bound reads, validate the receipt,
 use a private temporary directory and atomic promotion, and preserve the database.
-Generation/renewal must never overwrite identity while a process uses it. A
+Generation/renewal must never overwrite identity while a process uses it. The
+host rechecks current/prior supervisor settlement after native consent and blocks
+new or previously approved native starts until mutation and UI publication finish.
+Stop stays available. Command binding uses the same canonical data/argv expansion
+as Programs, including Windows separators. A
 partial, expired or changed identity produces a repair step rather than silently
 trusting new bytes. Removing trust must use the exact recorded CA fingerprint.
 

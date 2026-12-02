@@ -52,7 +52,7 @@ fn put(root: &Path) {
     m["settings"].as_array_mut().unwrap().extend([serde_json::json!({"key":"server","type":"url","label":"Server"}),serde_json::json!({"key":"listen","type":"text","label":"Listener","default":"127.0.0.1:8443"})]);
     m["permissions"]["net"] =
         serde_json::json!({"reason":"Connect this fixture","hosts":["{setting:server}"]});
-    m["permissions"]["programs"]["commands"] = serde_json::json!([{"command":"helper","args":["serve","{setting:server}","{setting:listen}",local_https::CERT_ARG,local_https::KEY_ARG]}]);
+    m["permissions"]["programs"]["commands"] = serde_json::json!([{"command":"helper","args":["serve","{setting:server}","{setting:listen}",local_https::CERT_ARG,local_https::KEY_ARG]},{"command":"{data}/never-approved-helper","args":[]},{"command":"{data}/never-approved-helper","args":["serve","{setting:server}","{setting:listen}",local_https::CERT_ARG,local_https::KEY_ARG]}]);
     std::fs::write(to.join("extension.json"), serde_json::to_vec(&m).unwrap()).unwrap();
 }
 fn until(
@@ -139,7 +139,9 @@ fn answer(f: &Fixture, allow: bool) {
         .approvals
         .pending()
         .into_iter()
-        .find(|a| a.action.starts_with("local-https:") || a.action.starts_with("local-https-remove:"))
+        .find(|a| {
+            a.action.starts_with("local-https:") || a.action.starts_with("local-https-remove:")
+        })
         .unwrap();
     assert!(ask.always.is_none());
     f.approvals
@@ -213,18 +215,10 @@ fn approval_is_required_and_success_preserves_old_keys_and_binds_only_owned_tls_
         let generation = entry.generation;
         let plan = entry.plan.clone();
         let i = entry.identity.clone();
-        let command = Prepared {
-            program: "fixture-never-run".into(),
-            args: vec![
-                plan.origin(),
-                plan.listen(),
-                i.cert_path.to_string_lossy().into_owned(),
-                i.key_path.to_string_lossy().into_owned(),
-            ],
-            env: vec![],
-            cwd: temp.path().into(),
-            private_output: false,
-        };
+        let data=i.ca_path.parent().unwrap().parent().unwrap();
+        std::fs::write(data.join("never-approved-helper"),b"fixture only; never executed").unwrap();
+        let manifest=super::super::manifest_of("programs",cx).unwrap();let values=super::super::connections::settings_values("programs",cx);
+        let command=manifest.programs.as_ref().unwrap().prepare(&pitwall_core::extensions::programs::Command{program:"{data}/never-approved-helper".into(),args:vec!["serve".into(),"{setting:server}".into(),"{setting:listen}".into(),local_https::CERT_ARG.into(),local_https::KEY_ARG.into()],env:vec![],cwd:None,private_output:false},data,&manifest.settings,&values,"").unwrap();
         process_changed(
             "programs",
             generation,
@@ -340,8 +334,13 @@ fn removing_local_trust_requires_approval_and_keeps_database_and_saved_keys(
     });
     answer(&f, true);
     until(cx, "local setup", finished);
-    let saved_key=cx.update(|_,cx|{let connection=super::super::connections::settings_target("programs",cx).unwrap();crate::extensions::account(connection.secrets_name(),"token",cx)});
-    f.secrets.set(&saved_key,"fixture-retained-local-key").unwrap();
+    let saved_key = cx.update(|_, cx| {
+        let connection = super::super::connections::settings_target("programs", cx).unwrap();
+        crate::extensions::account(connection.secrets_name(), "token", cx)
+    });
+    f.secrets
+        .set(&saved_key, "fixture-retained-local-key")
+        .unwrap();
     let data = cx.update(|_, cx| super::super::service::data_dir("programs", cx).unwrap());
     std::fs::write(data.join("agention.db"), b"retained local database").unwrap();
     cx.update(|_, cx| remove_setup("programs", cx));
@@ -356,7 +355,10 @@ fn removing_local_trust_requires_approval_and_keeps_database_and_saved_keys(
     });
     assert_eq!(f.trust.0.load(Ordering::SeqCst), 0);
     assert!(!data.join("server-tls").exists());
-    assert_eq!(f.secrets.get(&saved_key).unwrap().as_deref(),Some("fixture-retained-local-key"));
+    assert_eq!(
+        f.secrets.get(&saved_key).unwrap().as_deref(),
+        Some("fixture-retained-local-key")
+    );
     assert_eq!(
         std::fs::read(data.join("agention.db")).unwrap(),
         b"retained local database"
@@ -364,17 +366,143 @@ fn removing_local_trust_requires_approval_and_keeps_database_and_saved_keys(
 }
 
 struct PartialTrust;
-impl TrustBackend for PartialTrust{
-    fn details(&self,_:&PublicIdentity)->Result<Vec<String>,String>{Ok(vec!["Fixture: installation succeeds but subsequent verification fails.".into()])}
-    fn install(&self,_:&PublicIdentity,_:&AtomicBool)->Result<(),String>{Err("Simulated partial trust verification failure.".into())}
-    fn remove(&self,_:&PublicIdentity,_:&AtomicBool)->Result<(),String>{Ok(())}
+impl TrustBackend for PartialTrust {
+    fn details(&self, _: &PublicIdentity) -> Result<Vec<String>, String> {
+        Ok(vec![
+            "Fixture: installation succeeds but subsequent verification fails.".into(),
+        ])
+    }
+    fn install(&self, _: &PublicIdentity, _: &AtomicBool) -> Result<(), String> {
+        Err("Simulated partial trust verification failure.".into())
+    }
+    fn remove(&self, _: &PublicIdentity, _: &AtomicBool) -> Result<(), String> {
+        Ok(())
+    }
 }
 #[gpui::test]
-fn failed_trust_installation_still_exposes_native_cleanup_without_a_connection(cx:&mut TestAppContext){
-    let temp=TempDir::new("tls-native-partial");let(f,cx)=open(temp.path(),cx);cx.update(|_,cx|cx.set_global(TrustSource(Arc::new(PartialTrust))));begin(cx);
-    until(cx,"native review",|_|!f.approvals.pending().is_empty());answer(&f,true);until(cx,"partial installation stopped",finished);
-    assert!(cx.update(|_,cx|super::super::connections::list("programs",cx).is_empty()));
-    assert!(cx.update(|_,cx|has_setup("programs",cx)),"a partially changed trust store must remain removable");
-    cx.update(|_,cx|remove_setup("programs",cx));until(cx,"cleanup review",|_|!f.approvals.pending().is_empty());answer(&f,true);
-    until(cx,"partial trust cleaned",|cx|!cx.update(|_,cx|has_setup("programs",cx)));
+fn failed_trust_installation_still_exposes_native_cleanup_without_a_connection(
+    cx: &mut TestAppContext,
+) {
+    let temp = TempDir::new("tls-native-partial");
+    let (f, cx) = open(temp.path(), cx);
+    cx.update(|_, cx| cx.set_global(TrustSource(Arc::new(PartialTrust))));
+    begin(cx);
+    until(cx, "native review", |_| !f.approvals.pending().is_empty());
+    answer(&f, true);
+    until(cx, "partial installation stopped", finished);
+    assert!(cx.update(|_, cx| super::super::connections::list("programs", cx).is_empty()));
+    assert!(
+        cx.update(|_, cx| has_setup("programs", cx)),
+        "a partially changed trust store must remain removable"
+    );
+    cx.update(|_, cx| remove_setup("programs", cx));
+    until(cx, "cleanup review", |_| !f.approvals.pending().is_empty());
+    answer(&f, true);
+    until(cx, "partial trust cleaned", |cx| {
+        !cx.update(|_, cx| has_setup("programs", cx))
+    });
+}
+
+#[gpui::test]
+fn new_program_requests_wait_for_both_identity_mutation_and_publication(cx: &mut TestAppContext) {
+    let temp = TempDir::new("tls-mutation-start-barrier");
+    let (_f, cx) = open(temp.path(), cx);
+    let count = Arc::new(AtomicUsize::new(2));
+    let worker = MutationGuard(count.clone());
+    let ui = MutationGuard(count.clone());
+    cx.update(|_, cx| {
+        model(cx).update(cx, |m, _| {
+            m.mutations.insert("programs".into(), count.clone());
+        })
+    });
+    let request = pitwall_core::extensions::programs::Request::Start {
+        name: "server".into(),
+        command: pitwall_core::extensions::programs::Command {
+            program: "fixture-never-run".into(),
+            args: vec![],
+            env: vec![],
+            cwd: None,
+            private_output: false,
+        },
+        listen: None,
+    };
+    cx.update(|_, cx| {
+        let generation = super::super::programs::generation("programs", cx).unwrap();
+        super::super::programs::request("programs", generation, request, cx);
+    });
+    assert!(cx.update(|_, cx| super::super::programs::model(cx)
+        .read(cx)
+        .statuses("programs")
+        .iter()
+        .any(|(_, s)| s.state == State::Denied
+            && s.why
+                .as_deref()
+                .is_some_and(|s| s.contains("local HTTPS setup")))));
+    drop(worker);
+    assert!(
+        cx.update(|_, cx| mutation_in_flight("programs", cx)),
+        "publishing the result still owns the barrier"
+    );
+    drop(ui);
+    assert!(!cx.update(|_, cx| mutation_in_flight("programs", cx)));
+}
+
+#[gpui::test]
+fn a_program_approval_started_during_trust_review_prevents_identity_mutation(
+    cx: &mut TestAppContext,
+) {
+    let temp = TempDir::new("tls-review-start-race");
+    let (f, cx) = open(temp.path(), cx);
+    begin(cx);
+    until(cx, "native trust review", |_| {
+        !f.approvals.pending().is_empty()
+    });
+    let data = cx.update(|_, cx| super::super::service::data_dir("programs", cx).unwrap());
+    std::fs::write(
+        data.join("never-approved-helper"),
+        b"fixture only; never approved or executed",
+    )
+    .unwrap();
+    let before = identity::inspect(&data, "programs").unwrap();
+    cx.update(|_, cx| {
+        let generation = super::super::programs::generation("programs", cx).unwrap();
+        super::super::programs::request(
+            "programs",
+            generation,
+            pitwall_core::extensions::programs::Request::Start {
+                name: "server".into(),
+                command: pitwall_core::extensions::programs::Command {
+                    program: "{data}/never-approved-helper".into(),
+                    args: vec![],
+                    env: vec![],
+                    cwd: None,
+                    private_output: false,
+                },
+                listen: None,
+            },
+            cx,
+        );
+    });
+    until(cx, "second program approval", |_| {
+        f.approvals
+            .pending()
+            .iter()
+            .any(|a| a.action.starts_with("programs:"))
+    });
+    answer(&f, true);
+    until(cx, "trust blocked by pending program", finished);
+    assert_eq!(f.trust.0.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        before.cert_der,
+        identity::inspect(&data, "programs").unwrap().cert_der
+    );
+    for ask in f.approvals.pending() {
+        f.approvals
+            .answer(&pitwall_proto::ApprovalAnswer {
+                id: ask.id,
+                allow: false,
+                remember: false,
+            })
+            .unwrap();
+    }
 }

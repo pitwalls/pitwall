@@ -381,8 +381,7 @@ mod windows {
         if cancelled.load(Ordering::Acquire) {
             return Err("Local trust setup was cancelled.".into());
         }
-        if !present(&store, &i.ca_der) {
-            if unsafe {
+        if !present(&store, &i.ca_der) && unsafe {
                 CertAddEncodedCertificateToStore(
                     store.0,
                     X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
@@ -394,7 +393,6 @@ mod windows {
             } == 0
             {
                 return Err("Windows did not add this exact public CA to your user store.".into());
-            }
         }
         if cancelled.load(Ordering::Acquire) {
             return Err(

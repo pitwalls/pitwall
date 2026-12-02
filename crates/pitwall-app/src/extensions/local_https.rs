@@ -17,7 +17,7 @@ use pitwall_tile_host::programs::Reply;
 use std::{
     collections::BTreeMap,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
 };
@@ -114,6 +114,32 @@ struct Entry {
 pub struct LocalHttps {
     pending: BTreeMap<(String, String), Job>,
     entries: BTreeMap<(String, String), Entry>,
+    mutations: BTreeMap<String, Arc<AtomicUsize>>,
+}
+// Keep native starts blocked until BOTH the mutation worker and its UI result
+// finish, including cancellation, panic, or a stale component generation.
+struct MutationGuard(Arc<AtomicUsize>);
+impl Drop for MutationGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+pub fn mutation_in_flight(id: &str, cx: &App) -> bool {
+    cx.try_global::<Handle>().is_some_and(|h| {
+        h.0.read(cx)
+            .mutations
+            .get(id)
+            .is_some_and(|n| n.load(Ordering::Acquire) > 0)
+    })
+}
+fn server_active(id: &str, program: &str, cx: &App) -> bool {
+    super::programs::unsettled(id, program, cx)
+}
+// Match the actual approved Programs expansion, including Windows data-path
+// separator spelling. A PathBuf display is not the expanded argv on Windows.
+fn tls_arguments(identity:&PublicIdentity)->Option<[String;2]>{
+    let data=identity.ca_path.parent()?.parent()?.canonicalize().ok()?;let values=BTreeMap::new();
+    Some([pitwall_core::extensions::programs::expand(local_https::CERT_ARG,&data,&[],&values).ok()?,pitwall_core::extensions::programs::expand(local_https::KEY_ARG,&data,&[],&values).ok()?])
 }
 const CA_MARKER: &str = "_pitwallLocalHttpsCA";
 const PROGRAM_MARKER: &str = "_pitwallLocalHttpsProgram";
@@ -130,6 +156,7 @@ fn model(cx: &mut App) -> Entity<LocalHttps> {
     let m = cx.new(|_| LocalHttps {
         pending: BTreeMap::new(),
         entries: BTreeMap::new(),
+        mutations: BTreeMap::new(),
     });
     cx.set_global(Handle(m.clone()));
     m
@@ -197,7 +224,7 @@ pub fn has_setup(id: &str, cx: &App) -> bool {
     super::connections::list(id, cx)
         .iter()
         .any(|c| c.values.contains_key(CA_MARKER))
-        ||super::service::data_dir(id,cx).is_some_and(|data|identity::has_approval(&data))
+        || super::service::data_dir(id, cx).is_some_and(|data| identity::has_approval(&data))
 }
 pub fn remove_setup(id: &str, cx: &mut App) {
     let Some(data) = super::service::data_dir(id, cx) else {
@@ -324,12 +351,7 @@ impl LocalHttps {
             report(&job, Phase::Failed, Some(why), None, cx);
             return;
         }
-        if super::programs::try_model(cx).is_some_and(|p| {
-            p.read(cx).statuses(id).iter().any(|(name, s)| {
-                name == &job.plan.program
-                    && matches!(s.state, State::Asking | State::Starting | State::Running)
-            })
-        }) {
+        if server_active(id, &job.plan.program, cx) {
             report(
                 &job,
                 Phase::Failed,
@@ -513,6 +535,22 @@ impl LocalHttps {
             );
             return;
         }
+        // Approval can take minutes: recheck immediately before mutation and
+        // prevent later native approvals/requests from starting a key user.
+        if server_active(&job.extension, &job.plan.program, cx)
+            || self
+                .mutations
+                .get(&job.extension)
+                .is_some_and(|n| n.load(Ordering::Acquire) > 0)
+        {
+            self.fail(job,Phase::Failed,"Stop the local server or finish its other HTTPS setup, then retry. No identity was changed.".into(),Some(&reviewed.identity),cx);
+            return;
+        }
+        self.mutations.retain(|_, n| n.load(Ordering::Acquire) > 0);
+        let active = Arc::new(AtomicUsize::new(2));
+        self.mutations.insert(job.extension.clone(), active.clone());
+        let worker_mutation = MutationGuard(active.clone());
+        let ui_mutation = MutationGuard(active);
         report(job, Phase::Trust, None, Some(&reviewed.identity), cx);
         let (done, wait) = futures::channel::oneshot::channel();
         let b = reviewed.backend.clone();
@@ -521,6 +559,7 @@ impl LocalHttps {
         let ext = job.extension.clone();
         let plan = job.plan.clone();
         std::thread::spawn(move || {
+            let _mutation = worker_mutation;
             let lock = identity::operation_lock(&data);
             let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
             let outcome = if cancelled.load(Ordering::Acquire) {
@@ -541,6 +580,7 @@ impl LocalHttps {
             let _ = done.send(outcome);
         });
         cx.spawn(async move |this, cx| {
+            let _mutation = ui_mutation;
             let outcome = wait
                 .await
                 .unwrap_or_else(|_| Err("The trust worker stopped.".into()));
@@ -621,14 +661,8 @@ impl LocalHttps {
     ) {
         if let Some(entry) = self.entries.get(&(id.into(), state.name)) {
             let command_matches = state.command.as_ref().is_some_and(|c| {
-                [
-                    entry.plan.origin(),
-                    entry.plan.listen(),
-                    entry.identity.cert_path.to_string_lossy().into_owned(),
-                    entry.identity.key_path.to_string_lossy().into_owned(),
-                ]
-                .iter()
-                .all(|arg| c.args.contains(arg))
+                c.args.contains(&entry.plan.origin()) && c.args.contains(&entry.plan.listen())
+                    && tls_arguments(&entry.identity).is_some_and(|paths|paths.iter().all(|arg|c.args.contains(arg)))
             });
             let selected = super::connections::settings_values(id, cx)
                 .get(&entry.plan.origin_setting)
