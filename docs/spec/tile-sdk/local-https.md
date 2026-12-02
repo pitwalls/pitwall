@@ -72,7 +72,9 @@ validated public certificate blocks are copied into the host-owned cache; privat
 PEM blocks are not copied. Remote agent processes receive no host-local CA path.
 A changed CA fingerprint makes the affected local agent setup stale.
 
-A saved approval receipt alone is insufficient on restart: the native backend
+Native consent is recorded before the OS operation, so even a partial failure
+remains reviewable/removable in Manage without a selected local connection. A
+saved approval receipt alone is insufficient on restart: the native backend
 independently verifies current user-store trust before resuming. Denied, removed
 or expired trust requires visible review again. Every resumed HTTP authority
 still starts inactive until an owned process runs with the reviewed TLS argv.

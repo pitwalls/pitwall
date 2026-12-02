@@ -362,3 +362,19 @@ fn removing_local_trust_requires_approval_and_keeps_database_and_saved_keys(
         b"retained local database"
     );
 }
+
+struct PartialTrust;
+impl TrustBackend for PartialTrust{
+    fn details(&self,_:&PublicIdentity)->Result<Vec<String>,String>{Ok(vec!["Fixture: installation succeeds but subsequent verification fails.".into()])}
+    fn install(&self,_:&PublicIdentity,_:&AtomicBool)->Result<(),String>{Err("Simulated partial trust verification failure.".into())}
+    fn remove(&self,_:&PublicIdentity,_:&AtomicBool)->Result<(),String>{Ok(())}
+}
+#[gpui::test]
+fn failed_trust_installation_still_exposes_native_cleanup_without_a_connection(cx:&mut TestAppContext){
+    let temp=TempDir::new("tls-native-partial");let(f,cx)=open(temp.path(),cx);cx.update(|_,cx|cx.set_global(TrustSource(Arc::new(PartialTrust))));begin(cx);
+    until(cx,"native review",|_|!f.approvals.pending().is_empty());answer(&f,true);until(cx,"partial installation stopped",finished);
+    assert!(cx.update(|_,cx|super::super::connections::list("programs",cx).is_empty()));
+    assert!(cx.update(|_,cx|has_setup("programs",cx)),"a partially changed trust store must remain removable");
+    cx.update(|_,cx|remove_setup("programs",cx));until(cx,"cleanup review",|_|!f.approvals.pending().is_empty());answer(&f,true);
+    until(cx,"partial trust cleaned",|cx|!cx.update(|_,cx|has_setup("programs",cx)));
+}

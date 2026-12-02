@@ -173,7 +173,8 @@ mod mac {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) if status.success() => break,
-                Ok(Some(_)) | Err(_) => return Err("Could not discover your user Keychain.".into()),
+                Ok(Some(_)) => return Err("Could not discover your user Keychain.".into()),
+                Err(_) => {let _=child.kill();let _=child.wait();return Err("Could not discover your user Keychain.".into());}
                 _ => {}
             }
             if Instant::now() >= deadline {

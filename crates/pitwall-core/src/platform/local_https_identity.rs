@@ -220,6 +220,12 @@ pub fn was_approved(
             && r.fingerprint == identity.fingerprint
     })
 }
+/// Native management remains available after an approved OS operation fails,
+/// even when no connection was selected. Only host-owned public receipt names
+/// are inspected; no key bytes or credential data is read.
+pub fn has_approval(data:&Path)->bool{
+    fs::read_dir(data.join("server-tls")).ok().is_some_and(|entries|entries.take(256).filter_map(Result::ok).any(|e|e.file_name().to_str().is_some_and(|n|n.starts_with("approval-")&&n.ends_with(".json"))&&e.file_type().is_ok_and(|t|t.is_file()&&!t.is_symlink())))
+}
 pub fn record_approval(
     data: &Path,
     extension: &str,
@@ -359,6 +365,13 @@ pub fn forget(data: &Path, extension: &str, fingerprint: &str) -> Result<(), Str
     let identity = inspect(data, extension)?;
     if identity.fingerprint != fingerprint {
         return Err(fail("the identity changed before removal"));
+    }
+    let previous=data.join("server-tls.previous");
+    if let Ok(metadata)=fs::symlink_metadata(&previous){
+        if !metadata.is_dir()||metadata.file_type().is_symlink(){return Err(fail("the previous identity needs review before removal"));}
+        let receipt:Receipt=serde_json::from_slice(&safe_file(&previous.join("identity.json"))?).map_err(|_|fail("the previous identity receipt is invalid"))?;
+        if receipt.version!=1||receipt.extension!=extension||receipt.ca_sha256!=fingerprint||hash(&safe_file(&previous.join("ca.der"))?)!=fingerprint{return Err(fail("the previous identity belongs to another authority"));}
+        fs::remove_dir_all(&previous).map_err(|_|fail("could not remove the previous private identity"))?;
     }
     fs::remove_dir_all(data.join("server-tls"))
         .map_err(|_| fail("could not remove its private identity"))
@@ -565,6 +578,14 @@ mod tests {
             prepare(temp.path(), "fixture").unwrap().fingerprint,
             old.fingerprint
         );
+    }
+    #[test]
+    fn removal_also_erases_the_same_ca_backup_after_an_interrupted_renewal(){
+        let temp=crate::testing::TempDir::new("tls-remove-backup");let identity=prepare(temp.path(),"fixture").unwrap();
+        let previous=temp.path().join("server-tls.previous");private_directory(&previous).unwrap();
+        for file in fs::read_dir(temp.path().join("server-tls")).unwrap(){let file=file.unwrap();fs::copy(file.path(),previous.join(file.file_name())).unwrap();}
+        fs::write(temp.path().join("agention.db"),b"retained fixture database").unwrap();forget(temp.path(),"fixture",&identity.fingerprint).unwrap();
+        assert!(!previous.exists());assert!(!temp.path().join("server-tls").exists());assert_eq!(fs::read(temp.path().join("agention.db")).unwrap(),b"retained fixture database");
     }
     #[test]
     fn changed_material_is_refused_without_replacing_identity() {

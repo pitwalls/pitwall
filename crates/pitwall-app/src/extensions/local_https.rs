@@ -197,6 +197,7 @@ pub fn has_setup(id: &str, cx: &App) -> bool {
     super::connections::list(id, cx)
         .iter()
         .any(|c| c.values.contains_key(CA_MARKER))
+        ||super::service::data_dir(id,cx).is_some_and(|data|identity::has_approval(&data))
 }
 pub fn remove_setup(id: &str, cx: &mut App) {
     let Some(data) = super::service::data_dir(id, cx) else {
@@ -522,7 +523,21 @@ impl LocalHttps {
         std::thread::spawn(move || {
             let lock = identity::operation_lock(&data);
             let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-            let outcome=if cancelled.load(Ordering::Acquire){Err("Local setup was cancelled before renewal.".into())}else{identity::renew_expired(&data,&ext)}.and_then(|fresh|{b.install(&fresh,&cancelled)?;if cancelled.load(Ordering::Acquire){return Err("Local setup was cancelled after trust changed; review this CA before retrying.".into());}identity::record_approval(&data,&ext,&plan,&fresh)?;Ok(fresh)});
+            let outcome = if cancelled.load(Ordering::Acquire) {
+                Err("Local setup was cancelled before renewal.".into())
+            } else {
+                identity::renew_expired(&data, &ext)
+            }.and_then(|fresh| {
+                // Persist native consent before touching the OS: a partial
+                // installation must remain visible/removable in Manage.
+                // Resume still independently verifies current OS trust.
+                identity::record_approval(&data, &ext, &plan, &fresh)?;
+                b.install(&fresh, &cancelled)?;
+                if cancelled.load(Ordering::Acquire) {
+                    return Err("Local setup was cancelled after trust changed; review this CA before retrying.".into());
+                }
+                Ok(fresh)
+            });
             let _ = done.send(outcome);
         });
         cx.spawn(async move |this, cx| {
