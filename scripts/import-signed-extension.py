@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from extension_artifacts import (BUNDLE, EVIDENCE, IMPORTS, MAX_PACKAGE, MAX_SIGNATURE,
+from extension_artifacts import (BUNDLE, EVIDENCE, IMPORTS, PREVIOUS_IMPORTS, MAX_PACKAGE, MAX_SIGNATURE,
                                  json_bytes, package_members, plain_under, read_bounded,
                                  require, sha, verify_signature)
 
@@ -33,7 +33,13 @@ def git_bytes(checkout, *args):
 def prepare(root, stage, args):
     """Complete all verification and stage the receipt before mutating the checkout."""
     original = json_bytes((root / BUNDLE / "bundled.lock.json").read_bytes())
-    checker_module().check(root)
+    previous = original.get("imports", [])
+    upgrading = bool(previous) and any(entry["version"] != IMPORTS[entry["id"]][0] for entry in previous)
+    if upgrading:
+        # Pins come from reviewed code, never the receipt being migrated.
+        checker_module().check(root, import_pins=PREVIOUS_IMPORTS)
+    else:
+        checker_module().check(root)
     identity = "agention"
     version, repository, pinned = IMPORTS[identity]
     for commit in (args.source_commit, args.sdk_commit, args.runtime_commit):
@@ -44,7 +50,7 @@ def prepare(root, stage, args):
     key_id = verify_signature(data, signature, pinned)  # Before ZIP parsing or writes.
     members = package_members(data)
     manifest = json_bytes(members["extension.json"])
-    require(manifest.get("id") == identity and manifest.get("version") == version, "package must be the reviewed Agention 4.0.0 release")
+    require(manifest.get("id") == identity and manifest.get("version") == version, f"package must be the reviewed Agention {version} release")
     require(isinstance(manifest.get("pitwall"), str) and manifest["pitwall"], "package must declare its minimum runtime")
     require(members["tile.wasm"][:8] == b"\0asm\x0d\0\x01\0", "package lacks a Wasm component")
     # Source fixture is deliberately separate from package provenance. Git resolves
@@ -61,6 +67,10 @@ def prepare(root, stage, args):
     # Existing signed evidence is needed when upgrading a mixed receipt.
     if (root / EVIDENCE).exists():
         shutil.copytree(root / EVIDENCE, stage / EVIDENCE)
+    if upgrading:
+        # The old evidence was independently authenticated above. Replace the
+        # active archive and its receipt together, with rollback on any failure.
+        shutil.rmtree(stage / EVIDENCE / identity)
     target = stage / BUNDLE / identity
     shutil.rmtree(target)
     target.mkdir()
@@ -123,24 +133,17 @@ def run(root, args):
     with tempfile.TemporaryDirectory(prefix=".signed-extension-import-", dir=root) as temporary:
         stage = Path(temporary) / "stage"
         imported, fixture_rel = prepare(root, stage, args)
-        relative_evidence = Path(imported["packagePath"]).parent
-        evidence = plain_under(root, relative_evidence)
-        evidence_created = False
         backups = []
         try:
-            if not evidence.exists():
-                evidence.parent.mkdir(parents=True, exist_ok=True)
-                evidence_created = True
-                shutil.copytree(stage / relative_evidence, evidence)
-            else:
-                for file in (stage / relative_evidence).iterdir():
-                    require((evidence / file.name).read_bytes() == file.read_bytes(), "immutable evidence differs")
             # Each rename is atomic; rollback restores all previous destinations
             # on failure. An interrupted transaction fails closed in the checker.
-            for index, relative in enumerate((BUNDLE, fixture_rel)):
+            for index, relative in enumerate((BUNDLE, EVIDENCE, fixture_rel)):
                 destination = plain_under(root, relative)
-                backup = Path(temporary) / f"backup-{index}"
-                destination.rename(backup)
+                backup = None
+                if destination.exists():
+                    backup = Path(temporary) / f"backup-{index}"
+                    destination.rename(backup)
+                destination.parent.mkdir(parents=True, exist_ok=True)
                 backups.append((destination, backup))
                 (stage / relative).rename(destination)
             checker_module().check(root)
@@ -150,9 +153,8 @@ def run(root, args):
                     shutil.rmtree(destination)
                 elif destination.exists():
                     destination.unlink()
-                backup.rename(destination)
-            if evidence_created and evidence.exists():
-                shutil.rmtree(evidence)
+                if backup is not None:
+                    backup.rename(destination)
             raise
     print(f"Imported {imported['id']} {imported['version']} from signed package {imported['packageSha256']}; review and commit the payload, fixture, evidence and receipt together.")
 

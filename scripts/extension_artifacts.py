@@ -13,7 +13,10 @@ import tempfile
 import zipfile
 
 PUBLISHER = "pwp1:0mieQgXLC+xCgM1/feh4aGcCYXy0UcWfzU+PYV0ILlQ="
-IMPORTS = {"agention": ("4.0.0", "https://github.com/pitwalls/pitwall-agention", PUBLISHER)}
+IMPORTS = {"agention": ("4.1.0", "https://github.com/pitwalls/pitwall-agention", PUBLISHER)}
+# Only the importer may validate this previous bundle before upgrading it.
+# Ordinary checks continue to require the current version above.
+PREVIOUS_IMPORTS = {"agention": ("4.0.0", "https://github.com/pitwalls/pitwall-agention", PUBLISHER)}
 MAX_PACKAGE = 50 << 20
 MAX_SIGNATURE = 2048
 MAX_FILES = 5000
@@ -171,14 +174,15 @@ def plain_under(root, relative):
     return path
 
 
-def verify_imports(root, lock):
+def verify_imports(root, lock, import_pins=None):
     """Verify archived bytes AND every bundle member, never just edited hashes."""
+    pins = IMPORTS if import_pins is None else import_pins
     imported = {}
     evidence_files = set()
     for entry in lock.get("imports", []):
         identity = entry["id"]
-        require(identity in IMPORTS and identity not in imported, "unknown or repeated signed import")
-        version, repository, pinned = IMPORTS[identity]
+        require(identity in pins and identity not in imported, "unknown or repeated signed import")
+        version, repository, pinned = pins[identity]
         require(entry["version"] == version and entry["sourceRepository"] == repository, "signed import identity mismatch")
         require(entry["publisherKey"] == pinned and entry["reproducible"] is False, "receipt is not a trust pin or a reproducibility claim")
         for field in ("sourceCommit", "sdkCommit", "runtimeCommit"):

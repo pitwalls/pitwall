@@ -256,6 +256,51 @@ class SignedArtifacts(unittest.TestCase):
             self.assertFalse((root / artifacts.EVIDENCE / "agention/4.0.0").exists())
             checker.check(root)
 
+    def test_signed_version_upgrade_replaces_evidence_and_rolls_back_on_failure(self):
+        current = ("4.1.0", artifacts.IMPORTS["agention"][1], self.publisher)
+        previous = ("4.0.0", current[1], self.publisher)
+        for fail_final in (False, True):
+            with self.subTest(fail_final=fail_final), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                with patch.dict(artifacts.IMPORTS, {"agention": previous}):
+                    args = self.make_import(root)
+                    importer.run(root, args)
+                tracked = (artifacts.BUNDLE, artifacts.EVIDENCE, importer.FIXTURES)
+                def inventory():
+                    return {p.relative_to(root).as_posix(): p.read_bytes()
+                            for prefix in tracked for p in (root / prefix).rglob("*") if p.is_file()}
+                before = inventory()
+                members = artifacts.package_members(args.package.read_bytes())
+                manifest = json.loads(members["extension.json"])
+                manifest["version"] = "4.1.0"
+                members["extension.json"] = json.dumps(manifest).encode()
+                members["README.md"] = b"new signed release"
+                data = zip_bytes(list(members.items()))
+                args.package.write_bytes(data)
+                Path(str(args.package) + ".pwsig").write_bytes(self.sign(data))
+                args.expect_sha256 = artifacts.sha(data)
+                with patch.dict(artifacts.IMPORTS, {"agention": current}), patch.dict(artifacts.PREVIOUS_IMPORTS, {"agention": previous}):
+                    # Ordinary validation never silently accepts the old pin.
+                    with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                        checker.check(root)
+                    if fail_final:
+                        calls = []
+                        def check(path, **kwargs):
+                            calls.append(path)
+                            if len(calls) == 3:
+                                raise ValueError("injected upgrade failure")
+                            return checker.check(path, **kwargs)
+                        with patch.object(importer, "checker_module", return_value=argparse.Namespace(check=check)), self.assertRaisesRegex(ValueError, "injected upgrade"):
+                            importer.run(root, args)
+                        self.assertEqual(inventory(), before)
+                        checker.check(root, import_pins=artifacts.PREVIOUS_IMPORTS)
+                    else:
+                        importer.run(root, args)
+                        checker.check(root)
+                        self.assertFalse((root / artifacts.EVIDENCE / "agention/4.0.0").exists())
+                        self.assertEqual((root / artifacts.EVIDENCE / "agention/4.1.0/agention-4.1.0.pwtile").read_bytes(), data)
+                        self.assertEqual((root / artifacts.BUNDLE / "agention/README.md").read_bytes(), b"new signed release")
+
     def test_original_receipt_needs_no_crypto_tool(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(artifacts, "openssl_tool", side_effect=AssertionError("must remain cheap")):
             root = Path(temporary)
