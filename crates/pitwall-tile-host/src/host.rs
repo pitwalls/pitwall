@@ -57,6 +57,8 @@ pub(crate) struct HostState {
     pub extension: String,
     /// The views the manifest declares (`open-view` may name only these).
     pub known_views: Vec<String>,
+    pub permission_names: Vec<String>,
+    pub net_setting_hosts: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
     pub grant_settings: Vec<String>,
     pub settings_data: crate::ExtensionData,
@@ -139,6 +141,8 @@ pub(crate) struct StateParts {
     pub stop: Arc<AtomicBool>,
     pub extension: String,
     pub known_views: Vec<String>,
+    pub permission_names: Vec<String>,
+    pub net_setting_hosts: Vec<String>,
     pub setting_defs: Vec<SettingDef>,
     pub grant_settings: Vec<String>,
     pub settings_data: crate::ExtensionData,
@@ -172,6 +176,8 @@ impl HostState {
             stop: p.stop,
             extension: p.extension,
             known_views: p.known_views,
+            permission_names: p.permission_names,
+            net_setting_hosts:p.net_setting_hosts,
             setting_defs: p.setting_defs,
             grant_settings: p.grant_settings,
             settings_data: p.settings_data,
@@ -256,6 +262,7 @@ impl HostState {
     pub fn set_grants(&mut self, g: Grants) -> Vec<(u32, String)> {
         // A redirect may lead anywhere the old reach allowed: any loss
         // ends every request on its way.
+        if !g.has(pitwall_core::extensions::permissions::PROGRAMS){self.grants.revoke_local_https(None);self.programs.local_https.clear();}
         let narrowed = g.reach().narrows(&self.ungated.as_ref().unwrap_or(&self.grants).reach());
         let dropped: Vec<(u32, String)> = if narrowed { std::mem::take(&mut self.fetches).into_iter().collect() } else { Vec::new() };
         if !g.has(pitwall_core::extensions::permissions::FILES_READ) {
@@ -575,6 +582,15 @@ impl settings::Host for HostState {
             },
             _ => Err(HostError::Invalid(format!("the manifest has no secret setting “{}”", cut(&key, 80)))),
         }
+    }
+
+    fn open_permission(&mut self, name: String) -> Result<(), HostError> {
+        if !self.permission_names.contains(&name) || !pitwall_core::extensions::permissions::available(&name) {
+            return Err(HostError::Invalid("This extension does not declare that available permission.".into()));
+        }
+        if !self.count_call() { return Err(HostError::Busy); }
+        self.pending.push(Pending::Ui(UiRequest::OpenPermission(name)));
+        Ok(())
     }
 
     fn open(&mut self) {

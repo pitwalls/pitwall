@@ -358,6 +358,9 @@ impl Engine {
         let agent = crate::extensions::env::Agent { name, id, project };
         for t in self.tile_env.read().unwrap_or_else(|e| e.into_inner()).iter() {
             let mut vars = t.for_agent(agent);
+            if t.on_in(project) {
+                if let Some(ca) = &t.local_https_ca { vars.push(("host-local-https-ca".into(), ca.fingerprint.clone())); }
+            }
             vars.sort();
             let digest = format!("env:{}", crate::extensions::env::digest(&vars));
             out.entry(t.ext.clone()).and_modify(|g| *g = format!("{g}+{digest}")).or_insert(digest);
@@ -388,6 +391,20 @@ impl Engine {
         drop(list);
         out.extend(self.tile_env_for(project, name, id).into_iter().filter(|(k, _)| !out.iter().any(|(o, _)| o == k)).collect::<Vec<_>>());
         out
+    }
+
+    /// Extend Node trust only for local agent processes and native-approved CAs.
+    /// Profile/inherited extra roots are retained; components cannot set this env.
+    fn local_https_env(&self, cwd: &str, project: &str, env: &mut Vec<(String, String)>) -> Result<(), String> {
+        let certificates: Vec<_> = self.tile_env.read().unwrap_or_else(|e| e.into_inner()).iter()
+            .filter(|t| t.on_in(project)).filter_map(|t| t.local_https_ca.clone()).collect();
+        if certificates.is_empty() { return Ok(()); }
+        let existing = env.iter().rev().find(|(k, _)| k == "NODE_EXTRA_CA_CERTS").map(|(_, v)| std::ffi::OsString::from(v))
+            .or_else(|| std::env::var_os("NODE_EXTRA_CA_CERTS"));
+        let path = crate::platform::local_https_agent_ca::bundle(self.paths().root(), std::path::Path::new(cwd), existing.as_deref(), &certificates)?;
+        env.retain(|(k, _)| k != "NODE_EXTRA_CA_CERTS");
+        env.push(("NODE_EXTRA_CA_CERTS".into(), path.to_str().ok_or("The agent certificate path is not UTF-8.")?.into()));
+        Ok(())
     }
 
     /// The variables extensions' components set (`agents.env`) on agent

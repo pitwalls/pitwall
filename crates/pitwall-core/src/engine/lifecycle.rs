@@ -222,6 +222,7 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
     env.extend(core.tool_update_env());
     let new_id = uuid::Uuid::new_v4().to_string();
     env.extend(core.extension_env(&cwd, &project, &name, &new_id));
+    if provider.caps().local_process { core.local_https_env(&cwd, &project, &mut env)?; }
     let ext_setup = core.extension_generations(&cwd, &project, &name, &new_id);
 
     // A name typed in New agent is kept; a suggested one (or none) follows
@@ -571,6 +572,7 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
     env.extend(git_identity_env(core, &*provider, &rec.cwd, &rec.project, rec.git_identity.as_deref()));
     env.extend(core.tool_update_env());
     env.extend(core.extension_env(&rec.cwd, &rec.project, &rec.name, &rec.id));
+    if provider.caps().local_process { core.local_https_env(&rec.cwd, &rec.project, &mut env)?; }
     let ext_setup = core.extension_generations(&rec.cwd, &rec.project, &rec.name, &rec.id);
     // On an account, its conversation from wherever it is newest.
     if let (Some(sid), true, true) = (&rec.session_id, rec.has_conversation, provider.caps().local_process) {
@@ -1049,6 +1051,7 @@ mod tests {
             vars: vec![Var { name: "KIT_URL".into(), value: "{setting:server}".into() }, Var { name: "KIT_SESSION".into(), value: "{agent_id}".into() }],
             settings: [("server".to_string(), url.to_string())].into(),
             projects_off: vec![p_off.clone()],
+            local_https_ca: None,
         };
         h.engine.set_tile_env(vec![env("http://127.0.0.1:7001")]);
         let a = create(&h.engine, req("claude", &p_on, false)).unwrap();

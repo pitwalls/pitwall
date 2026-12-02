@@ -778,6 +778,7 @@ impl Session {
             }
             TileOutput::Ui(r) => {
                 if let UiRequest::Program(request) = &r { self.program_request(request.clone()); }
+                if let UiRequest::PrepareLocalHttps(plan)=&r{self.prepare_local_https(plan.clone());}
                 self.ui.push(r);
             },
             TileOutput::StateSaved(b) => self.saved = Some(b),

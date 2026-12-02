@@ -45,6 +45,11 @@ impl SettingsView {
             }
             col = col.child(row);
         }
+        if crate::extensions::local_https::has_setup(&m.id,cx){
+            let ext=m.id.clone();
+            col=col.child(button(ui,format!("program-remove-local-trust-{ext}"),"Remove local HTTPS trust",false)
+                .on_click(cx.listener(move|_,_,_,cx|crate::extensions::local_https::remove_setup(&ext,cx))));
+        }
         let allowed = crate::ui_state::get(cx).extension(&m.id).program_grants;
         if !allowed.is_empty() { col = col.child(super::page::title(ui, "Allowed without asking")); }
         for g in allowed {

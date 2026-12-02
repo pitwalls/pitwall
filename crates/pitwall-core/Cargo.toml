@@ -1,6 +1,6 @@
 [package]
 name = "pitwall-core"
-version = "0.9.1"
+version = "0.9.2"
 edition = "2021"
 description = "Pitwall's logic: the Engine (agents, status, queue, tasks), kinds and launch planning, git/review, rules, onboarding. No UI framework: the host plugs in through narrow traits (EventSink, Clock, Store). architecture.md §1."
 
@@ -35,8 +35,11 @@ base64 = "0.22"
 # Standard Ed25519 signatures and password-encrypted PKCS8 key storage.
 ring = "0.17"
 zeroize = "1"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 pitwall-detect = { path = "../pitwall-detect" }
 pitwall-proto = { path = "../pitwall-proto" }
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring", "zeroize"] }
+time = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 # An adapter's process group stopped as one (platform/group.rs); already in

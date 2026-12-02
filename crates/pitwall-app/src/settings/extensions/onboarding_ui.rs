@@ -43,6 +43,12 @@ impl SettingsView {
         if m.contributes.tiles.is_empty() {
             return None;
         }
+        // A connection extension's author Setup owns its next action until it
+        // reports ready. A second primary Open button distracts from that step.
+        if m.contributes.setup.is_some() && m.reports_status() {
+            let connection=crate::extensions::connections::settings_target(&m.id,cx);
+            if !super::card_status(m,connection.as_ref(),cx).3{return None;}
+        }
         for tile in &m.contributes.tiles {
             let (ext, view) = (m.id.clone(), tile.id.clone());
             let selector = format!("extension-open-{ext}-{view}");

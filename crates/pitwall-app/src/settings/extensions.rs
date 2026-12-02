@@ -130,6 +130,7 @@ pub struct Section {
     /// The permission screen: the extension being turned on, and each
     /// permission's answer so far.
     asking: Option<(String, std::collections::BTreeMap<String, bool>)>,
+    permission_focus: Option<(String,String)>,
     /// A service's first run asked to run again, by extension.
     first_again: Option<String>,
     /// Remove also deletes its service's data, by extension (else kept).
@@ -752,6 +753,7 @@ impl SettingsView {
                 if detail { card = card.child(self.management_toggle(ui, &m, managed, cx)); }
                 if pending || managed { card = card.children(self.permissions_view(ui, &m, cx)); }
                 if managed {
+                    card=card.children(self.stale_notes(ui,&m,true,cx));
                     card = card.children(self.programs_view(ui, &m, cx));
                     card = card.children(self.agent_tiles_view(ui, &m, cx));
                     card = card.children(Self::projects_view(ui, &m, cx));
@@ -1154,7 +1156,8 @@ impl SettingsView {
         out.extend(self.update_notes(ui, m, shipped, changed, cx));
         // Running agents on its previous setup, and what Pitwall does
         // with them after an update.
-        out.extend(self.stale_notes(ui, m, cx));
+        out.extend(self.stale_notes(ui, m, false, cx));
+        out.extend(self.focused_permission(ui,m,cx).map(IntoElement::into_any_element));
         if let Some(why) = self.exts.failed.get(&m.id) {
             out.push(div().text_size(px(12.)).text_color(ui.t.amber).child(why.clone()).into_any_element());
         }

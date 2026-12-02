@@ -40,18 +40,22 @@ pub struct Reach {
     /// Live authority to add supervised loopback addresses (no address
     /// is granted until its exact start request is approved).
     pub programs_allowed: bool,
+    /// Public CAs from host-approved, owned supervised HTTPS processes only.
+    pub local_https: Vec<pitwall_core::extensions::local_https::Authority>,
 }
 
 impl Reach {
     /// Whether this reach lost anything `old` allowed: a host pattern,
     /// or its own server's address.
     pub fn narrows(&self, old: &Reach) -> bool {
-        !old.hosts.iter().all(|h| self.hosts.contains(h)) || (old.own_server.is_some() && old.own_server != self.own_server) || !old.programs.iter().all(|a| self.programs.contains(a))
+        !old.hosts.iter().all(|h| self.hosts.contains(h)) || (old.own_server.is_some() && old.own_server != self.own_server) || !old.programs.iter().all(|a| self.programs.contains(a)) || !old.local_https.iter().all(|a|self.local_https.contains(a) && a.is_active())
     }
 
     /// Whether `url` may be requested; else the host it names, for the
     /// refusal.
     pub fn check(&self, url: &url::Url) -> Result<(), String> {
+        if self.local_https.iter().any(|a|a.matches_origin(url) && !a.is_active()){return Err("The supervised HTTPS process is no longer active.".into());}
+        if self.local_https.iter().any(|a|a.permits(url)){return Ok(());}
         let host = match url.host() {
             Some(url::Host::Domain(d)) => d.to_string(),
             Some(url::Host::Ipv4(a)) => a.to_string(),
@@ -130,7 +134,7 @@ impl Outgoing {
         // be able to revoke while the secure store is taking its time.
         let headers = self.headers.iter().map(|h| {
             let value = if let Some((key, bearer)) = secret_reference(&h.value) {
-                let value = secrets.store.secret(&secrets.extension, key).ok_or_else(|| FetchError::Invalid(format!("secret “{key}” is not set")))?;
+                let value = secrets.store.secret_for_origin(&secrets.extension, key, self.url.as_str()).ok_or_else(|| FetchError::Invalid(format!("secret “{key}” is not set")))?;
                 secrets.used.lock().unwrap_or_else(|e| e.into_inner()).push(value.clone());
                 if value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
                     return Err(FetchError::Invalid(format!("secret “{key}” is not a valid header value")));
@@ -233,8 +237,18 @@ fn send(req: Outgoing, reach: &Reach) -> Result<Response, FetchError> {
 }
 
 fn send_inner(mut req: Outgoing, reach: &Reach) -> Result<Response, FetchError> {
-    let agent = ureq::AgentBuilder::new().timeout(req.timeout).redirects(0).user_agent(concat!("pitwall-tile/", env!("CARGO_PKG_VERSION"))).build();
     for _ in 0..=MAX_REDIRECTS {
+        reach.check(&req.url).map_err(FetchError::Denied)?;
+        // Rebuild for each hop: a local CA must never follow a redirect to a
+        // different host/port. Normal chain, validity and hostname checks stay on.
+        let mut builder=ureq::AgentBuilder::new().timeout(req.timeout).redirects(0).user_agent(concat!("pitwall-tile/",env!("CARGO_PKG_VERSION")));
+        if let Some(ca)=reach.local_https.iter().find_map(|a|a.certificate_for(&req.url)){
+            let mut roots=rustls::RootCertStore::empty();roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            roots.add(rustls::pki_types::CertificateDer::from(ca.to_vec())).map_err(|_|FetchError::Failed("The local HTTPS authority certificate is invalid.".into()))?;
+            let config=rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+            builder=builder.tls_config(Arc::new(config));
+        }
+        let agent=builder.build();
         let mut r = agent.request_url(&req.method, &req.url);
         for h in req.headers_for_send()? {
             r = r.set(&h.name, &h.value);
@@ -373,7 +387,7 @@ mod tests {
     use pitwall_core::extensions::net::parse_hosts;
 
     fn reach(hosts: &[&str]) -> Reach {
-        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None, programs: vec![], programs_allowed: false }
+        Reach { hosts: parse_hosts(hosts).unwrap(), own_server: None, programs: vec![], programs_allowed: false, local_https:vec![] }
     }
 
     fn req(url: &str) -> Request {
@@ -427,7 +441,7 @@ mod tests {
 
     #[test]
     fn its_own_server_only() {
-        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()), programs: vec![], programs_allowed: false };
+        let r = Reach { hosts: vec![], own_server: Some("127.0.0.1:8790".parse().unwrap()), programs: vec![], programs_allowed: false, local_https:vec![] };
         assert!(check(req("http://127.0.0.1:8790/api/items"), &r).is_ok());
         assert!(check(req("http://localhost:8790/api/items"), &r).is_ok());
         assert!(check(req("http://127.0.0.1:8791/"), &r).is_err());
@@ -530,6 +544,63 @@ mod secret_tests {
         let result = sending.join().unwrap();
         assert!(changed, "the UI must not wait for the secure store");
         assert!(matches!(result, Err(FetchError::Denied(_))), "recheck after the secret read");
+    }
+
+}
+
+#[cfg(test)]
+mod local_https_tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+    use rustls::pki_types::{CertificateDer,PrivateKeyDer,PrivatePkcs8KeyDer};
+    use pitwall_core::extensions::local_https::Authority;
+
+    fn certificates(host:&str,expired:bool)->(Vec<u8>,Vec<u8>,Vec<u8>){
+        use rcgen::{CertificateParams,KeyPair,IsCa,BasicConstraints,Issuer,KeyUsagePurpose};
+        let mut ca=CertificateParams::default();ca.is_ca=IsCa::Ca(BasicConstraints::Constrained(0));ca.key_usages=vec![KeyUsagePurpose::KeyCertSign];
+        let ca_key=KeyPair::generate().unwrap();let root=ca.self_signed(&ca_key).unwrap();let issuer=Issuer::from_params(&ca,&ca_key);
+        let key=KeyPair::generate().unwrap();let mut leaf=CertificateParams::new(vec![host.into()]).unwrap();
+        if expired{leaf.not_before=rcgen::date_time_ymd(2019,1,1);leaf.not_after=rcgen::date_time_ymd(2020,1,1);}
+        let cert=leaf.signed_by(&key,&issuer).unwrap();(root.der().to_vec(),cert.der().to_vec(),key.serialize_der())
+    }
+    fn request(url:&str,reach:&Reach)->Outgoing{check(Request{method:"GET".into(),url:url.into(),headers:vec![],body:None,timeout_ms:Some(3000)},reach).unwrap()}
+    fn server(cert:Vec<u8>,key:Vec<u8>,response:&'static [u8],before_response:impl FnOnce()+Send+'static)->(u16,std::thread::JoinHandle<()>) {
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();let port=listener.local_addr().unwrap().port();
+        let config=rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(vec![CertificateDer::from(cert)],PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key))).unwrap();
+        let join=std::thread::spawn(move||{
+            let (tcp,_)=listener.accept().unwrap();let _=tcp.set_read_timeout(Some(Duration::from_secs(3)));let _=tcp.set_write_timeout(Some(Duration::from_secs(3)));
+            let connection=rustls::ServerConnection::new(Arc::new(config)).unwrap();let mut stream=rustls::StreamOwned::new(connection,tcp);
+            let mut bytes=[0;4096];match stream.read(&mut bytes){Ok(n)if n>0=>{before_response();let _=stream.write_all(response);let _=stream.flush();},_=>{}}
+        });(port,join)
+    }
+    #[test]fn local_ca_works_only_for_its_active_exact_origin(){
+        let (ca,cert,key)=certificates("localhost",false);let (port,join)=server(cert,key,b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",||{});
+        let a=Authority::new(format!("https://localhost:{port}"),ca).unwrap();a.set_running(true);let reach=Reach{local_https:vec![a],..Default::default()};
+        let result=send(request(&format!("https://localhost:{port}/health"),&reach),&reach).unwrap();assert_eq!(result.status,200);assert_eq!(result.body,b"ok");join.join().unwrap();
+        assert!(reach.local_https[0].certificate_for(&url::Url::parse("https://example.com/").unwrap()).is_none());
+    }
+    #[test]fn hostname_expiry_and_unknown_chain_are_still_verified(){
+        for (host,expired,wrong_ca) in [("other.invalid",false,false),("localhost",true,false),("localhost",false,true)]{
+            let (mut ca,cert,key)=certificates(host,expired);if wrong_ca{ca=certificates("localhost",false).0;}
+            let (port,join)=server(cert,key,b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",||{});
+            let a=Authority::new(format!("https://localhost:{port}"),ca).unwrap();a.set_running(true);let reach=Reach{local_https:vec![a],..Default::default()};
+            assert!(matches!(send(request(&format!("https://localhost:{port}/"),&reach),&reach),Err(FetchError::Failed(_))),"host={host}, expired={expired}, wrong_ca={wrong_ca}");join.join().unwrap();
+        }
+    }
+    #[test]fn redirects_cannot_widen_origin_and_revocation_denies_prepared_requests(){
+        let (ca,cert,key)=certificates("localhost",false);
+        // This response redirects to a different port, which must have no local CA.
+        let (server_port,join)=server(cert,key,b"HTTP/1.1 302 Found\r\nLocation: https://localhost:8444/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",||{});
+        let a=Authority::new(format!("https://localhost:{server_port}"),ca).unwrap();a.set_running(true);let reach=Reach{local_https:vec![a.clone()],..Default::default()};
+        assert!(matches!(send(request(&format!("https://localhost:{server_port}/"),&reach),&reach),Err(FetchError::Denied(_))));join.join().unwrap();
+        let prepared=request(&format!("https://localhost:{server_port}/"),&reach);a.set_running(false);assert!(matches!(send(prepared,&reach),Err(FetchError::Denied(_))));
+    }
+    #[test]fn revocation_during_first_response_denies_the_next_same_origin_hop(){
+        let (ca,cert,key)=certificates("localhost",false);let slot=Arc::new(std::sync::Mutex::new(None::<Authority>));let revoke=slot.clone();
+        let (port,join)=server(cert,key,b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",move||revoke.lock().unwrap().as_ref().unwrap().set_running(false));
+        let authority=Authority::new(format!("https://localhost:{port}"),ca).unwrap();authority.set_running(true);*slot.lock().unwrap()=Some(authority.clone());
+        let reach=Reach{local_https:vec![authority],..Default::default()};assert!(matches!(send(request(&format!("https://localhost:{port}/"),&reach),&reach),Err(FetchError::Denied(_))));join.join().unwrap();
     }
 
 }

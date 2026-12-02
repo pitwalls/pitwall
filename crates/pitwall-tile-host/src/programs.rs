@@ -20,6 +20,8 @@ pub enum Reply {
     Event(supervisor::Event),
     Listening(Vec<std::net::SocketAddr>),
     Downloaded { task: u32, outcome: Result<String, String> },
+    LocalHttps {name:String,info:pitwall_core::extensions::local_https::Info},
+    LocalHttpsAuthorities(Vec<pitwall_core::extensions::local_https::Authority>),
 }
 
 #[derive(Default)]
@@ -29,6 +31,7 @@ pub(crate) struct Programs {
     pub statuses: BTreeMap<String, supervisor::Status>,
     pub tasks: BTreeSet<u32>,
     pub next: u32,
+    pub local_https:BTreeMap<String,pitwall_core::extensions::local_https::Info>,
 }
 
 fn command(cmd: wit::Command) -> core::Command {
@@ -72,6 +75,17 @@ impl HostState {
     pub(crate) fn program_reply(&mut self, reply: Reply) -> Option<Event> {
         if !self.grants.has(PROGRAMS) { return None; }
         match reply {
+            Reply::LocalHttpsAuthorities(authorities)=>{
+                let grants=self.grants.clone().with_local_https(authorities);let dropped=self.set_grants(grants);
+                for(id,host)in dropped{let _=self.done.send(crate::worker::Msg::Fetched(crate::net::Fetched{id,outcome:Err(crate::net::FetchError::Denied(host))}));}None
+            }
+            Reply::LocalHttps{name,info}=>{
+                if !self.programs.local_https.contains_key(&name){return None;}
+                use pitwall_core::extensions::local_https::Phase;
+                let state=match info.phase{Phase::Unset=>supervisor::State::Stopped,Phase::Preparing=>supervisor::State::Starting,Phase::Approval|Phase::Trust=>supervisor::State::Asking,Phase::Ready=>supervisor::State::Exited,Phase::Unsupported|Phase::Failed=>supervisor::State::Failed,Phase::Denied=>supervisor::State::Denied};
+                let why=info.message.clone();self.programs.local_https.insert(name.clone(),info);
+                Some(Event::ProgramChanged(wit::Changed{name:pitwall_core::extensions::local_https::event_name(&name),status:status(supervisor::Status{state,why,..Default::default()})}))
+            }
             Reply::Listening(addresses) => {
                 let grants = self.grants.clone().with_program_servers(addresses);
                 let dropped = self.set_grants(grants);
@@ -105,6 +119,21 @@ impl HostState {
 }
 
 impl wit::Host for HostState {
+    fn prepare_local_https(&mut self,name:String,port:u16,origin_setting:String,listen_setting:String)->Result<(),HostError>{
+        self.program_grant()?;
+        let plan=pitwall_core::extensions::local_https::Plan::checked_parts(self.programs.permission.as_ref(),&self.setting_defs,&self.net_setting_hosts,&name,port,&origin_setting,&listen_setting).map_err(HostError::Invalid)?;
+        use pitwall_core::extensions::local_https::{Info,Phase};
+        if self.programs.local_https.values().filter(|i|matches!(i.phase,Phase::Preparing|Phase::Approval|Phase::Trust)).count()>=core::MAX_PROGRAMS || self.programs.local_https.get(&name).is_some_and(|i|matches!(i.phase,Phase::Preparing|Phase::Approval|Phase::Trust)){return Err(HostError::Busy);}
+        if self.programs.local_https.len()>=128 && !self.programs.local_https.contains_key(&name){return Err(HostError::Busy);}
+        self.programs.local_https.insert(name,Info{phase:Phase::Preparing,..Default::default()});
+        self.pending.push(Pending::Ui(UiRequest::PrepareLocalHttps(plan)));Ok(())
+    }
+    fn local_https_status(&mut self,name:String)->Result<wit::LocalHttpsInfo,HostError>{
+        self.program_grant()?;if !core::valid_name(&name){return Err(HostError::Invalid("Invalid local HTTPS program name.".into()));}
+        let info=self.programs.local_https.get(&name).cloned().unwrap_or_default();use pitwall_core::extensions::local_https::Phase;
+        Ok(wit::LocalHttpsInfo{phase:match info.phase{Phase::Unset=>wit::LocalHttpsPhase::Unset,Phase::Preparing=>wit::LocalHttpsPhase::Preparing,Phase::Approval=>wit::LocalHttpsPhase::Approval,Phase::Trust=>wit::LocalHttpsPhase::Trust,Phase::Ready=>wit::LocalHttpsPhase::Ready,Phase::Unsupported=>wit::LocalHttpsPhase::Unsupported,Phase::Denied=>wit::LocalHttpsPhase::Denied,Phase::Failed=>wit::LocalHttpsPhase::Failed},origin:info.origin,listen:info.listen,ca_fingerprint:info.ca_fingerprint,message:info.message})
+    }
+
     fn run(&mut self, cmd: wit::Command, timeout_ms: u32) -> Result<u32, HostError> {
         let command = command(cmd);
         self.program_check(&command)?;
@@ -125,7 +154,10 @@ impl wit::Host for HostState {
     }
 
     fn stop(&mut self, name: String) {
-        if self.program_grant().is_ok() { self.pending.push(Pending::Ui(UiRequest::Program(Request::Stop { name }))); }
+        if self.program_grant().is_ok() {
+            if let Some(origin)=self.programs.local_https.get(&name).and_then(|i|i.origin.as_deref()){self.grants.revoke_local_https(Some(origin));}
+            self.pending.push(Pending::Ui(UiRequest::Program(Request::Stop { name })));
+        }
     }
 
     fn status(&mut self, name: String) -> wit::Info {

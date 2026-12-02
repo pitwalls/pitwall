@@ -98,7 +98,13 @@ pub fn granted(id: &str, cx: &App) -> bool {
     super::manifest_of(id, cx).is_some_and(|m| m.programs.is_some() && crate::ui_state::get(cx).extension_on(id) && crate::tiles::grants_of(&m, cx).has(PROGRAMS))
 }
 
-fn generation(id: &str, cx: &App) -> Option<u64> {
+/// Includes an unanswered approval, a stopping process, and prior generations.
+/// A displayed Stopped state alone must never authorize key-file replacement.
+pub(super) fn unsettled(id:&str,name:&str,cx:&App)->bool{
+    try_model(cx).is_some_and(|p|p.read(cx).managed.get(id).is_some_and(|m|m.pending.contains(name)||!m.supervisor.settled_name(name)||m.previous.iter().any(|s|!s.settled_name(name))))
+}
+
+pub(super) fn generation(id: &str, cx: &App) -> Option<u64> {
     crate::tiles::try_tiles(cx)?.read(cx).generation(id)
 }
 
@@ -107,6 +113,7 @@ pub fn request(id: &str, generation: u64, request: Request, cx: &mut App) {
 }
 
 pub fn reconcile(cx: &mut App) {
+    super::local_https::reconcile(cx);
     if let Some(p) = try_model(cx) { p.update(cx, |p, cx| p.reconcile(cx)); }
     // Program-bearing components are kept even before their first view
     // opens: their init can start or poll a local program.
@@ -157,7 +164,7 @@ fn name(request: &Request) -> String {
     match request { Request::Run { task, .. } | Request::Download { task, .. } => format!("task/{task}"), Request::Start { name, .. } | Request::Stop { name } => name.clone() }
 }
 
-fn send(id: &str, expected: u64, reply: Reply, cx: &mut App) {
+pub(super) fn send(id: &str, expected: u64, reply: Reply, cx: &mut App) {
     if let Some(t) = crate::tiles::try_tiles(cx) { t.update(cx, |t, _| { t.program_reply(id, expected, reply); }); }
 }
 
@@ -186,6 +193,7 @@ impl Programs {
     }
 
     fn stop_all(&mut self, id: &str, cx: &mut Context<Self>) {
+        super::local_https::revoke(id,None,cx);
         if let Some(m) = self.managed.get_mut(id) {
             m.cancelled.store(true, Ordering::Release);
             m.supervisor.stop_all();
@@ -217,6 +225,7 @@ impl Programs {
             self.stop(id, name, cx);
             return;
         }
+        if super::local_https::mutation_in_flight(id,cx){self.refuse(id,gen,&request,"Finish local HTTPS setup before starting a native program.".into(),cx);return;}
         if let Request::Download { .. } = &request { self.download(id, gen, request, cx); return; }
         let command = match &request { Request::Run { command, .. } | Request::Start { command, .. } => command, _ => unreachable!() };
         let m = super::manifest_of(id, cx).unwrap();
@@ -274,6 +283,7 @@ impl Programs {
     }
 
     fn approved(&mut self, id: &str, gen: u64, request: Request, approved: Prepared, always: bool, cx: &mut Context<Self>) {
+        if super::local_https::mutation_in_flight(id,cx){self.refuse(id,gen,&request,"Local HTTPS setup began while this command was awaiting approval. Nothing was run; retry when setup finishes.".into(),cx);return;}
         if self.managed.get(id).is_some_and(|m| m.generation == gen && m.cancelled_pending.contains(&name(&request))) {
             self.refuse(id, gen, &request, "The program was stopped while approval was pending. Nothing was run.".into(), cx); return;
         }
@@ -389,11 +399,16 @@ impl Programs {
             }
             _ => {}
         }
+        if let Reply::Event(supervisor::Event::Changed{name,status})=&reply{
+            let state=super::local_https::ProcessState{name:name.clone(),status:status.clone(),command:m.prepared.get(name).cloned(),listen:m.requests.get(name).and_then(|r|match r{Request::Start{listen,..}=>listen.clone(),_=>None})};
+            super::local_https::process_changed(id,gen,state,cx);
+        }
         send(id, gen, reply, cx);
         cx.notify();
     }
 
     pub fn stop(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
+        super::local_https::revoke(id,Some(name),cx);
         if let Some(m) = self.managed.get_mut(id) {
             m.supervisor.stop(name);
             if m.pending.contains(name) { m.cancelled_pending.insert(name.into()); }

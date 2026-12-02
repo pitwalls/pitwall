@@ -605,6 +605,12 @@ impl MainScreen {
         page.update(cx, |v, cx| v.open_extension(ext, cx));
     }
 
+    pub fn show_extension_permission(&mut self,ext:&str,name:&str,window:&mut Window,cx:&mut Context<Self>){
+        self.open_extensions_tile(window,cx);
+        let page=super::extensions_tile::view(cx).read(cx).page();
+        page.update(cx,|v,cx|v.open_extension_permission(ext,name,cx));
+    }
+
     /// The Settings tile (`pane` of space `space`, in this window) shown
     /// and made the space's focused tile.
     pub fn focus_settings_tile(&mut self, space: &str, pane: &str, cx: &mut Context<Self>) {

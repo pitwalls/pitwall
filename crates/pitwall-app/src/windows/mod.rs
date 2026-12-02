@@ -702,6 +702,17 @@ pub fn open_extension_settings(ext: &str, cx: &mut App) {
     });
 }
 
+/// Focus a host-owned permission review. Merely opening it never grants access.
+pub fn open_extension_permission(ext:&str,name:&str,cx:&mut App) {
+    let (ext,name)=(ext.to_string(),name.to_string());
+    cx.defer(move|cx|{
+        let Some(handle)=window_for(MAIN,cx) else{return};
+        let _=handle.update(cx,|main,window,cx|{
+            if let Some(screen)=main.screen.clone(){screen.update(cx,|s,cx|s.show_extension_permission(&ext,&name,window,cx));}
+        });
+    });
+}
+
 /// A toast from extension `ext` in the main window (a notification it
 /// sent, a command's answer); with `open`, an "Open" button that opens
 /// the view or the inbox thread it names there. Nothing comes forward.

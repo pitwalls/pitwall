@@ -477,14 +477,25 @@ fn spec_of(m: &Manifest, view: &str) -> Option<ViewSpec> {
 
 /// Secrets from the app's secure store: each running extension's secret
 /// settings by the account name of the connection Settings shows.
+struct SecretContext {accounts:HashMap<String,String>,hosts:Vec<pitwall_core::extensions::net::HostPattern>}
+
 struct AppSecrets {
     store: Arc<dyn crate::platform::secrets::SecretStore>,
-    accounts: Mutex<HashMap<String, HashMap<String, String>>>,
+    accounts: Mutex<HashMap<String, SecretContext>>,
 }
 
 impl pitwall_tile_host::Secrets for AppSecrets {
     fn secret(&self, extension: &str, key: &str) -> Option<String> {
-        let account = self.accounts.lock().ok()?.get(extension)?.get(key)?.clone();
+        let account = self.accounts.lock().ok()?.get(extension)?.accounts.get(key)?.clone();
+        self.store.get(&account).ok().flatten()
+    }
+    fn secret_for_origin(&self,extension:&str,key:&str,url:&str)->Option<String>{
+        let url=url::Url::parse(url).ok()?;if !url.username().is_empty()||url.password().is_some(){return None;}
+        // Scope and key reference are captured under the SAME lock. Reading the
+        // secure store afterward cannot pair a new context's key with an old URL.
+        let account={let all=self.accounts.lock().ok()?;let context=all.get(extension)?;
+            if !pitwall_core::extensions::net::allows(&context.hosts,url.scheme(),url.host_str()?.trim_matches(['[',']']),url.port_or_known_default()?){return None;}
+            context.accounts.get(key)?.clone()};
         self.store.get(&account).ok().flatten()
     }
 }
@@ -1194,7 +1205,8 @@ impl Tiles {
         let keys: Vec<String> = m.settings.iter().filter(|s| s.kind == pitwall_core::extensions::SettingKind::Secret).map(|s| s.key.clone()).collect();
         let map: HashMap<String, String> = keys.into_iter().map(|k| (k.clone(), crate::extensions::account(conn.secrets_name(), &k, cx))).collect();
         if let Ok(mut a) = self.secrets.accounts.lock() {
-            a.insert(m.id.clone(), map);
+            let hosts=crate::extensions::local_https::connection_origin(&conn).and_then(|o|pitwall_core::extensions::net::setting_host(&o).ok()).map(|h|vec![h]).unwrap_or_else(||pitwall_core::extensions::permissions::net_hosts_with(m,&conn.values));
+            a.insert(m.id.clone(),SecretContext{accounts:map,hosts});
         }
     }
 
@@ -1271,6 +1283,7 @@ impl Tiles {
             TileOutput::Rows(u) => r.comps.rows_arrived(u),
             TileOutput::Ui(UiRequest::PutImage { name, format, bytes }) => r.comps.put_image(name, format, &bytes),
             TileOutput::Ui(UiRequest::DropImage(name)) => r.comps.drop_image(&name),
+            TileOutput::Ui(UiRequest::PrepareLocalHttps(plan))=>{let id=id.to_string();cx.defer(move|cx|crate::extensions::local_https::request(&id,gen,plan,cx));return;}
             TileOutput::Ui(UiRequest::Program(request)) => {
                 let id = id.to_string();
                 cx.defer(move |cx| crate::extensions::programs::request(&id, gen, request, cx));
@@ -1387,13 +1400,14 @@ fn ui_request(id: &str, req: UiRequest, cx: &mut App) {
         UiRequest::Toast { text, .. } => crate::windows::extension_toast(id, name, text, None, cx),
         UiRequest::OpenView(tile) => crate::windows::open_extension_view(id, &tile, cx),
         UiRequest::OpenSettings => crate::windows::open_extension_settings(id, cx),
+        UiRequest::OpenPermission(name) => crate::windows::open_extension_permission(id, &name, cx),
         // Kept for its view, the sidebar and the floating control in
         // `Tiles::apply`.
         UiRequest::ScrollTo { .. } | UiRequest::Badges(_) | UiRequest::Asks(_) | UiRequest::AskResult { .. } | UiRequest::Status { .. } | UiRequest::PutImage { .. } | UiRequest::DropImage(_) => {}
         // As for an agent that needs the user (not while Pitwall is in
         // front), and a toast with Open in the main window.
         // Its variables on agents, kept for the agents started from now on.
-        UiRequest::Program(_) => {},
+        UiRequest::Program(_) | UiRequest::PrepareLocalHttps(_) => {},
         UiRequest::AgentEnv(vars) => crate::extensions::agent_env::set(id, vars, cx),
         UiRequest::Notify { title, body } => {
             crate::platform::notify_attention(format!("{name}: {title}"), body.clone(), cx);
@@ -1506,4 +1520,25 @@ pub fn drawing(label: &str, cx: &mut App) {
 /// Main window `label` drew view `key` (`<extension>/<view>`).
 pub fn drew(label: &str, key: &str, cx: &mut App) {
     cx.default_global::<Drawn>().0.entry(label.to_string()).or_default().insert(key.to_string());
+}
+
+#[cfg(test)]
+mod secret_connection_tests {
+    use super::*;
+    use pitwall_tile_host::Secrets;
+    use crate::platform::secrets::SecretStore;
+    fn context(account:&str,origin:&str)->SecretContext{SecretContext{accounts:HashMap::from([("apiKey".into(),account.into())]),hosts:vec![pitwall_core::extensions::net::setting_host(origin).unwrap()]}}
+    #[test]
+    fn swapping_connections_cannot_resolve_new_keys_for_old_urls_or_old_keys_for_new_urls(){
+        let memory=Arc::new(crate::platform::secrets::Memory::default());memory.set("public","fixture-public-key").unwrap();memory.set("local","fixture-local-key").unwrap();
+        let secrets=AppSecrets{store:memory,accounts:Mutex::new(HashMap::from([("fixture".into(),context("public","https://public.example"))]))};
+        assert_eq!(secrets.secret_for_origin("fixture","apiKey","https://public.example/api/attention").as_deref(),Some("fixture-public-key"));
+        assert!(secrets.secret_for_origin("fixture","apiKey","https://localhost:8443/api/attention").is_none());
+        secrets.accounts.lock().unwrap().insert("fixture".into(),context("local","https://localhost:8443"));
+        assert!(secrets.secret_for_origin("fixture","apiKey","https://public.example/api/attention").is_none());
+        assert_eq!(secrets.secret_for_origin("fixture","apiKey","https://localhost:8443/api/attention").as_deref(),Some("fixture-local-key"));
+        assert!(secrets.secret_for_origin("fixture","apiKey","https://localhost:8444/api/attention").is_none());
+        secrets.accounts.lock().unwrap().insert("fixture".into(),context("public","https://public.example"));
+        assert!(secrets.secret_for_origin("fixture","apiKey","https://localhost:8443/api/attention").is_none());
+    }
 }

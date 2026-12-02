@@ -24,6 +24,9 @@ pub(crate) struct Fake {
     pub outputs: BTreeMap<String, Output>,
     pub commands: BTreeMap<(String, Vec<String>), VecDeque<Output>>,
     pub approval: Approval,
+    pub https_approval: Approval,
+    pub https_supported: bool,
+    pub previous_connection_secrets: BTreeMap<String,String>,
     pub always: BTreeSet<String>,
     pub asked: Vec<Prepared>,
     pub ran: Vec<Prepared>,
@@ -34,12 +37,30 @@ pub(crate) struct Fake {
 }
 
 impl Default for Fake {
-    fn default() -> Self { Self { outputs: BTreeMap::new(), commands: BTreeMap::new(), approval: Approval::Once, always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
+    fn default() -> Self { Self { outputs: BTreeMap::new(), commands: BTreeMap::new(), approval: Approval::Once, https_approval: Approval::Once, https_supported: true, previous_connection_secrets:BTreeMap::new(), always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
 }
 
 impl Session {
     /// Answer future exact-program approvals (separate from agent tools).
     pub fn approve_programs(&mut self, answer: Approval) -> &mut Self { self.programs.approval = answer; self }
+    /// Fixture-only native HTTPS approval; never changes OS/browser trust.
+    pub fn approve_local_https(&mut self, answer:Approval)->&mut Self{self.programs.https_approval=answer;self}
+    pub fn local_https_supported(&mut self, supported:bool)->&mut Self{self.programs.https_supported=supported;self}
+    pub(crate) fn prepare_local_https(&mut self,plan:pitwall_core::extensions::local_https::Plan){
+        use pitwall_core::extensions::local_https::{Info,Phase};
+        let (phase,message)=if !self.programs.https_supported{(Phase::Unsupported,Some("This fixture browser trust backend is unsupported; choose an existing HTTPS server.".into()))}
+            else if self.programs.https_approval==Approval::Deny{(Phase::Denied,Some("Local HTTPS setup was declined. Nothing was trusted.".into()))}
+            else{(Phase::Ready,None)};
+        if phase==Phase::Ready{
+            // A separate native connection starts with no old secure references.
+            // Retain those old fixture values outside the new active map.
+            self.programs.previous_connection_secrets.extend(std::mem::take(&mut *self.secrets.0.lock().unwrap()));
+            self.store.set_setting(&plan.origin_setting,Some(&plan.origin())).unwrap();self.store.set_setting(&plan.listen_setting,Some(&plan.listen())).unwrap();
+            self.handle.set_grants(self.grants_now(&self.ext));self.handle.setting_changed(&plan.origin_setting);self.handle.setting_changed(&plan.listen_setting);
+        }
+        self.program_reply(Reply::LocalHttps{name:plan.program.clone(),info:Info{phase,origin:Some(plan.origin()),listen:Some(plan.listen()),ca_fingerprint:Some("fixture-only-public-ca-no-os-trust".into()),message}});
+    }
+
     pub fn program_approvals(&self) -> &[Prepared] { &self.programs.asked }
     pub fn programs_run(&self) -> &[Prepared] { &self.programs.ran }
     pub fn revoke_program_always(&mut self) -> &mut Self { self.programs.always.clear(); self }
