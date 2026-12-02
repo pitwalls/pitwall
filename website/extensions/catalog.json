@@ -1,18 +1,18 @@
 {
   "source": "https://pitwalls.github.io/pitwall-extensions/v1/index.json",
-  "checkedAt": "2026-12-01T21:12:11.129480Z",
+  "checkedAt": "2026-12-02T22:48:08.203137+00:00",
   "extensions": [
     {
       "id": "agention",
       "name": "Agention",
-      "description": "Your coding agents’ questions, replies and server setup in one inbox",
-      "tagline": "Questions from every agent, answered in one place",
+      "description": "Questions and replies from your agents",
+      "tagline": "One inbox for your agents",
       "repository": "https://github.com/pitwalls/pitwall-agention",
       "license": "Apache-2.0",
       "permissions": [
         {
           "name": "net",
-          "reason": "To read threads and send your answers to your server",
+          "reason": "Read your inbox, send replies and manage agent connections",
           "hosts": [
             "{setting:server}"
           ]
@@ -31,35 +31,35 @@
         },
         {
           "name": "agents.env",
-          "reason": "So the plugin in newly started agents finds this server and uses its own project and session identity"
+          "reason": "Connect newly started agents to this server with a stable session identity"
         },
         {
           "name": "programs",
-          "reason": "To install and run the local Agention server and manage the agent plugins you choose; every exact command asks first"
+          "reason": "Optional server and plugin setup; each exact command asks first"
         },
         {
           "name": "files.read",
-          "reason": "To upload a project file only when you choose Upload attachment; not needed to connect"
+          "reason": "Upload the project file you choose"
         },
         {
           "name": "files.write",
-          "reason": "To save attachments as new files under agention-downloads in the project you opened; not needed to connect"
+          "reason": "Save new attachment files in the open project"
         }
       ],
-      "version": "4.0.0",
-      "requires": ">=0.9.0",
+      "version": "4.1.0",
+      "requires": ">=0.9.2",
       "image": "agention-inbox",
       "guide": "agention-answer-your-agents-in-one-inbox",
       "category": "Monitoring",
       "features": [
         "Read agent questions, answer, reply and start threads with a five-second Undo window.",
-        "Search messages, save views, manage registrations and tags, and transfer project attachments with explicit permissions.",
-        "Connect with a server address and secure API key; optional plugin and local server setup stays under advanced controls."
+        "Search messages, manage sessions, groups and registrations, and transfer project attachments with explicit permissions.",
+        "Start the included server through guided local setup, or connect to an existing server."
       ],
       "guideUrl": "https://github.com/pitwalls/pitwall-agention#readme",
-      "setupNote": "Requires Agention 0.9.0 (API 10) and an operator API key. Connect in Setup, then open the inbox. Passkeys, API keys, server drafts and device notifications use Agention’s web UI.",
+      "setupNote": "Requires Pitwall 0.9.2 or later. Includes Agention 0.9.1; local setup needs Node.js 24 or later and explicit native approval. macOS and Windows support local certificate setup; Linux can use an existing HTTPS server. Passkeys, API keys, drafts and device notifications use Agention’s web UI.",
       "imagePath": "/extensions/media/agention/inbox",
-      "date": "2026-12-01"
+      "date": "2026-12-02"
     },
     {
       "id": "c4",
@@ -144,18 +144,18 @@
           "reason": "To import Terraform graph and optional plan JSON files from the project you open this tile in"
         }
       ],
-      "version": "0.1.0",
+      "version": "0.2.0",
       "requires": ">=0.9.0",
       "image": "terraform-diagrams",
       "imagePath": "/extensions/media/terraform-diagrams/diagram",
       "guideUrl": "https://github.com/pitwalls/pitwall-terraform-diagrams#readme",
       "category": "Diagrams",
       "features": [
-        "Explore Terraform resources grouped by module, with arrows pointing to dependencies.",
-        "Zoom, pan, search and inspect resource identities in a native tile.",
+        "Explore Terraform resources grouped by module, with type icons and arrows pointing to dependencies.",
+        "Select a resource to highlight dependencies and required-by links, listed in the inspector.",
         "Overlay a saved plan’s create, update, replace and destroy actions without displaying attribute values."
       ],
-      "date": "2026-12-01"
+      "date": "2026-12-02"
     }
   ]
 }
