@@ -2,7 +2,7 @@
 
 All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org) from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/); see [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
 
-## Unreleased
+## [0.9.2](https://github.com/pitwalls/pitwall/releases/tag/v0.9.2) - 2026-12-02
 
 ### Highlights
 
@@ -10,6 +10,37 @@ All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org
 - Saved server connections and secure keys are retained separately when choosing a local connection. New local agents can use the approved public CA while keeping their existing profile certificate roots.
 - Author Setup stays primary until a connection is ready. Permission requests focus the native review without granting access, and restart policy stays under Manage.
 - Catalog refreshes retain package screenshots and README mappings, including same-count replacements, and failed media downloads can be retried.
+
+### Features
+
+- Scaffold supervised localhost HTTPS trust boundaries ([`59b4412`](https://github.com/pitwalls/pitwall/commit/59b44121e5c692d7d9dcae9c7a2966ca7b8ac8b6))
+- Provision supervised localhost HTTPS with native trust approval ([`421d3af`](https://github.com/pitwalls/pitwall/commit/421d3afdf2957a3a6f0233a1ee42bb95bf52a544))
+
+### Fixes
+
+- **core:** Keep local TLS storage behind platform boundary ([`59279cf`](https://github.com/pitwalls/pitwall/commit/59279cf1b337417ca1cf40b52a7ba5e3df76ee4d))
+- **core:** Version the new localhost HTTPS compatibility boundary ([`6b4029d`](https://github.com/pitwalls/pitwall/commit/6b4029df667e04e3102b807b48249b08c39000f4))
+- **ui:** Keep connection setup primary until it reports ready ([`91e880e`](https://github.com/pitwalls/pitwall/commit/91e880e8eebf569693adeb37da8579b83b162ca3))
+- Retain cleanup after partial local HTTPS trust setup ([`eff6ae9`](https://github.com/pitwalls/pitwall/commit/eff6ae9e5dae55ee45d1154e2af4b95bc318ba62))
+- Resolve font sources for the active build worktree ([`756979b`](https://github.com/pitwalls/pitwall/commit/756979bbc160827bffa368e9950fedfd16e0f653))
+- Guard local HTTPS mutations and bind approved server arguments ([`86d33a2`](https://github.com/pitwalls/pitwall/commit/86d33a20cf2ea3f251d4b072f3a620fe5eb197ec))
+- **core:** Rebuild retained catalog media on every publication ([`76e9783`](https://github.com/pitwalls/pitwall/commit/76e978391cc9632c114045f21e50792ea08e7df7))
+- **app:** Refresh derived README image mappings ([`36ff2a4`](https://github.com/pitwalls/pitwall/commit/36ff2a488bfa648d056a1bdfcebc848e50ec705c))
+- **release:** Preserve AppRun permissions and tagged source ([`10806ee`](https://github.com/pitwalls/pitwall/commit/10806ee29341aa2487d317743fd78f8976efd633))
+
+### Documentation
+
+- **release:** Describe supporting localhost HTTPS release ([`4be76fd`](https://github.com/pitwalls/pitwall/commit/4be76fd1ba83d7487fba2054732c0c3dfd5cd92a))
+
+### Tests
+
+- **core:** Wait for completed live terminal activity bookkeeping ([`63946bd`](https://github.com/pitwalls/pitwall/commit/63946bde2590dc8973c772c455a86a2b244724e3))
+
+### Chores
+
+- Merge released 0.9.1 into localhost HTTPS integration ([`99b576b`](https://github.com/pitwalls/pitwall/commit/99b576b3266c1ac8189df9ef084ca0a32f67d8dd))
+- Merge catalog media and release packaging fixes ([`84c7e62`](https://github.com/pitwalls/pitwall/commit/84c7e626cdf0677691d50a8db0d63b2ad72c12f1))
+
 
 ## [0.9.1](https://github.com/pitwalls/pitwall/releases/tag/v0.9.1) - 2026-12-01
 
