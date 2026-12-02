@@ -5,6 +5,20 @@ package pitwall:tile@0.1.0;
 interface programs {
   use types.{host-error, program-env-value as env-value, program-env-var as env-var, program-command as command, program-state as state, program-status as info, program-changed as changed, program-finished as finished, program-downloaded as downloaded};
   enum unpack { none, zip, tar-gz, gzip }
+  enum local-https-phase { unset, preparing, approval, trust, ready, unsupported, denied, failed }
+  record local-https-info {
+    phase: local-https-phase,
+    origin: option<string>,
+    listen: option<string>,
+    ca-fingerprint: option<string>,
+    message: option<string>,
+  }
+  /// Request host-owned HTTPS preparation and explicit native review. It never
+  /// changes trust or a grant without the operator's decision. No private bytes
+  /// are returned. Progress uses program-changed with /local-https/<name>, a
+  /// reserved marker which is not a process name; read local-https-status.
+  prepare-local-https: func(name: string, port: u16, origin-setting: string, listen-setting: string) -> result<_, host-error>;
+  local-https-status: func(name: string) -> result<local-https-info, host-error>;
 
   /// Run once, at most four at once and ten minutes; output is cut to
   /// one MiB per stream. Returns a task even while approval is pending.

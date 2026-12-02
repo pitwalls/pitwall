@@ -59,7 +59,7 @@ pub fn sources(cx: &App) -> Vec<TileEnv> {
         .into_iter()
         .filter_map(|m| {
             let vars = vars_of(&m, cx);
-            (!vars.is_empty()).then(|| TileEnv { ext: m.id.clone(), vars, settings: settings_of(&m, cx), projects_off: ui.extension(&m.id).projects_off })
+            (!vars.is_empty()).then(|| TileEnv { ext: m.id.clone(), vars, settings: settings_of(&m, cx), projects_off: ui.extension(&m.id).projects_off, local_https_ca: super::local_https::agent_ca(&m.id, cx) })
         })
         .collect()
 }

@@ -341,6 +341,7 @@ impl<'a> Worker<'a> {
             extension: ext.id().to_string(),
             known_views: ext.tiles().iter().map(|t| t.id.clone()).collect(),
             permission_names: manifest.permissions.iter().map(|p|p.name.clone()).collect(),
+            net_setting_hosts:manifest.net_setting_hosts.clone(),
             setting_defs: manifest.settings.clone(),
             grant_settings: manifest.grant_settings.iter().chain(&manifest.net_setting_hosts).cloned().collect(),
             settings_data: data.clone(),
@@ -512,7 +513,7 @@ impl<'a> Worker<'a> {
             Msg::Grants(g) => {
                 self.background = self.store.data().programs.permission.is_some() && g.has(pitwall_core::extensions::permissions::PROGRAMS);
                 let g = if g.has(pitwall_core::extensions::permissions::PROGRAMS) {
-                    g.with_program_servers(self.store.data().grants.program_servers.clone())
+                    g.with_program_servers(self.store.data().grants.program_servers.clone()).with_local_https(self.store.data().grants.local_https.clone())
                 } else {
                     self.store.data_mut().programs.tasks.clear();
                     self.store.data_mut().programs.statuses.clear();

@@ -11,9 +11,12 @@ available permission. It never grants access. Allow/Refuse/Cancel are host-owned
 The usual update restart policy lives under Manage; active stale-agent warnings
 remain visible above Setup.
 
-Proposed `programs.prepare-local-https(name, port, origin-setting, listen-setting)`
-returns a task. Completion contains only a canonical localhost origin and public
-CA metadata, never private keys or browser credentials. The host validates the
+`programs.prepare-local-https(name, port, origin-setting, listen-setting)`
+starts host-owned preparation. Observe `programs.local-https-status(name)` after
+`programs.is-local-https-event` identifies the reserved ProgramChanged marker.
+There is no new Event variant, preserving existing component layouts. Status
+contains phase, canonical localhost origin/listener, public CA fingerprint and
+a bounded human-readable error, never private keys or browser credentials. The host validates the
 program name, loopback port, declared URL/text setting schemas, extension state
 and Programs grant. A native approval binds the extension, process name, port,
 public CA fingerprint, exact trust action, and proposed connection changes.
@@ -64,11 +67,21 @@ forwards `NODE_EXTRA_CA_CERTS`, and its TLS tests exercise that public-CA path:
 native approved setup can add a public-CA path to new agents, after agents.env
 permission, project selection and matching origin checks. Existing agents need
 an explicit restart after changing this environment. Preserve inherited extra
-roots rather than silently replacing an operator's existing CA bundle.
+roots rather than silently replacing an operator's existing CA bundle. Only
+validated public certificate blocks are copied into the host-owned cache; private
+PEM blocks are not copied. Remote agent processes receive no host-local CA path.
+A changed CA fingerprint makes the affected local agent setup stale.
+
+A saved approval receipt alone is insufficient on restart: the native backend
+independently verifies current user-store trust before resuming. Denied, removed
+or expired trust requires visible review again. Every resumed HTTP authority
+still starts inactive until an owned process runs with the reviewed TLS argv.
 
 Browser trust needs a separate, explicit operator decision. macOS has user
 Keychain trust settings ([Apple implementation](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c));
-Windows has the current-user Root store ([Microsoft certutil reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil)).
+Windows uses the current-user Root store through CryptoAPI, with an exact DER
+comparison before adding and normal SSL/localhost chain-policy verification.
+It does not invoke certutil.
 Do not use system-wide/admin stores or sudo as a default. Linux browser/NSS
 support must be detected and verified; system trust alone cannot imply every
 browser trusts the CA ([Firefox documentation](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)).

@@ -83,6 +83,21 @@ impl From<wit::Downloaded> for Downloaded {
     fn from(d: wit::Downloaded) -> Self { Self { task: d.task, outcome: d.outcome } }
 }
 
+/// Host-owned local HTTPS preparation. No private key or arbitrary CA path is
+/// accepted or returned. Requires the host released with this additive API.
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum LocalHttpsPhase {Unset,Preparing,Approval,Trust,Ready,Unsupported,Denied,Failed}
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct LocalHttpsInfo {pub phase:LocalHttpsPhase,pub origin:Option<String>,pub listen:Option<String>,pub ca_fingerprint:Option<String>,pub message:Option<String>}
+impl From<wit::LocalHttpsInfo> for LocalHttpsInfo {
+    fn from(i:wit::LocalHttpsInfo)->Self{Self{phase:match i.phase{wit::LocalHttpsPhase::Unset=>LocalHttpsPhase::Unset,wit::LocalHttpsPhase::Preparing=>LocalHttpsPhase::Preparing,wit::LocalHttpsPhase::Approval=>LocalHttpsPhase::Approval,wit::LocalHttpsPhase::Trust=>LocalHttpsPhase::Trust,wit::LocalHttpsPhase::Ready=>LocalHttpsPhase::Ready,wit::LocalHttpsPhase::Unsupported=>LocalHttpsPhase::Unsupported,wit::LocalHttpsPhase::Denied=>LocalHttpsPhase::Denied,wit::LocalHttpsPhase::Failed=>LocalHttpsPhase::Failed},origin:i.origin,listen:i.listen,ca_fingerprint:i.ca_fingerprint,message:i.message}}
+}
+pub fn prepare_local_https(name:&str,port:u16,origin_setting:&str,listen_setting:&str)->Result<(),HostError>{wit::prepare_local_https(name,port,origin_setting,listen_setting).map_err(HostError::from)}
+pub fn local_https_status(name:&str)->Result<LocalHttpsInfo,HostError>{wit::local_https_status(name).map(Into::into).map_err(HostError::from)}
+/// The existing Event shape is preserved for signed 0.1-world components. This
+/// reserved marker is not an operating-system process or a supervision status.
+pub fn is_local_https_event(change:&Changed,name:&str)->bool{change.name==format!("/local-https/{name}")}
+
 /// Run once, up to ten minutes. At most four one-shot runs/downloads
 /// wait or run at once; output is redacted and bounded to 1 MiB a stream.
 pub fn run(command: &Command, timeout: Duration) -> Result<u32, HostError> {

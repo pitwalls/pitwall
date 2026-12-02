@@ -198,11 +198,20 @@ pub fn expand(t: &str, a: Agent, settings: &BTreeMap<String, String>) -> Option<
 /// is on and granted `agents.env`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TileEnv {
+    /// Native-approved public CA only; never set through the extension ABI.
+    pub local_https_ca: Option<ApprovedAgentCa>,
     /// The extension's id.
     pub ext: String,
     pub vars: Vec<Var>,
     pub settings: BTreeMap<String, String>,
     pub projects_off: Vec<String>,
+}
+
+/// Public trust material from a reviewed, host-owned local-server identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovedAgentCa {
+    pub certificate_der: Vec<u8>,
+    pub fingerprint: String,
 }
 
 impl TileEnv {
@@ -311,6 +320,7 @@ mod tests {
             vars: vec![Var { name: "X_URL".into(), value: "{setting:server}/v1".into() }, Var { name: "X_AGENT".into(), value: "{project}".into() }, Var { name: "X_WHO".into(), value: "{agent_name}@{agent_id}".into() }],
             settings: [("server".to_string(), "http://localhost:9".to_string())].into(),
             projects_off: vec!["/p/off".into()],
+            local_https_ca: None,
         };
         let a = Agent { name: "Fix Bug", id: "A1", project: "/p/Web App/" };
         assert_eq!(env.for_agent(a), [("X_URL".to_string(), "http://localhost:9/v1".to_string()), ("X_AGENT".into(), "web-app".into()), ("X_WHO".into(), "fix-bug@a1".into())]);

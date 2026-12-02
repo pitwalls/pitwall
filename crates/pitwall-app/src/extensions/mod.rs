@@ -17,6 +17,7 @@ pub mod actions;
 pub mod adapter;
 pub mod agent_env;
 pub mod programs;
+pub mod local_https;
 mod program_download;
 pub mod agent_setup;
 pub mod calls;

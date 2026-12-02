@@ -134,7 +134,7 @@ impl Outgoing {
         // be able to revoke while the secure store is taking its time.
         let headers = self.headers.iter().map(|h| {
             let value = if let Some((key, bearer)) = secret_reference(&h.value) {
-                let value = secrets.store.secret(&secrets.extension, key).ok_or_else(|| FetchError::Invalid(format!("secret “{key}” is not set")))?;
+                let value = secrets.store.secret_for_origin(&secrets.extension, key, self.url.as_str()).ok_or_else(|| FetchError::Invalid(format!("secret “{key}” is not set")))?;
                 secrets.used.lock().unwrap_or_else(|e| e.into_inner()).push(value.clone());
                 if value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
                     return Err(FetchError::Invalid(format!("secret “{key}” is not a valid header value")));

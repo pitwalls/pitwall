@@ -133,6 +133,10 @@ impl HostConfig {
 pub trait Secrets: Send + Sync {
     /// The value of extension `extension`'s secret setting `key`, if set.
     fn secret(&self, extension: &str, key: &str) -> Option<String>;
+    /// Resolve an HTTP reference against one immutable connection context. A
+    /// host with multiple connections must refuse destinations outside that
+    /// context rather than pairing its new key with an old guest URL.
+    fn secret_for_origin(&self,extension:&str,key:&str,_url:&str)->Option<String>{self.secret(extension,key)}
 }
 
 /// No secret store: every secret reads as unset.
@@ -198,7 +202,13 @@ impl Grants {
     }
 
     /// Host-owned certificate authority leases, never component input.
-    pub fn with_local_https(self,authorities:Vec<pitwall_core::extensions::local_https::Authority>)->Grants{Grants{local_https:authorities,..self}}
+    pub fn with_local_https(self,authorities:Vec<pitwall_core::extensions::local_https::Authority>)->Grants{
+        for old in &self.local_https{if !authorities.contains(old){old.set_running(false);}}
+        Grants{local_https:authorities,..self}
+    }
+    pub(crate) fn revoke_local_https(&self,origin:Option<&str>){
+        for authority in &self.local_https{if origin.is_none_or(|o|url::Url::parse(o).is_ok_and(|u|authority.matches_origin(&u))){authority.set_running(false);}}
+    }
 
     /// Where its tiles' requests may go.
     pub fn reach(&self) -> net::Reach {
@@ -537,6 +547,8 @@ pub enum UiRequest {
     AgentEnv(Vec<pitwall_core::extensions::env::Var>),
     /// A native program or pinned download, checked at the worker boundary.
     Program(programs::Request),
+    /// Native local HTTPS setup; only public plan metadata crosses this boundary.
+    PrepareLocalHttps(pitwall_core::extensions::local_https::Plan),
 }
 
 /// Rows of a virtual list, table or tree, as the tile returned them for

@@ -22,6 +22,7 @@ pub mod glass;
 pub mod notify;
 pub mod pdf;
 pub mod secrets;
+pub mod local_https;
 pub mod sidecar;
 pub mod single_instance;
 pub mod visible;

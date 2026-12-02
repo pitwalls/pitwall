@@ -35,6 +35,7 @@ base64 = "0.22"
 # Standard Ed25519 signatures and password-encrypted PKCS8 key storage.
 ring = "0.17"
 zeroize = "1"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 pitwall-detect = { path = "../pitwall-detect" }
 pitwall-proto = { path = "../pitwall-proto" }
 rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring", "zeroize"] }

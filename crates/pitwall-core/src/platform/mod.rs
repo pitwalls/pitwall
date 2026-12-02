@@ -77,3 +77,5 @@ pub(crate) fn claude_managed_settings_dir() -> Option<&'static std::path::Path> 
     #[cfg(all(not(windows), not(target_os = "macos")))]
     { Some(std::path::Path::new("/etc/claude-code")) }
 }
+
+pub mod local_https_agent_ca;
