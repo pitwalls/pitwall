@@ -72,6 +72,9 @@ pub struct Browse {
     /// READMEs, by their path in the index.
     texts: HashMap<String, Result<Arc<str>, String>>,
     fetching: HashSet<String>,
+    /// Explicit refresh starts a new read generation; older in-flight failures
+    /// must not repopulate the cache after the operator asks to retry.
+    fetch_generation: u64,
     /// Each listing's README images as drawn, with how many were loaded
     /// when it was made.
     readme_media: HashMap<String, (usize, std::rc::Rc<crate::markdown_view::Media>)>,
@@ -97,6 +100,7 @@ impl Default for Browse {
             screens: HashMap::new(),
             texts: HashMap::new(),
             fetching: HashSet::new(),
+            fetch_generation: 0,
             readme_media: HashMap::new(),
             downloading: None,
             notes: HashMap::new(),
@@ -205,11 +209,19 @@ impl SettingsView {
     /// Read the index (again when `force`), off the UI thread. What it
     /// says of installed copies is applied too (blocked ones turned off).
     pub(super) fn load_index(&mut self, force: bool, cx: &mut Context<Self>) {
-        let b = &self.exts.page.browse;
+        let b = &mut self.exts.page.browse;
         // A failure stays until Try again (no fetch on every frame).
         if !force && matches!(b.load, Load::Loading | Load::Ready(..) | Load::NoSource | Load::Failed(_)) {
             return;
         }
+        if force {
+            b.fetch_generation = b.fetch_generation.wrapping_add(1);
+            b.screens.retain(|_, value| value.is_ok());
+            b.texts.retain(|_, value| value.is_ok());
+            b.readme_media.clear();
+            b.fetching.clear();
+        }
+        let generation = b.fetch_generation;
         // Read already (the daily check): shown at once.
         if !force {
             if let Some(r) = index::last(cx) {
@@ -229,6 +241,9 @@ impl SettingsView {
         cx.spawn(async move |this, cx| {
             let r = read.await;
             let _ = this.update(cx, |v, cx| {
+                if v.exts.page.browse.fetch_generation != generation {
+                    return;
+                }
                 v.exts.page.browse.load = match r {
                     Ok(read) => {
                         index::apply(read.clone(), cx);
@@ -236,6 +251,9 @@ impl SettingsView {
                     }
                     Err(e) => Load::Failed(e),
                 };
+                if let Some(id) = v.exts.page.browse.detail.clone() {
+                    v.fetch_listing_files(&id, cx);
+                }
                 cx.notify();
             });
         })
@@ -359,11 +377,15 @@ impl SettingsView {
         if b.screens.contains_key(&path) || b.texts.contains_key(&path) || !b.fetching.insert(path.clone()) {
             return;
         }
+        let generation = b.fetch_generation;
         let (setup, p) = (read.setup.clone(), path.clone());
         let get = cx.background_executor().spawn(async move { setup.get(&p, limit) });
         cx.spawn(async move |this, cx| {
             let r = get.await;
             let _ = this.update(cx, |v, cx| {
+                if v.exts.page.browse.fetch_generation != generation {
+                    return;
+                }
                 v.exts.page.browse.fetching.remove(&path);
                 done(&mut v.exts.page.browse, r);
                 cx.notify();
@@ -529,7 +551,7 @@ impl SettingsView {
                     return boxed("extensions-browse-nothing").children(warn).child(div().flex().items_center().gap(px(10.)).child(div().flex_1().child(crate::kit::muted(text, &ui.t))).child(clear));
                 }
                 let when = read.index().generated.get(..10).map(|d| format!(" · updated {d}")).unwrap_or_default();
-                let reload = crate::kit::icon_btn("extensions-browse-reload", "refresh", "Read the index again", true, &ui.t).on_click(cx.listener(|v, _, _, cx| v.load_index(true, cx)));
+                let reload = crate::kit::icon_btn("extensions-browse-reload", "refresh", "Read the index again", true, &ui.t).debug_selector(|| "extensions-browse-reload".into()).on_click(cx.listener(|v, _, _, cx| v.load_index(true, cx)));
                 div()
                     .flex()
                     .flex_col()
@@ -867,6 +889,21 @@ impl SettingsView {
             Load::Failed(_) => "error",
         };
         (word, self.listings_shown(cx))
+    }
+
+    #[cfg(test)]
+    pub(super) fn browse_media_cached(&self, path: &str) -> Option<bool> {
+        let b = &self.exts.page.browse;
+        b.screens.get(path).map(Result::is_ok).or_else(|| b.texts.get(path).map(Result::is_ok))
+    }
+
+    #[cfg(test)]
+    pub(super) fn browse_readme_images(&self, id: &str) -> Vec<String> {
+        self.exts.page.browse.readme_media.get(id).map(|(_, media)| {
+            let mut paths: Vec<_> = media.images.keys().cloned().collect();
+            paths.sort();
+            paths
+        }).unwrap_or_default()
     }
 
     /// Tests: whether listing `id`'s download is being looked at on the

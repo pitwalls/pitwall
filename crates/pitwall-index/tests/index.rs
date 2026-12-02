@@ -76,10 +76,24 @@ fn build_signs_what_pitwall_reads_and_review_makes_a_version_verified() {
     }
     assert!(std::fs::read_to_string(out.join(l.readme.as_ref().unwrap())).unwrap().contains("media/flow.png"));
     assert!(l.is_verified(l.release("1.0.0").unwrap(), &[f.reviewer.signer()]));
-    // A second build downloads nothing it has.
+    // A fresh publication may contain only the previous JSON. Its immutable
+    // release history stays, but every latest listing's files are written again.
+    let previous = std::fs::read(out.join("index.json")).unwrap();
+    std::fs::remove_dir_all(&out).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("index.json"), &previous).unwrap();
     let before = f.http.requests().len();
-    pitwall_index::build(&f.root(), &out, &secret(&f.index_key, keys.path()), f.http.as_ref(), "2026-11-28T10:00:00Z", false).unwrap();
-    assert_eq!(f.http.requests().len(), before);
+    let rebuilt = pitwall_index::build(&f.root(), &out, &secret(&f.index_key, keys.path()), f.http.as_ref(), "2026-11-28T10:00:00Z", false).unwrap();
+    assert!(rebuilt.new_versions.is_empty());
+    assert_eq!(rebuilt.screens, 6);
+    assert_eq!(f.http.requests().len(), before + 2, "latest archive and pinned signature are rechecked");
+    let current = FixtureSource::dir(&out, &[f.index_key.signer()]).fetch().unwrap();
+    let current = current.index.listing("ci-status").unwrap();
+    assert_eq!(current.versions, l.versions, "dates, history and review status remain intact");
+    for path in current.screens.iter().chain(&current.readme).chain(&current.media.icon)
+        .chain(current.media.images.values()).chain(current.media.screenshots.iter().flat_map(|shot| [&shot.light, &shot.dark])) {
+        assert!(out.join(path).is_file(), "fresh dist is missing referenced file {path}");
+    }
     // Signed by another key: Pitwall refuses it.
     assert!(FixtureSource::dir(&out, &[Signing::new().signer()]).fetch().is_err());
 }

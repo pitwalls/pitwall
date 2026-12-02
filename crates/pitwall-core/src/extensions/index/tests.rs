@@ -48,6 +48,73 @@ fn a_repository_builds_into_an_index_that_reads_back() {
     assert_eq!(got.origin, Origin::Fixture);
 }
 
+fn assert_listing_media_emitted(built: &repo::Built, id: &str) {
+    let listing = built.index.listing(id).unwrap();
+    let paths: Vec<_> = listing.screens.iter()
+        .chain(listing.readme.iter())
+        .chain(listing.media.icon.iter())
+        .chain(listing.media.screenshots.iter().flat_map(|shot| [&shot.light, &shot.dark]))
+        .chain(listing.media.images.values()).collect();
+    assert_eq!(paths.len(), 6, "legacy screenshot, README, icon, both themes and README image");
+    for path in paths {
+        let bytes = &built.screens.iter().find(|(emitted, _)| emitted == path)
+            .unwrap_or_else(|| panic!("{id} references {path} but a fresh publication does not emit it")).1;
+        let hash = path.rsplit('/').next().unwrap().split('.').next().unwrap();
+        assert_eq!(hash, crate::extensions::package::sha256(bytes));
+    }
+}
+
+#[test]
+fn a_previous_index_json_preserves_history_but_rebuilds_all_latest_media() {
+    let f = IndexFixture::new();
+    let oldest = f.release("ci-status", "1.0.0", PERMS);
+    let first = f.build(NOW, None).unwrap();
+    let previous = parse_index(&first.index_json).unwrap();
+    let newest = f.release("ci-status", "1.1.0", PERMS);
+    let second = f.build("2026-11-28T10:00:00Z", Some(&previous)).unwrap();
+    // A clean publisher retains only JSON, with no prior dist media files.
+    let previous = parse_index(&second.index_json).unwrap();
+    let before = f.http.requests().len();
+    let rebuilt = f.build("2026-11-29T10:00:00Z", Some(&previous)).unwrap();
+    assert_listing_media_emitted(&rebuilt, "ci-status");
+    assert_eq!(rebuilt.screens.len(), 6);
+    assert!(rebuilt.checked.is_empty(), "kept releases are not reported as new");
+    assert!(rebuilt.sensitive.is_empty());
+    let listing = rebuilt.index.listing("ci-status").unwrap();
+    assert_eq!(listing.versions, previous.listing("ci-status").unwrap().versions);
+    assert_eq!(listing.release("1.0.0").unwrap().date, "2026-11-27");
+    assert_eq!(listing.release("1.1.0").unwrap().date, "2026-11-28");
+    let requested: Vec<_> = f.http.requests()[before..].iter().map(|(url, _)| url.clone()).collect();
+    assert_eq!(requested, [newest.url.clone(), format!("{}.pwsig", newest.url)]);
+    assert!(!requested.contains(&oldest.url), "historical archives need not be redownloaded");
+}
+
+#[test]
+fn publishing_another_extension_also_emits_unchanged_listing_media() {
+    let f = IndexFixture::new();
+    f.release("ci-status", "1.0.0", PERMS);
+    let first = f.build(NOW, None).unwrap();
+    let previous = parse_index(&first.index_json).unwrap();
+    f.release("new-notes", "0.1.0", "");
+    let built = f.build("2026-11-28T10:00:00Z", Some(&previous)).unwrap();
+    assert_listing_media_emitted(&built, "ci-status");
+    assert_listing_media_emitted(&built, "new-notes");
+    assert_eq!(built.screens.len(), 12);
+    assert_eq!(built.index.listing("ci-status").unwrap().versions, previous.listing("ci-status").unwrap().versions);
+    assert_eq!(built.checked.iter().map(|c| (c.id.as_str(), c.version.as_str())).collect::<Vec<_>>(), [("new-notes", "0.1.0")]);
+}
+
+#[test]
+fn retained_latest_media_still_requires_the_pinned_publishers_signature() {
+    let f = IndexFixture::new();
+    let release = f.release("ci-status", "1.0.0", PERMS);
+    let first = f.build(NOW, None).unwrap();
+    let bytes = crate::testing::index::tile_package("ci-status", "1.0.0", PERMS, &crate::testing::index::COMPONENT);
+    f.http.put(&format!("{}.pwsig", release.url), Signing::new().sign(&bytes));
+    let errors = f.build("2026-11-28T10:00:00Z", Some(&first.index)).unwrap_err().join("\n");
+    assert!(errors.contains("didn't check against the author's keys"), "{errors}");
+}
+
 #[test]
 fn a_build_refuses_a_package_that_isnt_the_one_listed_or_signed_by_the_author() {
     let f = IndexFixture::new();
