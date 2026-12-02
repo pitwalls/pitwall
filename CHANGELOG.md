@@ -2,6 +2,15 @@
 
 All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org) from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/); see [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
 
+## Unreleased
+
+### Highlights
+
+- Extensions can guide secure local HTTPS setup through explicit native review, with scoped trust for their owned, supervised localhost server. macOS user Keychain and Windows current-user trust setup are supported. Linux can connect to existing HTTPS servers; native local certificate setup stays visibly unsupported there.
+- Saved server connections and secure keys are retained separately when choosing a local connection. New local agents can use the approved public CA while keeping their existing profile certificate roots.
+- Author Setup stays primary until a connection is ready. Permission requests focus the native review without granting access, and restart policy stays under Manage.
+- Catalog refreshes retain package screenshots and README mappings, including same-count replacements, and failed media downloads can be retried.
+
 ## [0.9.1](https://github.com/pitwalls/pitwall/releases/tag/v0.9.1) - 2026-12-01
 
 ### Highlights
