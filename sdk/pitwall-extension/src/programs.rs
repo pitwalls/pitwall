@@ -98,6 +98,11 @@ pub fn local_https_status(name:&str)->Result<LocalHttpsInfo,HostError>{wit::loca
 /// reserved marker is not an operating-system process or a supervision status.
 pub fn is_local_https_event(change:&Changed,name:&str)->bool{change.name==format!("/local-https/{name}")}
 
+/// Native host target, such as `macos-aarch64` or `windows-x86_64`.
+/// Use it to select a hash-pinned runtime without running detection commands.
+/// Requires Programs permission and a host with this additive API.
+pub fn platform() -> Result<String, HostError> { wit::platform().map_err(Into::into) }
+
 /// Run once, up to ten minutes. At most four one-shot runs/downloads
 /// wait or run at once; output is redacted and bounded to 1 MiB a stream.
 pub fn run(command: &Command, timeout: Duration) -> Result<u32, HostError> {
@@ -121,4 +126,11 @@ pub enum Unpack { None, Zip, TarGz, Gzip }
 pub fn download(url: &str, sha256: &str, to: &str, unpack: Unpack) -> Result<u32, HostError> {
     let unpack = match unpack { Unpack::None => wit::Unpack::None, Unpack::Zip => wit::Unpack::Zip, Unpack::TarGz => wit::Unpack::TarGz, Unpack::Gzip => wit::Unpack::Gzip };
     wit::download(url, sha256, to, unpack).map_err(Into::into)
+}
+
+/// Prepare a private gzip executable, reusing it only when its installed bytes
+/// match `unpacked_sha256`. Hashing, downloading and unpacking happen off the UI
+/// thread; completion is `DownloadFinished`. Requires Pitwall 0.9.3 or later.
+pub fn ensure_download(url: &str, sha256: &str, unpacked_sha256: &str, to: &str) -> Result<u32, HostError> {
+    wit::ensure_download(url, sha256, unpacked_sha256, to).map_err(Into::into)
 }

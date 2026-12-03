@@ -35,6 +35,7 @@ struct Managed {
     cancelled: Arc<AtomicBool>,
     queued_logs: Arc<AtomicUsize>,
     downloads: Arc<std::sync::Mutex<()>>,
+    download_cancellations: BTreeMap<u32, Arc<AtomicBool>>,
     requests: BTreeMap<String, Request>,
     prepared: BTreeMap<String, Prepared>,
     states: BTreeMap<String, supervisor::Status>,
@@ -189,7 +190,7 @@ impl Programs {
             self.stop_all(id, cx);
             if let Some(mut old) = self.managed.remove(id) { previous.append(&mut old.previous); previous.push(old.supervisor); }
         }
-        self.managed.entry(id.into()).or_insert_with(|| Managed { generation: gen, previous, supervisor: Arc::new(supervisor::Supervisor::new()), cancelled: Arc::new(AtomicBool::new(false)), queued_logs: Arc::new(AtomicUsize::new(0)), downloads: Arc::new(std::sync::Mutex::new(())), requests: BTreeMap::new(), prepared: BTreeMap::new(), states: BTreeMap::new(), logs: BTreeMap::new(), pending: BTreeSet::new(), cancelled_pending: BTreeSet::new() });
+        self.managed.entry(id.into()).or_insert_with(|| Managed { generation: gen, previous, supervisor: Arc::new(supervisor::Supervisor::new()), cancelled: Arc::new(AtomicBool::new(false)), queued_logs: Arc::new(AtomicUsize::new(0)), downloads: Arc::new(std::sync::Mutex::new(())), download_cancellations: BTreeMap::new(), requests: BTreeMap::new(), prepared: BTreeMap::new(), states: BTreeMap::new(), logs: BTreeMap::new(), pending: BTreeSet::new(), cancelled_pending: BTreeSet::new() });
     }
 
     fn stop_all(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -393,6 +394,7 @@ impl Programs {
             }
             Reply::Event(supervisor::Event::Finished { task, .. }) | Reply::Downloaded { task, .. } => {
                 let key = format!("task/{task}");
+                m.download_cancellations.remove(task);
                 m.pending.remove(&key);
                 m.requests.remove(&key);
                 m.prepared.remove(&key);
@@ -410,6 +412,9 @@ impl Programs {
     pub fn stop(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
         super::local_https::revoke(id,Some(name),cx);
         if let Some(m) = self.managed.get_mut(id) {
+            if let Some(task) = name.strip_prefix("task/").and_then(|n| n.parse::<u32>().ok()) {
+                if let Some(cancel) = m.download_cancellations.get(&task) { cancel.store(true, Ordering::Release); }
+            }
             m.supervisor.stop(name);
             if m.pending.contains(name) { m.cancelled_pending.insert(name.into()); }
             send(id, m.generation, Reply::Listening(m.supervisor.listening()), cx);
@@ -429,15 +434,17 @@ impl Programs {
     }
 
     fn download(&mut self, id: &str, gen: u64, request: Request, cx: &mut Context<Self>) {
-        let Request::Download { task, url, sha256, to, unpack } = &request else { return };
+        let Request::Download { task, url, sha256, to, unpack, unpacked_sha256 } = &request else { return };
         let Some(m) = super::manifest_of(id, cx) else { return };
         let Some(data) = super::service::data_dir(id, cx) else { self.refuse(id, gen, &request, "No data folder is available.".into(), cx); return; };
         let allowed = m.programs.unwrap().downloads;
         if !pitwall_core::extensions::downloads::permits(&allowed, url) { self.refuse(id, gen, &request, "The download address is outside its programs.downloads patterns.".into(), cx); return; }
         let unpack = match unpack.as_str() { "zip" => pitwall_core::extensions::downloads::Unpack::Zip, "tar.gz" => pitwall_core::extensions::downloads::Unpack::TarGz, "gzip" => pitwall_core::extensions::downloads::Unpack::Gzip, _ => pitwall_core::extensions::downloads::Unpack::None };
-        let req = pitwall_core::extensions::downloads::Request { url: url.clone(), sha256: sha256.clone(), to: to.clone(), unpack };
+        let req = pitwall_core::extensions::downloads::Request { url: url.clone(), sha256: sha256.clone(), to: to.clone(), unpack, unpacked_sha256: unpacked_sha256.clone() };
         let current = self.managed.get_mut(id).unwrap();
         current.pending.insert(format!("task/{task}"));
+        let task_cancelled = Arc::new(AtomicBool::new(false));
+        current.download_cancellations.insert(*task, task_cancelled.clone());
         let (cancelled, lock) = (current.cancelled.clone(), current.downloads.clone());
         let activity_guard = current.supervisor.track_activity();
         let (sender, ext, task) = (self.sender.clone(), id.to_string(), *task);
@@ -446,7 +453,7 @@ impl Programs {
         // GPUI's shared background executor as well as its UI thread.
         if let Err(e) = std::thread::Builder::new().name("extension-download".into()).spawn(move || {
             let _serialize = lock.lock().unwrap();
-            let fetch = super::program_download::Https { cancelled };
+            let fetch = super::program_download::Https { cancelled, task_cancelled: Some(task_cancelled) };
             let outcome = pitwall_core::extensions::downloads::download(&data, &allowed, &req, &fetch).map(|i| i.path);
             drop(activity_guard);
             let _ = sender.unbounded_send((ext, gen, Reply::Downloaded { task, outcome }));

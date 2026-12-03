@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use pitwall_core::extensions::downloads::{self, Fetcher};
 
-pub struct Https { pub cancelled: Arc<AtomicBool> }
+pub struct Https { pub cancelled: Arc<AtomicBool>, pub task_cancelled: Option<Arc<AtomicBool>> }
 
 impl Fetcher for Https {
-    fn still_allowed(&self) -> bool { !self.cancelled.load(Ordering::Acquire) }
+    fn still_allowed(&self) -> bool { !self.cancelled.load(Ordering::Acquire) && self.task_cancelled.as_ref().is_none_or(|c| !c.load(Ordering::Acquire)) }
 
     fn get(&self, url: &str, allowed: &[String], limit: u64) -> Result<Vec<u8>, String> {
         let agent = ureq::AgentBuilder::new().try_proxy_from_env(false).timeout_connect(Duration::from_secs(15)).timeout(Duration::from_secs(180)).redirects(0).https_only(true).user_agent(concat!("pitwall/", env!("CARGO_PKG_VERSION"))).build();
@@ -63,7 +63,9 @@ mod tests {
         for location in ["/private/key", "https://other.example.com/releases/one", "http://files.example.com/releases/one", "https://user:token@files.example.com/releases/one", "//other.example.com/releases/one"] {
             assert!(redirect("https://files.example.com/releases/one", location, &allowed).is_err(), "{location}");
         }
-        let cancelled = Https { cancelled: Arc::new(AtomicBool::new(true)) };
+        let cancelled = Https { cancelled: Arc::new(AtomicBool::new(true)), task_cancelled: None };
+        let stopped_task = Https { cancelled: Arc::new(AtomicBool::new(false)), task_cancelled: Some(Arc::new(AtomicBool::new(true))) };
+        assert!(!stopped_task.still_allowed());
         assert!(cancelled.get("https://files.example.com/releases/one", &allowed, 1024).unwrap_err().contains("cancelled"));
     }
 }

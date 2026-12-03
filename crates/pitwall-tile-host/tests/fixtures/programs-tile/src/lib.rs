@@ -32,6 +32,8 @@ impl Tile for Desk {
             .child(text(format!("Ticks: {}", self.ticks)).id("ticks"))
             .child(text(self.batch.clone()).id("batch"))
             .child(h_flex().id("do").gap_1().flex_wrap()
+                .child(b(cx, "ensure", "Prepare pinned runtime", |t, _| t.message = result(programs::ensure_download("https://files.example.com/helper/one", "e81d3b0e9d82feaaf5f6e55bdff24731d7eee08632ffa63801e6397290c5d20a", "a".repeat(64).as_str(), "bin/runtime"))))
+                .child(b(cx, "platform", "Native target", |t, _| t.message = programs::platform().unwrap_or_else(|e| e.to_string())))
                 .child(b(cx, "run", "Run once", |t, _| t.message = result(programs::run(&programs::Command::new("helper").args(["say", "one"]), Duration::from_secs(5)))))
                 .child(b(cx, "batch", "Shared slots", |t, _| {
                     let command = programs::Command::new("helper").args(["say", "one"]);

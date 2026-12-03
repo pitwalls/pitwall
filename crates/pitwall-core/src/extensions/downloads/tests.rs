@@ -32,7 +32,7 @@ fn a_revoke_before_publication_removes_the_staged_download() {
 }
 
 fn req(bytes: &[u8], unpack: Unpack) -> Request {
-    Request { url: URL.into(), sha256: package::sha256(bytes), to: "versions/v1".into(), unpack }
+    Request { url: URL.into(), sha256: package::sha256(bytes), to: "versions/v1".into(), unpack, unpacked_sha256: None }
 }
 fn allowed() -> Vec<String> { vec!["https://releases.example.com/tool/*".into()] }
 fn empty(p: &Path) -> bool { std::fs::read_dir(p).unwrap().next().is_none() }
@@ -165,10 +165,10 @@ fn archive_special_files_and_broken_gzip_trailers_are_refused() {
 fn a_small_compressed_file_cannot_expand_past_the_limit() {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let chunk = [0u8; 64 * 1024];
-    for _ in 0..(MAX_BYTES / chunk.len() as u64 + 1) { encoder.write_all(&chunk).unwrap(); }
+    for _ in 0..(MAX_GZIP_BYTES / chunk.len() as u64 + 1) { encoder.write_all(&chunk).unwrap(); }
     let fetch = Fetch::new(encoder.finish().unwrap());
     let t = TempDir::new("download-bomb");
-    assert!(download(t.path(), &allowed(), &req(&fetch.bytes, Unpack::Gzip), &fetch).unwrap_err().contains("50 MiB"));
+    assert!(download(t.path(), &allowed(), &req(&fetch.bytes, Unpack::Gzip), &fetch).unwrap_err().contains("128 MiB"));
     assert!(empty(t.path()));
 }
 
@@ -184,4 +184,59 @@ fn archive_executables_keep_only_the_executable_bits() {
         download(t.path(), &allowed(), &req(&fetch.bytes, kind), &fetch).unwrap();
         assert!(crate::platform::is_executable(&t.path().join("versions/v1/bin/tool.exe")));
     }
+}
+
+#[test]
+fn a_pinned_single_runtime_can_expand_beyond_the_archive_limit() {
+    let data = vec![0u8; (MAX_BYTES + 1) as usize];
+    let fetch = Fetch::new(gzip(&data));
+    drop(data);
+    let temp = TempDir::new("large-native-runtime");
+    let installed = download(temp.path(), &allowed(), &req(&fetch.bytes, Unpack::Gzip), &fetch).unwrap();
+    assert_eq!(installed.bytes, MAX_BYTES + 1);
+    assert_eq!(std::fs::metadata(temp.path().join(installed.path)).unwrap().len(), MAX_BYTES + 1);
+}
+
+#[test]
+fn a_private_runtime_is_reused_only_with_the_pinned_installed_hash() {
+    let temp = TempDir::new("runtime-cache");
+    let bytes = gzip(b"verified runtime");
+    let fetch = Fetch::new(bytes.clone());
+    let mut request = req(&bytes, Unpack::Gzip);
+    request.unpacked_sha256 = Some(package::sha256(b"verified runtime"));
+    let first = download(temp.path(), &allowed(), &request, &fetch).unwrap();
+    assert_eq!(fetch.calls.load(Ordering::Relaxed), 1);
+    let second = download(temp.path(), &allowed(), &request, &fetch).unwrap();
+    assert_eq!(first, second);
+    assert_eq!(fetch.calls.load(Ordering::Relaxed), 1, "verified reuse makes no network request");
+    std::fs::write(temp.path().join(&first.path), b"modified").unwrap();
+    assert!(download(temp.path(), &allowed(), &request, &fetch).unwrap_err().contains("changed"));
+    assert_eq!(std::fs::read(temp.path().join(first.path)).unwrap(), b"modified");
+    assert_eq!(fetch.calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_runtime_with_the_wrong_installed_hash_is_never_published() {
+    let temp = TempDir::new("runtime-wrong-installed-hash");
+    let bytes = gzip(b"runtime"); let fetch = Fetch::new(bytes.clone());
+    let mut request = req(&bytes, Unpack::Gzip);
+    request.unpacked_sha256 = Some(package::sha256(b"different runtime"));
+    assert!(download(temp.path(), &allowed(), &request, &fetch).unwrap_err().contains("installed SHA-256"));
+    assert!(empty(temp.path()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cached_runtime_never_follows_a_link() {
+    let temp = TempDir::new("runtime-cache-links");
+    let outside = TempDir::new("runtime-cache-outside");
+    std::fs::write(outside.path().join("node"), b"runtime").unwrap();
+    std::fs::create_dir_all(temp.path().join("versions")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("node"), temp.path().join("versions/v1")).unwrap();
+    let bytes = gzip(b"runtime"); let fetch = Fetch::new(bytes.clone());
+    let mut request = req(&bytes, Unpack::Gzip);
+    request.unpacked_sha256 = Some(package::sha256(b"runtime"));
+    assert!(download(temp.path(), &allowed(), &request, &fetch).unwrap_err().contains("link"));
+    assert_eq!(fetch.calls.load(Ordering::Relaxed), 0);
+    assert_eq!(std::fs::read(outside.path().join("node")).unwrap(), b"runtime");
 }
