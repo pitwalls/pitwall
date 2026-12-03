@@ -225,14 +225,13 @@ fn a_runtime_with_the_wrong_installed_hash_is_never_published() {
     assert!(empty(temp.path()));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_cached_runtime_never_follows_a_link() {
     let temp = TempDir::new("runtime-cache-links");
     let outside = TempDir::new("runtime-cache-outside");
     std::fs::write(outside.path().join("node"), b"runtime").unwrap();
     std::fs::create_dir_all(temp.path().join("versions")).unwrap();
-    std::os::unix::fs::symlink(outside.path().join("node"), temp.path().join("versions/v1")).unwrap();
+    if crate::platform::symlink(&outside.path().join("node"), &temp.path().join("versions/v1")).is_err() { return; }
     let bytes = gzip(b"runtime"); let fetch = Fetch::new(bytes.clone());
     let mut request = req(&bytes, Unpack::Gzip);
     request.unpacked_sha256 = Some(package::sha256(b"runtime"));
