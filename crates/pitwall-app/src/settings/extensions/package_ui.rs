@@ -21,6 +21,7 @@ use crate::kit::{BtnKind, Tone};
 /// "Install from file…": the file picked, then what installing it
 /// changes, or why it can't be.
 pub(in crate::settings) struct AddFile {
+    request: uuid::Uuid,
     pub(super) path: Option<std::path::PathBuf>,
     busy: bool,
     note: Option<String>,
@@ -214,7 +215,7 @@ impl SettingsView {
         if let Some(p) = self.exts.add_file.take().and_then(|a| a.prepared) {
             catalog::discard(&p, cx);
         }
-        self.exts.add_file = Some(AddFile { path: None, busy: true, note: None, prepared: None, new_key: false, index: None });
+        self.exts.add_file = Some(AddFile { request: uuid::Uuid::new_v4(), path: None, busy: true, note: None, prepared: None, new_key: false, index: None });
         cx.notify();
         let picked = crate::platform::files::pick_file(cx, "Install extension");
         cx.spawn(async move |this, cx| {
@@ -243,9 +244,11 @@ impl SettingsView {
         if let Some(p) = self.exts.add_file.take().and_then(|a| a.prepared) {
             catalog::discard(&p, cx);
         }
-        self.exts.add_file = Some(AddFile { path: Some(path.clone()), busy: true, note: None, prepared: None, new_key: false, index });
+        let request = uuid::Uuid::new_v4();
+        self.exts.add_file = Some(AddFile { request, path: Some(path.clone()), busy: true, note: None, prepared: None, new_key: false, index });
         cx.notify();
         let me = cx.entity().downgrade();
+        let expected_path = path.clone();
         let not_package = path.extension().is_none_or(|e| !e.eq_ignore_ascii_case(package::EXTENSION));
         if not_package {
             if let Some(add) = self.exts.add_file.as_mut() {
@@ -258,6 +261,9 @@ impl SettingsView {
             let mut res = Some(res);
             let _ = me.update(cx, |v, cx| {
                 let Some(add) = v.exts.add_file.as_mut() else { return };
+                // A cancelled or replaced review must not receive the old
+                // asynchronous package preparation's result.
+                if add.request != request || add.path.as_ref() != Some(&expected_path) { return; }
                 add.busy = false;
                 match res.take() {
                     // One that can't go in whatever the user says (older,
@@ -284,6 +290,10 @@ impl SettingsView {
                 catalog::discard(&p, cx);
             }
         });
+    }
+
+    pub(super) fn package_installing(&self) -> bool {
+        self.exts.add_file.as_ref().is_some_and(|add| add.busy && add.prepared.is_some())
     }
 
     pub(super) fn close_add_file(&mut self, cx: &mut Context<Self>) {
@@ -330,7 +340,7 @@ impl SettingsView {
                 match o {
                     catalog::Outcome::Done => {
                         let from_browse = v.exts.add_file.as_ref().and_then(|a| a.path.as_ref())
-                            .is_some_and(|path| v.exts.page.browse.downloaded.get(&id) == Some(path))
+                            .is_some_and(|path| v.exts.page.browse.downloaded.get(&id).is_some_and(|download| &download.path == path))
                             && v.exts.page.browse.detail.as_deref() == Some(id.as_str());
                         v.exts.add_file = None;
                         v.exts.open.insert(id.clone(), true);
