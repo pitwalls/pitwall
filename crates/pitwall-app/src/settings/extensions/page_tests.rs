@@ -191,6 +191,106 @@ fn open_settings(view: &Entity<SettingsView>, cx: &mut VisualTestContext) {
     frame(cx);
 }
 
+/// A file install from the fixture publisher, without catalog enrollment.
+fn file_install(root: &Path, f: &IndexFixture) -> PathBuf {
+    use pitwall_core::extensions::{install, package};
+    let bytes = pitwall_core::testing::index::tile_package("ci-status", "1.0.0", index::tests::CI_PERMS, &pitwall_core::testing::index::COMPONENT);
+    let (_, files) = package::open_bytes(&bytes).unwrap();
+    let folder = root.join("extensions/ci-status");
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    package::unpack(&files, &folder).unwrap();
+    let signer = f.author.signer();
+    std::fs::write(folder.join(install::MARKER), serde_json::to_vec(&serde_json::json!({
+        "source": { "package": "ci-status-1.0.0.pwtile" }, "sha256": package::sha256(&bytes),
+        "signer": { "key": signer.key_id, "public": signer.public_key }
+    })).unwrap()).unwrap();
+    folder
+}
+
+#[gpui::test]
+fn signed_file_updates_appear_on_installed_without_opening_browse(cx: &mut TestAppContext) {
+    let temp = TempDir::new("file-catalog-update");
+    let root = temp.path().join("data");
+    let f = fixture_index();
+    f.review("ci-status", "1.1.0");
+    publish(&f, &recent());
+    let folder = file_install(&root, &f);
+    init(&root, cx);
+    cx.update(|cx| index::set_setup(Some(setup_of(&f)), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    view.update(cx, |v, cx| v.show_extension_detail(Some("ci-status"), cx));
+    until(cx, "catalog update on Installed", |cx| cx.debug_bounds("extension-catalog-review-ci-status").is_some());
+    assert_eq!(state(&view, cx).0, Tab::Installed);
+    click(cx, "extension-catalog-review-ci-status");
+    until(cx, "signed update review", |cx| view.read_with(cx, |v, _| v.listing_trust_shown("ci-status")));
+    assert_eq!(pitwall_core::extensions::install::local(&folder).version.as_deref(), Some("1.0.0"), "review never installs automatically");
+    assert!(matches!(pitwall_core::extensions::install::origin(&folder), Some(pitwall_core::extensions::install::Origin::Package { index: None, .. })), "review never enrolls a file install automatically");
+}
+
+#[gpui::test]
+fn newer_incompatible_release_remains_visible_and_untrusted_files_get_no_catalog_updates(cx: &mut TestAppContext) {
+    use pitwall_core::extensions::index::IndexSource as _;
+    let temp = TempDir::new("incompatible-update");
+    let root = temp.path().join("data");
+    let f = fixture_index();
+    let folder = file_install(&root, &f);
+    let mut got = f.source().fetch().unwrap();
+    got.index.extensions.iter_mut().find(|l| l.id == "ci-status").unwrap().versions.iter_mut().find(|r| r.version == "1.1.0").unwrap().pitwall = Some(">=99.0.0".into());
+    init(&root, cx);
+    cx.update(|cx| index::set_setup(Some(index::Setup::new(Arc::new(index::FixtureSource::new(got.index, got.blocked)), f.config(), f.http.clone(), "test index")), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    view.update(cx, |v, cx| v.show_extension_detail(Some("ci-status"), cx));
+    until(cx, "visible host requirement", |cx| cx.debug_bounds("extension-update-host-ci-status").is_some());
+    let offered = view.read_with(cx, |v, cx| v.offer_of(&v.listing_of("ci-status").unwrap(), cx));
+    assert!(matches!(offered, super::browse::Offer::UnavailableUpdate { version, why } if version == "1.1.0" && why.contains("99.0.0")));
+    view.update(cx, |v, cx| v.set_extensions_tab(Tab::Browse, cx));
+    assert!(drawn(cx, "extension-update-requirement-ci-status"));
+    // The ID alone must not enroll a file from another publisher or an
+    // unsigned preview. Reading metadata never changes the installed copy.
+    for marker in [serde_json::json!({"source":{"package":"foreign.pwtile"},"signer":{"key":"other","public":"other"}}), serde_json::json!({"source":{"package":"unsigned.pwtile"}}), serde_json::json!({"source":{"folder":"preview"}})] {
+        std::fs::write(folder.join(pitwall_core::extensions::install::MARKER), serde_json::to_vec(&marker).unwrap()).unwrap();
+        assert!(view.update(cx, |v, cx| v.index_update(&crate::extensions::manifest_of("ci-status", cx).unwrap(), cx)).is_none());
+    }
+}
+
+#[gpui::test]
+fn opening_installed_revalidates_cached_catalog_once(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use pitwall_core::extensions::index::IndexSource;
+    struct Counted {
+        got: index::Fetched,
+        calls: Arc<AtomicUsize>,
+    }
+    impl IndexSource for Counted {
+        fn fetch(&self) -> Result<index::Fetched, String> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(self.got.clone())
+        }
+    }
+    let temp = TempDir::new("cached-catalog-update");
+    let root = temp.path().join("data");
+    let f = fixture_index();
+    file_install(&root, &f);
+    let cached = f.source().fetch().unwrap();
+    f.review("ci-status", "1.1.0");
+    publish(&f, &recent());
+    let fresh = f.source().fetch().unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    init(&root, cx);
+    cx.update(|cx| {
+        index::set_setup(Some(index::Setup::new(Arc::new(Counted { got: fresh, calls: calls.clone() }), f.config(), f.http.clone(), "test index")), cx);
+        index::apply(index::Read { setup: index::setup(cx).unwrap(), fetched: Arc::new(cached) }, cx);
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    view.update(cx, |v, cx| v.show_extension_detail(Some("ci-status"), cx));
+    until(cx, "new publication after cached read", |cx| cx.debug_bounds("extension-catalog-review-ci-status").is_some());
+    for _ in 0..5 { frame(cx); }
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "cached data must revalidate, without fetching on each render");
+}
+
 #[gpui::test]
 fn installed_search_filters_order_and_keys(cx: &mut TestAppContext) {
     let t = TempDir::new("ext-page-installed");

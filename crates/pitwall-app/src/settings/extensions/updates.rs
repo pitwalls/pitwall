@@ -92,7 +92,8 @@ impl SettingsView {
         match &origin {
             Some(o @ (Origin::Git { .. } | Origin::Npm { .. })) => parts.push(format!("From {}", o.describe())),
             Some(o @ Origin::Folder { .. }) => parts.push(format!("{}. It gets no updates: install a newer folder to replace it", o.describe())),
-            Some(o @ Origin::Package { index: Some(_), .. }) => parts.push(format!("{}, from the extensions index. Its updates come from there (Browse)", o.describe())),
+            Some(o @ Origin::Package { index: Some(_), .. }) => parts.push(format!("{}, from the extensions index. Catalog updates appear here", o.describe())),
+            Some(o @ Origin::Package { signer: Some(_), .. }) => parts.push(format!("{}. Catalog updates from this publisher appear here", o.describe())),
             Some(o @ Origin::Package { .. }) => parts.push(format!("{}. Update it with Install from file… and a newer package", o.describe())),
             Some(Origin::Bundled) => parts.push("Comes with Pitwall".into()),
             None => parts.push("Put here by hand".into()),
@@ -115,6 +116,10 @@ impl SettingsView {
                     .tooltip(crate::kit::tooltip("Look for a newer release of it now (nothing is installed)"))
                     .on_click(cx.listener(move |_, _, _, cx| catalog::check_one(&id, cx))),
             );
+        } else if matches!(origin.as_ref(), Some(Origin::Package { signer: Some(_), .. })) {
+            let checking = self.browse_loading();
+            line = line.child(btn(format!("extension-check-{}", m.id), if checking { "Checking…" } else { "Check for updates" }, BtnKind::GhostSm, checking, ui)
+                .on_click(cx.listener(|v, _, _, cx| v.load_index(true, cx))));
         }
         out.push(line.into_any_element());
         let warn = |text: String| div().text_size(px(12.)).text_color(ui.t.amber).child(text).into_any_element();
@@ -128,6 +133,24 @@ impl SettingsView {
         }
         // The update offered: the newest of Pitwall's copy and its source.
         let offer = catalog::update_offer(m, origin.as_ref(), shipped, cx);
+        if let Some(release) = self.index_update(m, cx).filter(|r| offer.as_ref().is_none_or(|o| o.manifest.version.as_deref().is_none_or(|v| install::compare_versions(&r.version, v) == std::cmp::Ordering::Greater))) {
+            let why = self.index_now().or_else(|| crate::extensions::index::last(cx)).and_then(|read| crate::extensions::index::not_here(&release, &read.judge()));
+            let row_id = format!("extension-catalog-update-{}", m.id);
+            let mut row = div().debug_selector(move || row_id.clone()).flex().flex_wrap().items_center().gap(px(8.)).px(px(10.)).py(px(6.)).rounded(px(8.)).bg(ui.t.surface_2)
+                .child(div().flex_1().min_w(px(160.)).text_size(px(12.)).text_color(ui.t.text_2).child(match &why {
+                    Some(why) => format!("Version {} is available. {why}.", release.version),
+                    None => format!("Version {} is available from the catalog. Its settings and secrets stay.", release.version),
+                }));
+            if why.is_some() {
+                row = row.child(btn(format!("extension-update-host-{}", m.id), "Update Pitwall", BtnKind::Small, false, ui)
+                    .on_click(|_, _, cx| crate::platform::files::open_url(cx, "https://github.com/pitwalls/pitwall/releases/latest")));
+            } else {
+                let id = m.id.clone();
+                row = row.child(btn(format!("extension-catalog-review-{}", m.id), "Review update", BtnKind::Small, false, ui)
+                    .on_click(cx.listener(move |v, _, _, cx| v.install_listing(&id, cx))));
+            }
+            out.push(row.into_any_element());
+        }
         let working = self.exts.working.contains(&m.id);
         if let Some(offer) = offer {
             let v = offer.manifest.version.clone().unwrap_or_default();

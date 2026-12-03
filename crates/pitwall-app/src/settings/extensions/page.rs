@@ -441,6 +441,7 @@ impl SettingsView {
     /// The Extensions tile, wide: the list column beside the page (the
     /// tabs, the search and filters, the rows or the index's cards).
     pub(in crate::settings) fn ext_list_column(&mut self, ui: &Ui, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        self.load_index(false, cx);
         let mut col = div().flex().flex_col().gap(px(8.)).child(self.ext_tabs(ui, window, cx));
         match self.exts.page.tab {
             Tab::Installed => {
@@ -822,6 +823,7 @@ impl SettingsView {
     /// The parts of the Installed tab: each extension kept, as its card or
     /// a row, the selected one marked.
     pub(super) fn installed_parts(&mut self, cx: &mut Context<Self>) -> Vec<Part> {
+        self.load_index(false, cx);
         let shown = self.installed_shown(cx);
         let rows = self.exts.page.rows;
         let mut v = Vec::new();
