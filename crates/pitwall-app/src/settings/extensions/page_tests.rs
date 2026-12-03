@@ -907,3 +907,62 @@ fn connection_setup_is_primary_until_the_author_reports_ready(cx:&mut TestAppCon
     cx.update(|_,cx|crate::extensions::hub::hub(cx).update(cx,|h,cx|h.tile_reported("hello",ConnState::Ready,"Connected".into(),cx)));frame(cx);
     assert!(drawn(cx,"extension-open-hello-main"),"connected extensions retain their direct Open action");
 }
+
+#[gpui::test]
+fn catalog_refresh_replaces_an_obsolete_review_and_installs_the_new_release(cx: &mut TestAppContext) {
+    let temp = TempDir::new("catalog-new-review");
+    let root = temp.path().join("data");
+    std::fs::create_dir_all(root.join("extensions")).unwrap();
+    init(&root, cx);
+    let f = fixture_index();
+    cx.update(|cx| index::set_setup(Some(setup_of(&f)), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    view.update(cx, |v, cx| v.set_extensions_tab(Tab::Browse, cx));
+    until(cx, "initial catalog", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    click(cx, "extension-browse-install-ci-status");
+    until(cx, "old package review", |cx| view.read_with(cx, |v, _| v.exts.add_file.as_ref().and_then(|a| a.prepared.as_ref()).is_some_and(|p| p.offer.manifest.version.as_deref() == Some("1.0.0"))));
+    // An unchanged refresh preserves the exact review and its trust choices.
+    view.update(cx, |v, cx| v.load_index(true, cx));
+    until(cx, "unchanged refresh", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    assert!(drawn(cx, "extension-listing-install-review"));
+    f.review("ci-status", "1.1.0");
+    publish(&f, &recent());
+    cx.update(|_, cx| index::set_setup(Some(setup_of(&f)), cx));
+    view.update(cx, |v, cx| v.load_index(true, cx));
+    until(cx, "new catalog", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    assert!(view.read_with(cx, |v, _| v.add_file_state().is_none()), "old approval must be discarded");
+    assert!(!drawn(cx, "extension-add-file-install"));
+    assert!(drawn(cx, "extension-listing-page-ci-status"));
+    assert!(!root.join("extensions/ci-status").exists());
+    click(cx, "extension-browse-install-ci-status");
+    until(cx, "new package review", |cx| view.read_with(cx, |v, _| v.exts.add_file.as_ref().and_then(|a| a.prepared.as_ref()).is_some_and(|p| p.offer.manifest.version.as_deref() == Some("1.1.0"))));
+    assert!(!root.join("extensions/ci-status").exists(), "the new release still needs confirmation");
+    click(cx, "extension-add-file-install");
+    until(cx, "confirmed new release", |cx| view.read_with(cx, |v, _| v.add_file_state().is_none()));
+    assert_eq!(pitwall_core::extensions::install::local(&root.join("extensions/ci-status")).version.as_deref(), Some("1.1.0"));
+}
+
+#[gpui::test]
+fn catalog_refresh_withdraws_a_blocked_review(cx: &mut TestAppContext) {
+    let temp = TempDir::new("catalog-blocked-review");
+    let root = temp.path().join("data");
+    std::fs::create_dir_all(root.join("extensions")).unwrap();
+    init(&root, cx);
+    let f = fixture_index();
+    cx.update(|cx| index::set_setup(Some(setup_of(&f)), cx));
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(true, cx));
+    open_settings(&view, cx);
+    view.update(cx, |v, cx| v.set_extensions_tab(Tab::Browse, cx));
+    until(cx, "catalog", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    click(cx, "extension-browse-install-ci-status");
+    until(cx, "prepared review", |cx| view.read_with(cx, |v, _| v.exts.add_file.as_ref().is_some_and(|a| a.prepared.is_some())));
+    f.block(pitwall_core::extensions::index::Block { id: "ci-status".into(), versions: vec!["1.0.0".into()], sha256: vec![], reason: "withdrawn for tests".into(), date: "2026-12-03".into() });
+    publish(&f, &recent());
+    cx.update(|_, cx| index::set_setup(Some(setup_of(&f)), cx));
+    view.update(cx, |v, cx| v.load_index(true, cx));
+    until(cx, "updated block list", |cx| view.update(cx, |v, cx| v.browse_state_now(cx).0 == "ready"));
+    assert!(view.read_with(cx, |v, _| v.add_file_state().is_none()));
+    assert!(!drawn(cx, "extension-add-file-install"));
+    assert!(!root.join("extensions/ci-status").exists());
+}

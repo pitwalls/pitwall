@@ -59,6 +59,24 @@ fn is_offline(why: &str) -> bool {
     why.contains("offline") || why.contains("Couldn't reach")
 }
 
+/// A checked download is tied to a particular catalog offer.
+pub struct Downloaded {
+    pub(super) path: std::path::PathBuf,
+    release: Release,
+    repo: String,
+    keys: Vec<String>,
+}
+
+impl Downloaded {
+    fn matches(&self, id: &str, read: &Read) -> bool {
+        read.index().listing(id).is_some_and(|listing| {
+            self.repo == read.setup.config.repo && self.keys == listing.keys
+                && listing.default_release(&read.judge()).is_some_and(|release|
+                    release.version == self.release.version && release.sha256 == self.release.sha256)
+        })
+    }
+}
+
 /// The Browse tab's state.
 pub struct Browse {
     pub load: Load,
@@ -86,7 +104,7 @@ pub struct Browse {
     report: HashMap<String, usize>,
     /// The package downloaded for each listing (its trust screen is the
     /// one Install from file… shows for that file).
-    pub downloaded: HashMap<String, std::path::PathBuf>,
+    pub downloaded: HashMap<String, Downloaded>,
 }
 
 impl Default for Browse {
@@ -234,6 +252,7 @@ impl SettingsView {
             b.texts.retain(|_, value| value.is_ok());
             b.readme_media.clear();
             b.fetching.clear();
+            b.downloading = None;
         }
         let generation = b.fetch_generation;
         // Show the daily cache immediately, but revalidate once on opening.
@@ -256,6 +275,7 @@ impl SettingsView {
                 v.exts.page.browse.load = match r {
                     Ok(read) => {
                         index::apply(read.clone(), cx);
+                        v.reconcile_catalog_reviews(&read, cx);
                         Load::Ready(read)
                     }
                     Err(e) => Load::Failed(e),
@@ -267,6 +287,24 @@ impl SettingsView {
             });
         })
         .detach();
+    }
+
+    /// A refresh must not keep a confirmation for a different release,
+    /// removed listing or revoked publisher. An already-confirmed install
+    /// finishes its existing transaction instead.
+    fn reconcile_catalog_reviews(&mut self, read: &Read, cx: &mut Context<Self>) {
+        if self.package_installing() { return; }
+        let stale: Vec<String> = self.exts.page.browse.downloaded.iter().filter_map(|(id, download)| {
+            let current = download.matches(id, read);
+            (!current).then(|| id.clone())
+        }).collect();
+        for id in stale {
+            let Some(download) = self.exts.page.browse.downloaded.remove(&id) else { continue };
+            if self.exts.add_file.as_ref().is_some_and(|a| a.index.as_deref() == Some(download.repo.as_str()) && a.path.as_ref() == Some(&download.path)) {
+                self.close_add_file(cx);
+                self.exts.page.browse.notes.insert(id, "The catalog changed. Review the currently offered version before installing.".into());
+            }
+        }
     }
 
     /// The index, once read.
@@ -684,13 +722,25 @@ impl SettingsView {
         let (r2, lid, version) = (read.clone(), l.id.clone(), v.version.clone());
         let fetch = cx.background_executor().spawn(async move { index::download(r2.setup.http.as_ref(), r2.index(), &r2.fetched.blocked, &lid, &version, &dir) });
         let repo = read.setup.config.repo.clone();
+        let generation = self.exts.page.browse.fetch_generation;
         cx.spawn(async move |this, cx| {
             let r = fetch.await;
             let _ = this.update(cx, |s, cx| {
+                // A refresh supersedes this request, even when its download
+                // completes after the new catalog has arrived.
+                if s.exts.page.browse.fetch_generation != generation { return; }
                 s.exts.page.browse.downloading = None;
                 match r {
                     Ok(file) => {
-                        s.exts.page.browse.downloaded.insert(l.id.clone(), file.clone());
+                        let download = Downloaded { path: file.clone(), release: v, repo: repo.clone(), keys: l.keys.clone() };
+                        // An automatic revalidation can also supersede a
+                        // download without an explicit Refresh generation.
+                        if !s.index_now().is_some_and(|current| download.matches(&l.id, &current)) {
+                            s.exts.page.browse.notes.insert(l.id.clone(), "The catalog changed during the download. Review the currently offered version.".into());
+                            cx.notify();
+                            return;
+                        }
+                        s.exts.page.browse.downloaded.insert(l.id.clone(), download);
                         s.look_at_package_from(file, Some(repo), cx);
                         if s.exts.page.browse.detail.as_deref() == Some(l.id.as_str()) {
                             s.scroll_to_top();
@@ -709,7 +759,7 @@ impl SettingsView {
     /// The trust screen open for listing `l`'s download, if it is.
     fn listing_trust_open(&self, l: &Listing) -> bool {
         let Some(file) = self.exts.page.browse.downloaded.get(&l.id) else { return false };
-        self.exts.add_file.as_ref().is_some_and(|a| a.path.as_ref() == Some(file))
+        self.exts.add_file.as_ref().is_some_and(|a| a.path.as_ref() == Some(&file.path))
     }
 
     /// The detail page of listing `id`.
