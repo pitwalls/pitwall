@@ -50,6 +50,10 @@ address); profiles and projects only name them.
   the common case; an extension with one makes one).
 
 ### Profiles
+- Settings keeps extension routing under **Extension overrides (optional)**.
+  New profiles inherit each extension's default without filling in a connection.
+  Existing explicit overrides are shown, and connection creation/setup stays in
+  Extensions. Multiple extension connections alone do not add a Profiles page.
 - A **profile** is a named bundle of picks ("Work", "Personal"): for any
   slot above, an account id, `default` (that slot's Default), or, for an
   extension slot, `none` (no connection). A slot it leaves out isn't

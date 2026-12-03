@@ -7,7 +7,7 @@
 //!   picks as small labelled chips; unfolded (a new one is, at once), each
 //!   slot's choices as chips: "Not set" (each project decides, else the
 //!   default), the default, each account of that kind, for an extension
-//!   None, and "+ New …": a login, browser account or connection is made
+//!   None under optional extension overrides; "+ New …" makes a login or browser account
 //!   in place (a login then opens its login), a git identity on Accounts'
 //!   form, back here once saved. Rename; delete (asks; its projects keep
 //!   what they run under). A change to a profile projects use applies as
@@ -37,6 +37,8 @@ pub struct Section {
     deleting: Option<String>,
     /// Profiles unfolded (a new one is, until folded).
     open: std::collections::HashSet<String>,
+    /// Optional connection routing, separate from a profile's accounts.
+    extension_open: std::collections::HashMap<String, bool>,
     /// "+ New …" in a profile's slot: (profile, slot) and the new one's
     /// name.
     creating: Option<(String, String, Entity<TextInput>)>,
@@ -72,7 +74,7 @@ fn new_label(slot: &str, cx: &App) -> Option<&'static str> {
     } else if slot == core_acc::WEB {
         crate::web::profiles::separate(cx).then_some("+ New browser account")
     } else if core_acc::ext_of(slot).is_some() {
-        Some("+ New connection")
+        None
     } else {
         Some("+ New account")
     }
@@ -88,13 +90,11 @@ impl SettingsView {
         })
     }
 
-    /// Profiles show once there is a choice to bundle: a second login, a
-    /// git identity, a browser account or a second connection of an
-    /// extension (or once one exists). One login and one connection: no
-    /// page, nothing to explain.
+    /// Profiles show once tool accounts or identities can be bundled, or
+    /// a profile exists. Extension setup alone never adds a Profiles step.
     pub(super) fn profiles_useful(cx: &gpui::App) -> bool {
         let has_profiles = acc::list(cx).is_some_and(|l| !l.profiles.is_empty());
-        has_profiles || acc::slot_rows(cx).iter().any(|r| if core_acc::ext_of(&r.slot).is_some() { r.choices.len() > 3 } else { r.choices.len() > 1 })
+        has_profiles || acc::slot_rows(cx).iter().any(|r| core_acc::ext_of(&r.slot).is_none() && r.choices.len() > 1)
     }
 
     /// Accounts' first line once Profiles shows: where they are put
@@ -326,7 +326,7 @@ impl SettingsView {
                 .when(live && !adding, |d| d.child(crate::kit::text_button("profile-add", "Add profile", BtnKind::Small, false, t).on_click(cx.listener(|v, _, w, cx| v.start_profile_naming(None, w, cx))))),
         );
         sec = sec.child(crate::kit::muted(
-            "A profile is a set: which login, git identity, browser account and connections go together. Give a project a profile and it uses all of them.",
+            "Choose tool accounts, a git identity and a browser account for your projects. Extensions use their own defaults automatically.",
             t,
         ));
         if !live {
@@ -487,8 +487,30 @@ impl SettingsView {
             card = card.child(div().pl(px(32.)).pb(px(2.)).flex().flex_wrap().gap(px(6.)).children(chips));
         } else {
             let mut grid = div().flex().flex_col().gap(px(10.)).pl(px(32.)).pb(px(4.));
-            for (n, r) in rows.iter().enumerate() {
+            for (n, r) in rows.iter().enumerate().filter(|(_, r)| core_acc::ext_of(&r.slot).is_none()) {
                 grid = grid.child(self.profile_slot(ui, p, r, n, cx));
+            }
+            if rows.iter().any(|r| core_acc::ext_of(&r.slot).is_some()) {
+                // Existing explicit routing stays visible; new profiles inherit
+                // the extension default without choosing anything here.
+                let expanded = self.profiles.extension_open.get(&p.id).copied()
+                    .unwrap_or_else(|| p.picks.iter().any(|(slot, value)| core_acc::ext_of(slot).is_some() && value != core_acc::DEFAULT));
+                let pid = p.id.clone();
+                let selector = format!("profile-extension-overrides-{}", p.id);
+                let mut overrides = div().flex().flex_col().gap(px(8.)).pt(px(6.)).border_t_1().border_color(t.line)
+                    .child(crate::kit::text_button(SharedString::from(selector.clone()), if expanded { "Hide extension overrides" } else { "Extension overrides (optional)" }, BtnKind::GhostSm, false, t)
+                        .debug_selector(move || selector.clone())
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            v.profiles.extension_open.insert(pid.clone(), !expanded);
+                            cx.notify();
+                        })));
+                if expanded {
+                    overrides = overrides.child(crate::kit::muted("Leave these unset to use each extension's default. Override only when this profile needs a different connection. Create or configure connections in Extensions.", t));
+                    for (n, r) in rows.iter().enumerate().filter(|(_, r)| core_acc::ext_of(&r.slot).is_some()) {
+                        overrides = overrides.child(self.profile_slot(ui, p, r, n, cx));
+                    }
+                }
+                grid = grid.child(overrides);
             }
             card = card.child(grid);
         }
@@ -595,6 +617,99 @@ impl SettingsView {
                 );
             }
         }
-        div().flex().items_start().gap(px(10.)).child(div().w(px(130.)).flex_none().pt(px(5.)).text_size(px(12.)).text_color(t.text_2).child(r.label.clone())).child(col)
+        let selector = format!("profile-slot-{}-{}", p.id, r.slot);
+        div().debug_selector(move || selector.clone()).flex().items_start().gap(px(10.)).child(div().w(px(130.)).flex_none().pt(px(5.)).text_size(px(12.)).text_color(t.text_2).child(r.label.clone())).child(col)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, Render, TestAppContext, VisualTestContext, Window};
+
+    struct Preview {
+        settings: Entity<SettingsView>,
+        profile: Profile,
+        rows: Vec<SlotRow>,
+    }
+    impl Render for Preview {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let ui = Ui::new(crate::theme::theme(cx).clone());
+            self.settings.update(cx, |v, cx| v.profile_card(&ui, &self.profile, &self.rows, cx))
+        }
+    }
+    fn open(profile: Profile, cx: &mut TestAppContext) -> (Entity<Preview>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            cx.set_global(crate::theme::Theme::dark());
+            crate::kit::init(cx);
+            crate::ui_state::init(None, cx);
+            crate::extensions::init(None, cx);
+        });
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let settings = cx.new(|cx| SettingsView::new(false, cx));
+            settings.update(cx, |v, _| { v.profiles.open.insert(profile.id.clone()); });
+            Preview { settings, profile, rows: vec![
+                SlotRow { slot: "claude".into(), label: "Claude Code".into(), choices: vec![("default".into(), "Default".into())] },
+                SlotRow { slot: "ext:agention".into(), label: "Agention".into(), choices: vec![("default".into(), "Default (Local)".into()), ("ext-agention-work".into(), "Work server".into()), ("none".into(), "None".into())] },
+            ] }
+        });
+        cx.simulate_resize(gpui::size(px(1100.), px(900.)));
+        frame(cx);
+        (view, cx)
+    }
+    fn frame(cx: &mut VisualTestContext) {
+        cx.update(|w, _| w.refresh());
+        cx.run_until_parked();
+    }
+    fn toggle(cx: &mut VisualTestContext) {
+        let bounds = cx.debug_bounds("profile-extension-overrides-work").unwrap();
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        frame(cx);
+    }
+    #[gpui::test]
+    fn default_extension_pick_does_not_require_a_connection_form(cx: &mut TestAppContext) {
+        let profile = Profile { id: "work".into(), name: "Work".into(), picks: [("ext:agention".into(), core_acc::DEFAULT.into())].into(), ..Default::default() };
+        let (_, cx) = open(profile, cx);
+        assert!(cx.debug_bounds("profile-slot-work-claude").is_some());
+        assert!(cx.debug_bounds("profile-slot-work-ext:agention").is_none());
+        toggle(cx);
+        assert!(cx.debug_bounds("profile-slot-work-ext:agention").is_some());
+        assert!(cx.debug_bounds("profile-new-work-1").is_none(), "connections are created in Extensions");
+        toggle(cx);
+        assert!(cx.debug_bounds("profile-slot-work-ext:agention").is_none());
+    }
+    #[gpui::test]
+    fn existing_extension_overrides_stay_visible_and_can_be_collapsed(cx: &mut TestAppContext) {
+        let mut profile = Profile { id: "work".into(), name: "Work".into(), ..Default::default() };
+        profile.picks.insert("ext:agention".into(), "ext-agention-work".into());
+        let (view, cx) = open(profile.clone(), cx);
+        assert!(cx.debug_bounds("profile-slot-work-ext:agention").is_some());
+        toggle(cx);
+        assert!(cx.debug_bounds("profile-slot-work-ext:agention").is_none());
+        assert_eq!(view.read_with(cx, |v, _| v.profile.picks.clone()), profile.picks, "visibility never changes saved routing");
+    }
+
+    #[gpui::test]
+    fn multiple_extension_connections_do_not_introduce_a_profiles_setup_step(cx: &mut TestAppContext) {
+        let temp = pitwall_core::testing::TempDir::new("profile-default-connections");
+        let folder = temp.path().join("extensions/demo-inbox");
+        std::fs::create_dir_all(&folder).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/extensions/demo-inbox");
+        for file in ["extension.json", "adapter.mjs"] {
+            std::fs::copy(fixture.join(file), folder.join(file)).unwrap();
+        }
+        cx.update(|cx| {
+            crate::ui_state::init(None, cx);
+            crate::extensions::init(Some(temp.path().to_path_buf()), cx);
+            let model = acc::model(cx);
+            model.update(cx, |m, _| {
+                m.list.add_connection("demo-inbox", "Local").unwrap();
+                m.list.add_connection("demo-inbox", "Work").unwrap();
+            });
+            assert!(acc::slot_rows(cx).iter().any(|r| r.slot == "ext:demo-inbox" && r.choices.len() == 4));
+            assert!(!SettingsView::profiles_useful(cx), "extension setup belongs in Extensions");
+            model.update(cx, |m, _| { m.list.add_profile("Existing profile").unwrap(); });
+            assert!(SettingsView::profiles_useful(cx), "existing profiles remain accessible");
+        });
     }
 }
