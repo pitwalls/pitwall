@@ -166,8 +166,21 @@ impl pitwall_daemon::ViewerBackend for AppWorkspace {
         self.on_main(move |cx| terminal::target(anchor.as_deref(), place, cx))
     }
     fn show_terminal(&self, req: &pitwall_proto::TerminalShow) -> Result<String, ErrorBody> {
-        let req = req.clone();
-        self.on_main(move |cx| terminal::show(&req, cx))
+        // Engine snapshots and window requests use separate queues. Placing a
+        // synthetic row first lets an older snapshot prune the new pane. Wait
+        // on this server thread until the real row arrives; never block GPUI.
+        let until = std::time::Instant::now() + ANSWER_WITHIN;
+        loop {
+            let id = req.agent.id.clone();
+            if self.on_main(move |cx| terminal::registered(&id, cx))? {
+                let req = req.clone();
+                return self.on_main(move |cx| terminal::show(&req, cx));
+            }
+            if std::time::Instant::now() >= until {
+                return Err(ErrorBody::new(code::OTHER, "The task was created, but its agent-list update did not arrive in time. Do not rerun the command; find the task in the sidebar."));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     fn show(&self, req: &pitwall_proto::ViewerShow) -> Result<pitwall_proto::ViewerShown, ErrorBody> {
         let req = req.clone();
