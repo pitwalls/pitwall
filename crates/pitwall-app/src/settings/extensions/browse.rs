@@ -200,12 +200,26 @@ enum Check {
 pub enum Offer {
     Install(String),
     Update(String),
+    /// A published update exists, but this host cannot run it yet.
+    UnavailableUpdate { version: String, why: String },
     Installed,
     /// Nothing to install here, and why.
     None(String),
 }
 
+fn newer_unavailable(l: &Listing, have: &str, j: &Judge) -> Option<Release> {
+    index::newest_first(l).into_iter().find(|r| {
+        compare_versions(&r.version, have) == std::cmp::Ordering::Greater
+            && !matches!(l.standing(r, j), Standing::Blocked(_) | Standing::Yanked)
+            && !Listing::works_here(r, j)
+    }).cloned()
+}
+
 impl SettingsView {
+    pub(super) fn browse_loading(&self) -> bool {
+        matches!(self.exts.page.browse.load, Load::Loading)
+    }
+
     /// Read the index (again when `force`), off the UI thread. What it
     /// says of installed copies is applied too (blocked ones turned off).
     pub(super) fn load_index(&mut self, force: bool, cx: &mut Context<Self>) {
@@ -222,20 +236,15 @@ impl SettingsView {
             b.fetching.clear();
         }
         let generation = b.fetch_generation;
-        // Read already (the daily check): shown at once.
-        if !force {
-            if let Some(r) = index::last(cx) {
-                self.exts.page.browse.load = Load::Ready(r);
-                cx.notify();
-                return;
-            }
-        }
+        // Show the daily cache immediately, but revalidate once on opening.
+        // Ready/Loading above prevents a render loop from issuing more reads.
+        let cached = if force { None } else { index::last(cx) };
         let Some(setup) = index::setup(cx) else {
             self.exts.page.browse.load = Load::NoSource;
             cx.notify();
             return;
         };
-        self.exts.page.browse.load = Load::Loading;
+        self.exts.page.browse.load = cached.map(Load::Ready).unwrap_or(Load::Loading);
         cx.notify();
         let read = index::fetch(setup, cx);
         cx.spawn(async move |this, cx| {
@@ -273,20 +282,24 @@ impl SettingsView {
         self.index_now()?.index().listing(id).cloned()
     }
 
-    /// A newer version of installed `m` the index offers, when that copy
-    /// came from the index (its updates come from there).
+    /// A newer catalog version, including one that needs a newer host. A
+    /// signed file install can discover its publisher's catalog updates too;
+    /// enrollment still waits for the ordinary package review/confirmation.
     pub(super) fn index_update(&self, m: &Manifest, cx: &mut Context<Self>) -> Option<Release> {
-        let dir = crate::extensions::dir(cx)?;
-        let folder = crate::extensions::found(cx).iter().find(|f| f.manifest.as_ref().is_ok_and(|x| x.id == m.id))?.folder.clone();
-        let from_index = matches!(pitwall_core::extensions::install::origin(&dir.join(folder)), Some(Origin::Package { index: Some(_), .. }));
-        if !from_index {
-            return None;
-        }
+        if Self::is_dev(&m.id, cx) { return None; }
         let read = self.index_now().or_else(|| index::last(cx))?;
         let l = read.index().listing(&m.id)?;
-        let r = l.default_release(&read.judge())?.clone();
+        let origin = pitwall_core::extensions::install::origin(&crate::extensions::folder_of(&m.id, cx)?);
+        let same_publisher = match origin {
+            Some(Origin::Package { index: Some(repo), .. }) if repo == read.setup.config.repo => true,
+            Some(Origin::Package { signer: Some(signer), .. }) => l.keys.contains(&signer.public_key),
+            _ => false,
+        };
+        if !same_publisher { return None; }
         let have = m.version.as_deref()?;
-        (compare_versions(&r.version, have) == std::cmp::Ordering::Greater).then_some(r)
+        let judge = read.judge();
+        l.default_release(&judge).filter(|r| compare_versions(&r.version, have) == std::cmp::Ordering::Greater)
+            .cloned().or_else(|| newer_unavailable(l, have, &judge))
     }
 
     /// What Browse offers for `l`.
@@ -298,9 +311,11 @@ impl SettingsView {
         match (installed, offered) {
             (Some(m), Some(v)) => match m.version.as_deref() {
                 Some(have) if compare_versions(&v.version, have) == std::cmp::Ordering::Greater => Offer::Update(v.version.clone()),
-                _ => Offer::Installed,
+                Some(have) => newer_unavailable(l, have, &j).map(|r| Offer::UnavailableUpdate { version: r.version.clone(), why: index::not_here(&r, &j).unwrap_or_default() }).unwrap_or(Offer::Installed),
+                None => Offer::Installed,
             },
-            (Some(_), None) => Offer::Installed,
+            (Some(m), None) => m.version.as_deref().and_then(|have| newer_unavailable(l, have, &j))
+                .map(|r| Offer::UnavailableUpdate { version: r.version.clone(), why: index::not_here(&r, &j).unwrap_or_default() }).unwrap_or(Offer::Installed),
             (None, Some(v)) => Offer::Install(v.version.clone()),
             (None, None) => Offer::None(match index::newest_first(l).first() {
                 Some(r) => match l.standing(r, &j) {
@@ -572,11 +587,16 @@ impl SettingsView {
 
     /// The button for `l`: Install, Update, Installed (disabled), or why
     /// not. Install and Update open its page with the trust screen.
-    fn offer_button(&mut self, ui: &Ui, l: &Listing, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+    fn offer_button(&mut self, ui: &Ui, l: &Listing, cx: &mut Context<Self>) -> Div {
         let id = format!("extension-browse-install-{}", l.id);
         let downloading = self.exts.page.browse.downloading.as_deref() == Some(l.id.as_str());
         let lid = l.id.clone();
-        match self.offer_of(l, cx) {
+        let offer = self.offer_of(l, cx);
+        let explanation = match &offer {
+            Offer::UnavailableUpdate { version, why } => Some(format!("Version {version} is available. {why}.")),
+            _ => None,
+        };
+        let button = match offer {
             _ if downloading => btn(id, "Downloading…", BtnKind::Small, true, ui),
             _ if self.listing_trust_open(l) => btn(id, "Review…", BtnKind::Small, false, ui).on_click(cx.listener(move |v, _, _, cx| {
                 cx.stop_propagation();
@@ -591,9 +611,18 @@ impl SettingsView {
                 cx.stop_propagation();
                 v.install_listing(&lid, cx);
             })),
+            Offer::UnavailableUpdate { .. } => btn(id, "Update Pitwall", BtnKind::Small, false, ui)
+                .on_click(|_, _, cx| {
+                    cx.stop_propagation();
+                    crate::platform::files::open_url(cx, "https://github.com/pitwalls/pitwall/releases/latest");
+                }),
             Offer::Installed => btn(id, "Installed", BtnKind::GhostSm, true, ui),
             Offer::None(why) => btn(id, "Install", BtnKind::Small, true, ui).tooltip(crate::kit::tooltip(why)),
-        }
+        };
+        let requirement_id = format!("extension-update-requirement-{}", l.id);
+        div().flex().flex_col().items_start().gap(px(4.)).max_w(px(250.))
+            .children(explanation.map(|why| div().debug_selector(move || requirement_id.clone()).text_size(px(12.)).text_color(ui.t.amber).child(why)))
+            .child(button)
     }
 
     /// A listing's card.
