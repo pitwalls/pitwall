@@ -563,9 +563,10 @@ impl SettingsView {
         });
         section()
             .child(
-                head(ui, "Extensions").child(
-                    div().flex().gap(px(4.)).child(load).children(open).child(
+                head(ui, "Extensions").flex_wrap().gap(px(8.)).child(
+                    div().debug_selector(|| "extension-folder-actions".into()).flex().flex_wrap().min_w_0().gap(px(4.)).child(load).children(open).child(
                         crate::kit::text_button("extensions-rescan", "Look again", BtnKind::GhostSm, false, &ui.t)
+                            .debug_selector(|| "extensions-rescan".into())
                             .tooltip(crate::kit::tooltip("Read the extensions folder again"))
                             .on_click(cx.listener(|_, _, _, cx| {
                                 crate::extensions::rescan(cx);
@@ -664,7 +665,7 @@ impl SettingsView {
             }));
         // Its icon and name open its detail page.
         let title: AnyElement = if detail {
-            div().flex().flex_1().min_w_0().gap(px(12.)).items_start().child(icon).child(text).into_any_element()
+            div().flex().flex_1().min_w(px(200.)).gap(px(12.)).items_start().child(icon).child(text).into_any_element()
         } else {
             let id = m.id.clone();
             let sel = format!("extension-details-{}", m.id);
@@ -685,6 +686,7 @@ impl SettingsView {
         };
         let top = div()
             .flex()
+            .when(detail, |d| d.flex_wrap())
             .gap(px(12.))
             .items_start()
             .child(title)

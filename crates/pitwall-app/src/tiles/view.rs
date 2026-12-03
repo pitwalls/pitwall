@@ -774,7 +774,7 @@ impl TileView {
                         runs.push((start..all.len(), h));
                     }
                 }
-                let (d, f) = render::apply(div(), &node.style, t);
+                let (d, f) = render::apply(div().min_w_0(), &node.style, t);
                 let d = self.interact(d.id(id), node, &path, f, st, t, cx);
                 d.debug_selector(move || sel.clone()).child(StyledText::new(all).with_highlights(runs)).into_any_element()
             }
@@ -786,7 +786,7 @@ impl TileView {
                     kit::BtnKind::Small => t.text,
                     _ => t.text_2,
                 };
-                let mut el = kit::button(id, kind, b.disabled, t).debug_selector(move || sel.clone());
+                let mut el = kit::button(id, kind, b.disabled, t).min_w_0().max_w_full().debug_selector(move || sel.clone());
                 // A small primary or danger button: the small button's size.
                 if shrink {
                     el = el.h(px(26.)).px(px(9.)).text_size(px(12.));
@@ -805,7 +805,7 @@ impl TileView {
                 // An empty text child still participates in the flex gap,
                 // shifting an icon-only button away from its center.
                 if !b.label.is_empty() {
-                    el = el.child(b.label.clone());
+                    el = el.child(div().min_w_0().truncate().child(b.label.clone()));
                 }
                 // Its styles: size and place only (the kit draws it).
                 for s in &node.style {

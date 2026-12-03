@@ -136,7 +136,9 @@ impl MainScreen {
         }
         let id = super::workspace::new_web_id();
         let tile = WebTile { url: url.to_string(), ext: Some(ext.to_string()), ..Default::default() };
-        self.place_web(&id, tile, None, cx);
+        if !self.place_web(&id, tile, None, cx) {
+            self.toast(Toast::info("Page could not be opened", Some("Select a space with an available tile and try again.".into())), cx);
+        }
     }
 
     /// The browser account of a page the user opens here: that of the

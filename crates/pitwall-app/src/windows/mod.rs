@@ -645,13 +645,13 @@ pub fn show_inbox(ext: &str, thread: &str, cx: &mut App) {
     });
 }
 
-/// Extension `ext`'s tile or view `view` opened in the main window (a
+/// Extension `ext`'s tile or view `view` opened in the active window (a
 /// tile's `ui.open-view`): focused where it is, else placed as "Open
 /// <view>" places it. Nothing comes forward.
 pub fn open_extension_view(ext: &str, view: &str, cx: &mut App) {
     let (ext, view) = (ext.to_string(), view.to_string());
+    let Some(handle) = active_or_main(cx) else { return };
     cx.defer(move |cx| {
-        let Some(handle) = window_for(MAIN, cx) else { return };
         let _ = handle.update(cx, |main, window, cx| {
             if let Some(screen) = main.screen.clone() {
                 screen.update(cx, |s, cx| s.open_view(&ext, &view, None, window, cx));
@@ -675,25 +675,27 @@ pub fn each_screen(cx: &mut App, f: impl Fn(&mut crate::main_screen::MainScreen,
 }
 
 /// Page `url` that extension `ext`'s tile asked to show (`show.web`), in
-/// a new web tile of the main window.
+/// a new web tile of the window the user is using.
 pub fn open_extension_page(ext: &str, url: &str, cx: &mut App) {
+    // Capture the clicking window before the asynchronous tile request is placed.
+    let Some(handle) = active_or_main(cx) else { return };
     let (ext, url) = (ext.to_string(), url.to_string());
     cx.defer(move |cx| {
-        let Some(handle) = window_for(MAIN, cx) else { return };
-        let _ = handle.update(cx, |main, _, cx| {
+        let _ = handle.update(cx, |main, window, cx| {
             if let Some(screen) = main.screen.clone() {
                 screen.update(cx, |s, cx| s.open_ext_page(&ext, &url, cx));
+                window.activate_window();
             }
         });
     });
 }
 
 /// Extension `ext`'s card in Settings → Extensions (a tile's
-/// `settings.open`), in the main window's Settings tile.
+/// `settings.open`), in the active window's Settings tile.
 pub fn open_extension_settings(ext: &str, cx: &mut App) {
     let ext = ext.to_string();
+    let Some(handle) = active_or_main(cx) else { return };
     cx.defer(move |cx| {
-        let Some(handle) = window_for(MAIN, cx) else { return };
         let _ = handle.update(cx, |main, window, cx| {
             if let Some(screen) = main.screen.clone() {
                 screen.update(cx, |s, cx| s.show_extension_settings(&ext, window, cx));
@@ -705,23 +707,23 @@ pub fn open_extension_settings(ext: &str, cx: &mut App) {
 /// Focus a host-owned permission review. Merely opening it never grants access.
 pub fn open_extension_permission(ext:&str,name:&str,cx:&mut App) {
     let (ext,name)=(ext.to_string(),name.to_string());
-    cx.defer(move|cx|{
-        let Some(handle)=window_for(MAIN,cx) else{return};
+    let Some(handle) = active_or_main(cx) else { return };
+    cx.defer(move |cx| {
         let _=handle.update(cx,|main,window,cx|{
             if let Some(screen)=main.screen.clone(){screen.update(cx,|s,cx|s.show_extension_permission(&ext,&name,window,cx));}
         });
     });
 }
 
-/// A toast from extension `ext` in the main window (a notification it
+/// A toast from extension `ext` in the active window (a notification it
 /// sent, a command's answer); with `open`, an "Open" button that opens
 /// the view or the inbox thread it names there. Nothing comes forward.
 pub fn extension_toast(ext: &str, title: String, body: String, open: Option<pitwall_core::extensions::view::Open>, cx: &mut App) {
     use crate::main_screen::strip::{Toast, ToastAction};
     use pitwall_core::extensions::view::Open;
     let ext = ext.to_string();
+    let Some(handle) = active_or_main(cx) else { return };
     cx.defer(move |cx| {
-        let Some(handle) = window_for(MAIN, cx) else { return };
         let _ = handle.update(cx, |view, _, cx| {
             let Some(screen) = view.screen.clone() else { return };
             let detail = (!body.is_empty()).then_some(body);

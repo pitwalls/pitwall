@@ -1123,3 +1123,22 @@ fn cli_terminal_opens_left_in_the_callers_window_without_taking_focus(cx: &mut T
         assert_eq!(cx.active_window().map(|w| w.window_id()), active, "an explicit terminal window is opened in the background");
     });
 }
+
+#[gpui::test]
+fn an_extension_page_opens_in_the_active_secondary_window(cx: &mut TestAppContext) {
+    let space = app(cx, None);
+    cx.update(|cx| { crate::preview::fake::install(cx); move_to_new_window(&space, MAIN, cx); });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let second = state(cx).handle("pitwall-1").unwrap();
+        second.update(cx, |_, window, _| window.activate_window()).unwrap();
+        open_extension_page("agention", "https://localhost:8443/settings/api-keys", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        let (id, _) = ui.web_tiles.iter().find(|(_, page)| page.ext.as_deref() == Some("agention")).expect("page placed");
+        assert!(ui.spaces_of("pitwall-1").iter().any(|s| s.layout.web_ids().contains(id)));
+        assert!(ui.spaces_of(MAIN).iter().all(|s| !s.layout.web_ids().contains(id)));
+    });
+}

@@ -966,3 +966,22 @@ fn catalog_refresh_withdraws_a_blocked_review(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "extension-add-file-install"));
     assert!(!root.join("extensions/ci-status").exists());
 }
+
+#[gpui::test]
+fn folder_actions_fit_a_narrow_extensions_tile(cx: &mut TestAppContext) {
+    let temp = TempDir::new("extension-folder-actions-wrap");
+    let root = temp.path().join("data");
+    std::fs::create_dir_all(root.join("extensions")).unwrap();
+    init(&root, cx);
+    let (_view, cx) = cx.add_window_view(|_, cx| SettingsView::extensions_surface(cx));
+    for width in [360., 640.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        frame(cx);
+        let actions = cx.debug_bounds("extension-folder-actions").expect("folder actions");
+        assert!(actions.right() <= gpui::px(width), "toolbar overflows at {width}: {actions:?}");
+        for name in ["extensions-open-folder", "extensions-rescan"] {
+            let button = cx.debug_bounds(name).expect(name);
+            assert!(button.left() >= actions.left() && button.right() <= actions.right(), "{name} overflows at {width}: {button:?}, {actions:?}");
+        }
+    }
+}
