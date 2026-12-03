@@ -74,3 +74,27 @@ fn only_the_host_field_changes_a_grant_bearing_value(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|_,cx|crate::extensions::connections::settings_values("settings-test",cx).get("greeting").cloned()).as_deref(),Some("Hi"));
     assert_eq!(cx.update(|_,cx|crate::ui_state::get(cx).extension("settings-test").values.get("greeting").cloned()).as_deref(),Some("Hi"),"mirrored in ui.json state too");
 }
+
+#[gpui::test]
+fn clicking_a_tile_button_commits_the_focused_setting_field(cx: &mut TestAppContext) {
+    let temp=TempDir::new("setting-click");let root=temp.path().join("data");put(&root);
+    super::tests::init(&root,cx);
+    cx.update(|cx| {
+        crate::accounts::model(cx).update(cx,|m,_|m.set_paths(pitwall_core::paths::Paths::new(root.clone())));
+        crate::extensions::follow(cx);
+        crate::extensions::connections::set_setting_value("settings-test","server",Some("https://old.example.com/".into()),cx).unwrap();
+        crate::ui_state::update(cx,|u|*u=std::mem::take(u).set_extension("settings-test",true));
+    });
+    let (tile,cx)=cx.add_window_view(|_,cx|TileView::new("settings-test","main",cx));
+    cx.simulate_resize(gpui::size(gpui::px(700.),gpui::px(1500.)));
+    until(cx,"address field and button",|cx|tile.read_with(cx,|t,_|t.setting_editor("server-field").is_some())&&cx.debug_bounds("tile-node-set-greeting").is_some());
+    let edit=editor(&tile,"server-field",cx);
+    let input=edit.read_with(cx,|e,_|e.input()).unwrap();
+    cx.update(|window,cx|window.focus(&input.read(cx).focus_handle(cx),cx));
+    input.update(cx,|i,cx|i.replace_text("https://localhost:8443",cx));
+    cx.run_until_parked();
+    let button=cx.debug_bounds("tile-node-set-greeting").unwrap();
+    cx.simulate_click(button.center(),gpui::Modifiers::none());
+    until(cx,"button action",|cx|tile.read_with(cx,|t,_|t.texts()).iter().any(|s|s=="Greeting: Hi"));
+    assert_eq!(cx.update(|_,cx|crate::extensions::connections::settings_values("settings-test",cx).get("server").cloned()).as_deref(),Some("https://localhost:8443/"),"clicking Continue must not leave the previous server saved");
+}
