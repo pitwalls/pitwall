@@ -16,7 +16,7 @@ run a program or grant permission; the host supplies those boundaries.
   host that redirects to a CDN therefore needs both patterns.
 - The component supplies a SHA-256 pinned in its code. The hash is checked before
   any staging or destination is created. The preview limit is 50 MiB downloaded,
-  50 MiB unpacked, and 5,000 files, matching the existing core archive limits.
+  50 MiB unpacked for multi-file archives, and 5,000 files. A hash-pinned single gzip executable may expand to 128 MiB for private native runtimes.
 - `none` and `gzip` install one file and mark it executable. `zip` and `tar-gz`
   install a directory, preserving executable bits but no ownership, set-id bits
   or other archive modes. The strict ZIP reader is shared with tile packages;

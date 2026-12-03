@@ -241,6 +241,12 @@ impl Harness {
     }
 
     pub fn program_elsewhere(mut self, address: &str) -> Self { self.programs.elsewhere.insert(address.parse().expect("a loopback address")); self }
+    /// Model a host-verified private runtime without carrying its large native
+    /// binary through a component test. Matches both hashes and the exact path.
+    /// Core's real download/cache verifier is tested separately.
+    pub fn verified_program_download(mut self, url: &str, sha256: &str, unpacked_sha256: &str, to: &str) -> Self {
+        self.programs.verified_downloads.insert((url.into(), sha256.into(), unpacked_sha256.into(), to.into())); self
+    }
     pub fn download_bytes(mut self, url: &str, bytes: Vec<u8>) -> Self { self.programs.downloads.insert(url.into(), bytes); self }
 
     pub fn load(dir: impl AsRef<Path>) -> Harness {

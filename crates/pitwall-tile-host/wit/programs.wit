@@ -4,6 +4,12 @@ package pitwall:tile@0.1.0;
 /// declared patterns, and the user's approval of every exact command.
 interface programs {
   use types.{host-error, program-env-value as env-value, program-env-var as env-var, program-command as command, program-state as state, program-status as info, program-changed as changed, program-finished as finished, program-downloaded as downloaded};
+  /// Native host target for selecting a pinned executable, e.g. macos-aarch64.
+  /// Requires Programs; reveals no paths or environment variables.
+  platform: func() -> result<string, host-error>;
+  /// Reuse an intact private gzip runtime or download it. Both compressed and
+  /// installed hashes are pinned. Completes through download-finished.
+  ensure-download: func(url: string, sha256: string, unpacked-sha256: string, to: string) -> result<u32, host-error>;
   enum unpack { none, zip, tar-gz, gzip }
   enum local-https-phase { unset, preparing, approval, trust, ready, unsupported, denied, failed }
   record local-https-info {

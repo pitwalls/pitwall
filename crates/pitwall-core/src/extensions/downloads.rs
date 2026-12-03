@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 use super::package::{self, zip};
 
 pub const MAX_BYTES: u64 = super::source::MAX_BYTES;
+/// A single hash-pinned native runtime can be larger after decompression.
+/// Network transfers and multi-file archives keep their existing limits.
+pub const MAX_GZIP_BYTES: u64 = 128 << 20;
 pub const MAX_FILES: usize = super::source::MAX_FILES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +26,8 @@ pub struct Request {
     /// A new relative file (none/gzip) or directory (zip/tar-gz).
     pub to: String,
     pub unpack: Unpack,
+    /// Reuse only a plain file matching this expanded runtime hash.
+    pub unpacked_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +143,10 @@ pub fn download(data_root: &Path, allowed: &[String], req: &Request, fetch: &dyn
     if !permits(allowed, &req.url) {
         return Err("The download address isn't allowed by its programs.downloads patterns.".into());
     }
+    if let Some(hash) = &req.unpacked_sha256 {
+        if req.unpack != Unpack::Gzip || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return Err("A reusable runtime needs gzip and its pinned installed SHA-256.".into()); }
+        if let Some(installed) = cached_runtime(data_root, &parts, hash, fetch)? { return Ok(installed); }
+    }
     live(fetch)?;
     let body = fetch.get(&req.url, allowed, MAX_BYTES)?;
     live(fetch)?;
@@ -157,8 +166,9 @@ pub fn download(data_root: &Path, allowed: &[String], req: &Request, fetch: &dyn
         Unpack::None => write_new(&payload, &body, true)?,
         Unpack::Gzip => {
             let mut decoded = Vec::new();
-            flate2::read::GzDecoder::new(body.as_slice()).take(MAX_BYTES + 1).read_to_end(&mut decoded).map_err(|e| format!("The gzip file is damaged: {e}"))?;
-            if decoded.len() as u64 > MAX_BYTES { return Err("The download is larger than 50 MiB unpacked.".into()); }
+            flate2::read::GzDecoder::new(body.as_slice()).take(MAX_GZIP_BYTES + 1).read_to_end(&mut decoded).map_err(|e| format!("The gzip file is damaged: {e}"))?;
+            if decoded.len() as u64 > MAX_GZIP_BYTES { return Err("The runtime is larger than 128 MiB unpacked.".into()); }
+            if req.unpacked_sha256.as_ref().is_some_and(|expected| !package::sha256(&decoded).eq_ignore_ascii_case(expected)) { return Err("The runtime doesn't match its pinned installed SHA-256.".into()); }
             write_new(&payload, &decoded, true)?;
         }
         Unpack::TarGz => super::npm::unpack_program(&body, &payload)?,
@@ -194,6 +204,39 @@ pub fn download(data_root: &Path, allowed: &[String], req: &Request, fetch: &dyn
     live(fetch)?;
     crate::platform::rename_new(&payload, &dest).map_err(|e| format!("The download couldn't be installed: {e}"))?;
     Ok(Installed { path: req.to.clone(), bytes })
+}
+
+/// Walk every component without following links, then hash a bounded plain file.
+/// A modified existing executable is refused; it is never silently overwritten.
+fn cached_runtime(root: &Path, parts: &[String], expected: &str, fetch: &dyn Fetcher) -> Result<Option<Installed>, String> {
+    live(fetch)?;
+    let mut path = root.to_path_buf();
+    let root_meta = std::fs::symlink_metadata(root).map_err(|e| e.to_string())?;
+    if !root_meta.is_dir() || root_meta.file_type().is_symlink() { return Err("The runtime data root isn't a plain directory.".into()); }
+    for (index, part) in parts.iter().enumerate() {
+        path.push(part);
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        if meta.file_type().is_symlink() || (index + 1 < parts.len() && !meta.is_dir()) { return Err("A runtime path must not follow a link or a non-directory parent.".into()); }
+        if index + 1 == parts.len() && (!meta.is_file() || meta.len() > MAX_GZIP_BYTES) { return Err("The existing runtime isn't a bounded plain file.".into()); }
+    }
+    use sha2::{Digest, Sha256};
+    let mut input = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new(); let mut bytes = 0u64; let mut buffer = [0u8; 65536];
+    loop {
+        live(fetch)?;
+        let n = input.read(&mut buffer).map_err(|e| e.to_string())?;
+        if n == 0 { break; }
+        bytes += n as u64;
+        if bytes > MAX_GZIP_BYTES { return Err("The existing runtime is larger than 128 MiB.".into()); }
+        hash.update(&buffer[..n]);
+    }
+    if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected) { return Err("The private runtime was changed; it was not used or overwritten.".into()); }
+    live(fetch)?;
+    Ok(Some(Installed { path: parts.join("/"), bytes }))
 }
 
 fn write_new(path: &Path, bytes: &[u8], executable: bool) -> Result<(), String> {

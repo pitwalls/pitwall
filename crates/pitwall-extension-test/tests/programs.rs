@@ -142,3 +142,27 @@ fn exact_command_tables_distinguish_arguments_and_advance_replies() {
     t.click_key("do/run"); assert!(t.text_snapshot().contains("installed reply"));
     assert_eq!(t.programs_run().len(), 4);
 }
+
+#[test]
+fn the_native_target_requires_programs_and_runs_no_detection_command() {
+    let expected = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    let mut tile = Harness::load(fixture()).open("main");
+    tile.click_key("do/platform");
+    assert!(!tile.text_snapshot().contains(&expected));
+    assert!(tile.programs_run().is_empty());
+    tile.grant("programs").click_key("do/platform");
+    assert!(tile.text_snapshot().contains(&expected));
+    assert!(tile.programs_run().is_empty());
+    assert!(tile.program_approvals().is_empty());
+}
+
+#[test]
+fn a_verified_runtime_double_matches_both_hashes_and_the_destination() {
+    let mut tile = helper().verified_program_download("https://files.example.com/helper/one", "e81d3b0e9d82feaaf5f6e55bdff24731d7eee08632ffa63801e6397290c5d20a", &"a".repeat(64), "bin/runtime").open("main");
+    tile.click_key("do/ensure");
+    assert!(tile.text_snapshot().contains("Installed bin/runtime"));
+    assert!(tile.programs_run().is_empty());
+    let mut refused = helper().verified_program_download("https://files.example.com/helper/one", "e81d3b0e9d82feaaf5f6e55bdff24731d7eee08632ffa63801e6397290c5d20a", &"b".repeat(64), "bin/runtime").open("main");
+    refused.click_key("do/ensure");
+    assert!(refused.text_snapshot().contains("Download failed"));
+}

@@ -56,7 +56,7 @@ pub enum Request {
     Run { task: u32, command: Command, timeout_ms: u32 },
     Start { name: String, command: Command, listen: Option<String> },
     Stop { name: String },
-    Download { task: u32, url: String, sha256: String, to: String, unpack: String },
+    Download { task: u32, url: String, sha256: String, to: String, unpack: String, unpacked_sha256: Option<String> },
 }
 
 impl Request {

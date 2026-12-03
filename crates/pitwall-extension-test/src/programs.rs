@@ -33,11 +33,12 @@ pub(crate) struct Fake {
     pub running: BTreeMap<String, Running>,
     pub now: Duration,
     pub downloads: BTreeMap<String, Vec<u8>>,
+    pub verified_downloads: BTreeSet<(String, String, String, String)>,
     pub elsewhere: BTreeSet<std::net::SocketAddr>,
 }
 
 impl Default for Fake {
-    fn default() -> Self { Self { outputs: BTreeMap::new(), commands: BTreeMap::new(), approval: Approval::Once, https_approval: Approval::Once, https_supported: true, previous_connection_secrets:BTreeMap::new(), always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), elsewhere: BTreeSet::new() } }
+    fn default() -> Self { Self { outputs: BTreeMap::new(), commands: BTreeMap::new(), approval: Approval::Once, https_approval: Approval::Once, https_supported: true, previous_connection_secrets:BTreeMap::new(), always: BTreeSet::new(), asked: vec![], ran: vec![], running: BTreeMap::new(), now: Duration::ZERO, downloads: BTreeMap::new(), verified_downloads: BTreeSet::new(), elsewhere: BTreeSet::new() } }
 }
 
 impl Session {
@@ -127,7 +128,13 @@ impl Session {
         }
         let data = self._data.path().join("extension-data").join(self.ext.id());
         std::fs::create_dir_all(&data).unwrap();
-        if let Request::Download { task, url, sha256, to, unpack } = request {
+        if let Request::Download { task, url, sha256, to, unpack, unpacked_sha256 } = request {
+            // A transport double for large native runtimes, matched by both
+            // pinned hashes and destination. Actual verifier behavior is covered
+            // by core download tests; no native file or command is executed.
+            if unpack == "gzip" && unpacked_sha256.as_ref().is_some_and(|raw| self.programs.verified_downloads.contains(&(url.clone(), sha256.clone(), raw.clone(), to.clone()))) {
+                self.program_reply(Reply::Downloaded { task, outcome: Ok(to) }); return;
+            }
             let unpack = match unpack.as_str() { "zip" => pitwall_core::extensions::downloads::Unpack::Zip, "tar.gz" => pitwall_core::extensions::downloads::Unpack::TarGz, "gzip" => pitwall_core::extensions::downloads::Unpack::Gzip, _ => pitwall_core::extensions::downloads::Unpack::None };
             struct Table<'a>(&'a BTreeMap<String, Vec<u8>>);
             impl pitwall_core::extensions::downloads::Fetcher for Table<'_> {
@@ -135,7 +142,7 @@ impl Session {
                 fn still_allowed(&self) -> bool { true }
             }
             let allowed = self.ext.manifest().programs.as_ref().unwrap().downloads.clone();
-            let outcome = pitwall_core::extensions::downloads::download(&data, &allowed, &pitwall_core::extensions::downloads::Request { url, sha256, to, unpack }, &Table(&self.programs.downloads)).map(|i| i.path);
+            let outcome = pitwall_core::extensions::downloads::download(&data, &allowed, &pitwall_core::extensions::downloads::Request { url, sha256, to, unpack, unpacked_sha256 }, &Table(&self.programs.downloads)).map(|i| i.path);
             self.program_reply(Reply::Downloaded { task, outcome }); return;
         }
         let (name, command) = match &request { Request::Run { task, command, .. } => (format!("task/{task}"), command), Request::Start { name, command, .. } => (name.clone(), command), _ => unreachable!() };
@@ -143,6 +150,17 @@ impl Session {
         std::fs::create_dir_all(&bin).unwrap();
         for name in self.programs.outputs.keys().chain(self.programs.commands.keys().map(|(name, _)| name)).filter(|n| !n.contains(['/', '\\', '{'])) {
             for file in [name.clone(), format!("{name}.exe")] { std::fs::write(bin.join(file), b"fake program; never executed").unwrap(); }
+        }
+        // Explicit fake entries under {data} model an already prepared private
+        // executable. Never create a test file outside the session's data root.
+        for name in self.programs.outputs.keys().chain(self.programs.commands.keys().map(|(name, _)| name)) {
+            if let Some(relative) = name.strip_prefix("{data}/") {
+                if !relative.is_empty() && !relative.contains(['\\', ':']) && std::path::Path::new(relative).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+                    let path = data.join(relative);
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    if !path.exists() { std::fs::write(path, b"fake private executable; never executed").unwrap(); }
+                }
+            }
         }
         let prepared = self.ext.manifest().programs.as_ref().unwrap().prepare(command, &data, &self.ext.manifest().settings, &self.store.settings(), &bin.to_string_lossy());
         let prepared = match prepared {

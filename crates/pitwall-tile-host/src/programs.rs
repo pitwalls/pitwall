@@ -119,6 +119,20 @@ impl HostState {
 }
 
 impl wit::Host for HostState {
+    fn platform(&mut self) -> Result<String, HostError> {
+        self.program_grant()?;
+        Ok(format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH))
+    }
+
+    fn ensure_download(&mut self, url: String, sha256: String, unpacked_sha256: String, to: String) -> Result<u32, HostError> {
+        self.program_grant()?;
+        if [&sha256, &unpacked_sha256].iter().any(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit())) { return Err(HostError::Invalid("A runtime needs both pinned SHA-256 hashes.".into())); }
+        if !pitwall_core::extensions::downloads::permits(&self.programs.permission.as_ref().unwrap().downloads, &url) { return Err(HostError::Denied); }
+        let task = self.program_task()?;
+        self.pending.push(Pending::Ui(UiRequest::Program(Request::Download { task, url, sha256, to, unpack: "gzip".into(), unpacked_sha256: Some(unpacked_sha256) })));
+        Ok(task)
+    }
+
     fn prepare_local_https(&mut self,name:String,port:u16,origin_setting:String,listen_setting:String)->Result<(),HostError>{
         self.program_grant()?;
         let plan=pitwall_core::extensions::local_https::Plan::checked_parts(self.programs.permission.as_ref(),&self.setting_defs,&self.net_setting_hosts,&name,port,&origin_setting,&listen_setting).map_err(HostError::Invalid)?;
@@ -171,7 +185,7 @@ impl wit::Host for HostState {
         if !pitwall_core::extensions::downloads::permits(&self.programs.permission.as_ref().unwrap().downloads, &url) { return Err(HostError::Denied); }
         let task = self.program_task()?;
         let unpack = match unpack { wit::Unpack::None => "none", wit::Unpack::Zip => "zip", wit::Unpack::TarGz => "tar.gz", wit::Unpack::Gzip => "gzip" }.to_string();
-        self.pending.push(Pending::Ui(UiRequest::Program(Request::Download { task, url, sha256, to, unpack })));
+        self.pending.push(Pending::Ui(UiRequest::Program(Request::Download { task, url, sha256, to, unpack, unpacked_sha256: None })));
         Ok(task)
     }
 }

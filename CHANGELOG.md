@@ -2,6 +2,15 @@
 
 All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org) from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/); see [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
 
+## [0.9.3](https://github.com/pitwalls/pitwall/releases/tag/v0.9.3) - 2026-12-03
+
+### Highlights
+
+- Extensions can prepare a pinned private native runtime for the current host, reuse it only after verifying its installed hash, and cancel preparation without blocking the UI. A separate global runtime installation is unnecessary for extensions using this API.
+- Extension pages, permission reviews and feedback follow the active window. Extension headers and tile text fit narrower layouts.
+- Signed catalog updates are discovered for installed packages, and stale installation reviews are discarded when the offered release changes.
+- Profile connection overrides stay optional; extension setup belongs on its extension page.
+
 ## [0.9.2](https://github.com/pitwalls/pitwall/releases/tag/v0.9.2) - 2026-12-02
 
 ### Highlights

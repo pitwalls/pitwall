@@ -143,7 +143,7 @@ The component never sees the user's PATH.
   executables marked. Running the result still needs a matching
   command pattern and the confirmation. Every redirect must match a
   declared pattern. Downloads and one-shot runs share four pending slots;
-  compressed and unpacked bytes are each limited to 50 MiB. The destination
+  compressed bytes are limited to 50 MiB. Multi-file archives retain a 50 MiB expanded limit; a single pinned gzip executable may expand to 128 MiB. The destination
   must be new; hash, archive or revocation failure leaves none installed.
   ZIP/tar preserve executable bits; bare/gzip files are marked executable.
 
@@ -432,3 +432,18 @@ extensions' data, or keep running after the extension is turned off
    `service` block, install actions, version and ready checks, backup
    commands and first run are removed: the component does each with
    programs and `net`.
+
+### Choosing a native runtime
+
+`programs::platform()` (Pitwall 0.9.3+) returns the native host target, such as
+`macos-aarch64` or `windows-x86_64`, with Programs granted. It reveals no paths
+or environment values and executes nothing. Select an immutable download with
+a source-pinned hash for that target, prepare it in the extension's own data
+folder, then request its exact command through Programs normally.
+
+For a single gzip runtime, `programs::ensure_download(url, archive_sha256,
+installed_sha256, destination)` returns a task just like `download`. The host
+checks an existing plain file against the installed hash off the UI thread,
+reuses it without networking when intact, or downloads and verifies both hashes
+before publication. It refuses modified files and link paths; it never replaces
+an existing destination. `programs::stop("task/<id>")` cancels its worker.
