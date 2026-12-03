@@ -354,6 +354,38 @@ mod tests {
     #[cfg(unix)]
     const REATTACH_DIR: &str = "PITWALL_APP_TEST_REATTACH_DIR";
 
+    #[cfg(unix)]
+    #[test]
+    fn direct_terminal_task_runs_and_keeps_its_saved_record() {
+        use pitwall_core::engine::{input, lifecycle};
+        use pitwall_core::model::CreateAgentRequest;
+        let dir = PathBuf::from(format!("/tmp/pwtt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (bridge, _rx) = Bridge::new();
+        let mut host = Host::start_with_holder(Paths::new(&dir), bridge, Ok(test_holder()));
+        let argv = vec!["/bin/sh".into(), "-c".into(), "printf 'terminal-task-ready\\n'; IFS= read -r answer; printf 'terminal-task-finished\\n'".into()];
+        let view = lifecycle::create(&host.engine, CreateAgentRequest {
+            name: "Terminal launch check".into(), kind: "custom".into(),
+            custom_command: Some("/bin/sh".into()), command_argv: Some(argv.clone()),
+            project_path: dir.to_string_lossy().into_owned(),
+            provider: Some("local".into()), account: Some(pitwall_core::accounts::DEFAULT.into()),
+            ..Default::default()
+        }).expect("create direct task");
+        host.engine.save().unwrap();
+        let output = output_until(&host.engine, &view.id, "terminal-task-ready");
+        input::write_input(&host.engine, &view.id, "continue\r").unwrap();
+        let finished = output_until(&host.engine, &view.id, "terminal-task-finished");
+        let present = host.engine.views().iter().any(|a| a.id == view.id);
+        let saved = pitwall_core::store::Store::load(&FileStore::new(dir.join("state.json"))).agents.into_iter().find(|a| a.id == view.id);
+        lifecycle::remove(&host.engine, &view.id, false).unwrap();
+        host.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(output.contains("terminal-task-ready"), "direct argv must reach the terminal");
+        assert!(finished.contains("terminal-task-finished"), "the terminal must accept input");
+        assert!(present, "finished tasks stay in the engine");
+        assert_eq!(saved.unwrap().command_argv, Some(argv));
+    }
+
     /// First half of `a_second_app_reattaches_the_first_apps_agents`, run by
     /// it in a child process (the app that started the agent, e.g. the
     /// Tauri Pitwall up to v0.1.x): start an agent, see it answer, quit.

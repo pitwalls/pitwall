@@ -85,24 +85,19 @@ fn place(ui: UiState, target: &TerminalTarget, id: &str) -> Result<UiState, Erro
     Ok(next)
 }
 
+pub(crate) fn registered(id: &str, cx: &App) -> Result<bool, ErrorBody> {
+    let store = cx.try_global::<crate::agents::StoreHandle>()
+        .ok_or_else(|| missing("Pitwall's agent list is not ready; the task still exists"))?;
+    Ok(store.0.read(cx).agents.iter().any(|agent| agent.id == id))
+}
+
 pub(crate) fn show(req: &TerminalShow, cx: &mut App) -> Result<String, ErrorBody> {
+    if !registered(&req.agent.id, cx)? {
+        return Err(missing("The task has not reached Pitwall's agent list yet; it still exists"));
+    }
     let t = &req.target;
     let handle = crate::windows::main_window(&t.window, cx)
         .ok_or_else(|| missing("The target window closed; the task still exists"))?;
-    // Patch the new view before publishing the layout, so its first render
-    // has a terminal even when the engine event is still in flight.
-    if let Some(store) = cx
-        .try_global::<crate::agents::StoreHandle>()
-        .map(|h| h.0.clone())
-    {
-        let view = req.agent.clone();
-        store.update(cx, |s, cx| {
-            if !s.agents.iter().any(|a| a.id == view.id) {
-                s.agents.push(view);
-                cx.notify();
-            }
-        });
-    }
     if t.place == ViewerPlace::Window {
         let mut space = String::new();
         crate::ui_state::update(cx, |ui| {

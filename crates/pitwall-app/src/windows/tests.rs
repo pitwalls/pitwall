@@ -1098,6 +1098,8 @@ fn cli_terminal_opens_left_in_the_callers_window_without_taking_focus(cx: &mut T
     cx.run_until_parked();
     let active = cx.update(|cx| cx.active_window().map(|w| w.window_id()));
     cx.update(|cx| {
+        let store = cx.global::<Main>().1.clone();
+        store.update(cx, |s, _| s.agents.push(agent("setup", "/tmp/setup", "idle", 3, true)));
         let target = terminal::target(Some("web"), ViewerPlace::Left, cx).unwrap();
         assert_eq!(target.window, "pitwall-1");
         let shown = terminal::show(&TerminalShow { agent: agent("setup", "/tmp/setup", "idle", 3, true), target }, cx).unwrap();
@@ -1112,6 +1114,8 @@ fn cli_terminal_opens_left_in_the_callers_window_without_taking_focus(cx: &mut T
         assert_eq!(screen_of("pitwall-1", cx).read(cx).focused_agent_id().as_deref(), Some("web"));
         assert_eq!(labels(cx).len(), 2, "same-window placement opens no extra window");
         assert_eq!(cx.active_window().map(|w| w.window_id()), active);
+        let store = cx.global::<Main>().1.clone();
+        store.update(cx, |s, _| s.agents.push(agent("separate", "/tmp/setup", "idle", 4, true)));
         let target = terminal::target(Some("web"), ViewerPlace::Window, cx).unwrap();
         assert_eq!(terminal::show(&TerminalShow { agent: agent("separate", "/tmp/setup", "idle", 4, true), target }, cx).unwrap(), "pitwall-2");
     });
@@ -1140,5 +1144,59 @@ fn an_extension_page_opens_in_the_active_secondary_window(cx: &mut TestAppContex
         let (id, _) = ui.web_tiles.iter().find(|(_, page)| page.ext.as_deref() == Some("agention")).expect("page placed");
         assert!(ui.spaces_of("pitwall-1").iter().any(|s| s.layout.web_ids().contains(id)));
         assert!(ui.spaces_of(MAIN).iter().all(|s| !s.layout.web_ids().contains(id)));
+    });
+}
+
+#[gpui::test]
+fn terminal_handoff_survives_an_agent_snapshot_queued_before_creation(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    use crate::bridge::AppEvent;
+    use pitwall_core::events::Event;
+    use pitwall_daemon::ViewerBackend;
+    use pitwall_proto::{TerminalShow, ViewerPlace};
+    let space = app(cx, None);
+    let backend = crate::cli_spaces::AppWorkspace::new();
+    let store = cx.update(|cx| {
+        let store = cx.global::<Main>().1.clone();
+        cx.set_global(crate::agents::StoreHandle(store.clone()));
+        crate::cli_spaces::attach(backend.clone(), cx);
+        move_to_new_window(&space, MAIN, cx);
+        store
+    });
+    cx.run_until_parked();
+    let before = cx.update(|cx| store.read(cx).agents.clone());
+    let task = agent("setup", "/tmp/setup", "idle", 3, true);
+    let request = cx.update(|cx| TerminalShow {
+        agent: task.clone(),
+        target: crate::cli_spaces::terminal::target(Some("web"), ViewerPlace::Replace, cx).unwrap(),
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || { tx.send(backend.show_terminal(&request)).unwrap(); });
+    cx.run_until_parked();
+    assert!(rx.try_recv().is_err(), "placement waits for the actual engine view");
+    cx.update(|cx| store.update(cx, |s, cx| {
+        if s.apply(AppEvent::Engine(Event::AgentsChanged(before.clone())), cx) { cx.notify(); }
+    }));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(crate::ui_state::get(cx).locate("web").is_some(), "a pending handoff keeps the anchor");
+        store.update(cx, |s, cx| {
+            let mut current = before;
+            current.push(task);
+            if s.apply(AppEvent::Engine(Event::AgentsChanged(current)), cx) { cx.notify(); }
+        });
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        cx.run_until_parked();
+        if let Ok(result) = rx.try_recv() { assert_eq!(result.unwrap(), "pitwall-1"); break; }
+        assert!(std::time::Instant::now() < until, "handoff did not finish");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    worker.join().unwrap();
+    cx.update(|cx| {
+        let ui = crate::ui_state::get(cx);
+        assert!(ui.locate("setup").is_some(), "a queued snapshot must not erase the terminal handoff");
+        assert!(ui.locate("web").is_none(), "replace uses the requested slot");
     });
 }
