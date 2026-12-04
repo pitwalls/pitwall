@@ -215,6 +215,10 @@ define_class!(
             let url = request.URL().and_then(|u| u.absoluteString()).map(|s| s.to_string()).unwrap_or_default();
             let policy = self.ivars().policy;
             let local = super::stays(policy, &url) || url == "about:blank" || url.starts_with("blob:");
+            if policy == super::Policy::Artifact && !super::stays(policy, &url) {
+                decision.call((WKNavigationActionPolicy::Cancel,));
+                return;
+            }
             match frame {
                 // A sub-frame (an embed) loads what it likes.
                 // SAFETY: as above.

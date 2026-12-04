@@ -84,6 +84,8 @@ pub struct WebPage {
     error: Option<String>,
     /// What the page shows now (links followed inside it).
     page_url: String,
+    /// Embedded self-contained HTML (no address bar or profile).
+    artifact: bool,
     title: String,
     loading: bool,
     can_back: bool,
@@ -262,6 +264,7 @@ impl WebPage {
             follow,
             error: None,
             page_url: kept.url.clone(),
+            artifact: false,
             title: String::new(),
             loading: false,
             can_back: false,
@@ -286,6 +289,26 @@ impl WebPage {
             focus_sub: None,
             _subs: subs,
         }
+    }
+
+    /// An extension's embedded HTML surface, using its isolated browser
+    /// store. The opaque sandboxed document cannot use that store.
+    pub fn new_html(id: &str, ext: &str, html: &str, scripts: bool, cx: &mut Context<Self>) -> Self {
+        let kept = WebTile { ext: Some(ext.into()), ..Default::default() };
+        let mut page = Self::new(id, &kept, None, cx);
+        page.artifact = true;
+        page.page_url = crate::tiles::html::document_url(html, scripts);
+        page
+    }
+
+    /// Replace an artifact. Its owner only calls this on content, script
+    /// mode or revision changes, preserving page state on other renders.
+    pub fn set_html(&mut self, html: &str, scripts: bool, cx: &mut Context<Self>) {
+        debug_assert!(self.artifact);
+        self.page_url = crate::tiles::html::document_url(html, scripts);
+        self.error = None;
+        if let Some(view) = &mut self.view { view.navigate(&self.page_url); }
+        cx.notify();
     }
 
     pub fn id(&self) -> &str {
@@ -427,7 +450,9 @@ impl WebPage {
     }
 
     fn policy(&self) -> Policy {
-        if self.agent.is_some() {
+        if self.artifact {
+            Policy::Artifact
+        } else if self.agent.is_some() {
             Policy::Local
         } else {
             Policy::Web
@@ -437,6 +462,7 @@ impl WebPage {
     /// Where its cookies and storage are.
     fn data_dir(&self, cx: &mut App) -> std::path::PathBuf {
         match (self.policy(), &self.ext) {
+            (Policy::Artifact, _) => ext_store(&data_root(cx), self.ext.as_deref().unwrap_or("html-artifacts")),
             (Policy::Local, _) => preview::data_dir(&data_root(cx), &self.project),
             (Policy::Web, Some(ext)) => ext_store(&data_root(cx), ext),
             (Policy::Web, None) => super::profiles::dir(self.profile.as_deref(), cx),
@@ -464,7 +490,7 @@ impl WebPage {
                 data_dir: dir,
                 // A profile besides Default, or an extension: a store of
                 // its own.
-                own_store: self.policy() == Policy::Web && (self.profile.is_some() || self.ext.is_some()),
+                own_store: self.artifact || (self.policy() == Policy::Web && (self.profile.is_some() || self.ext.is_some())),
                 events: Box::new(move |e| {
                     let _ = tx.unbounded_send(Msg::Event(e));
                 }),
@@ -587,7 +613,7 @@ impl WebPage {
     /// window needs drawing again (the picture changed).
     pub fn frame(&mut self, placed: Option<(Bounds<Pixels>, bool)>, dragging: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let here = window.window_handle().window_id();
-        let on = enabled(cx);
+        let on = self.artifact || enabled(cx);
         let mut repaint = false;
         // Drawn here now, its view in another window: moved along.
         if placed.is_some() && self.view.is_some() && self.view_window != Some(here) {
@@ -693,7 +719,7 @@ impl WebPage {
     fn web_event(&mut self, e: WebEvent, window: Option<&mut Window>, cx: &mut Context<Self>) {
         match e {
             WebEvent::Url(u) => {
-                if webview::stays(self.policy(), &u) && self.page_url != u {
+                if !self.artifact && webview::stays(self.policy(), &u) && self.page_url != u {
                     // Not while the address is being typed.
                     let typing = window.as_deref().is_some_and(|w| self.url_field.read(cx).is_focused(w));
                     if !typing {
@@ -816,7 +842,7 @@ impl WebPage {
         )
         .absolute()
         .size_full();
-        let on = enabled(cx);
+        let on = self.artifact || enabled(cx);
         let page: AnyElement = match (&self.follow, &self.error) {
             _ if !on => calm("Web pages are off", "Turn them on in Settings → General, or open this page in your browser.".into(), t).into_any_element(),
             (Some(f), _) if f.server == Server::Stopped => calm(
@@ -834,7 +860,7 @@ impl WebPage {
                 )
                 .into_any_element()
             }
-            (None, Some(e)) => calm(format!("Can't open {}", host(&self.page_url)), e.clone(), t)
+            (None, Some(e)) => calm(if self.artifact { "Can’t render this artifact".into() } else { format!("Can't open {}", host(&self.page_url)) }, e.clone(), t)
                 .child(crate::kit::small_btn(SharedString::from(format!("web-retry-{id}")), "Try again", t).on_click(cx.listener(|p, _, _, cx| p.reload(cx))))
                 .into_any_element(),
             (None, None) if self.page_url.is_empty() => {

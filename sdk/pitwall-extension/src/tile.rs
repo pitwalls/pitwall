@@ -700,6 +700,12 @@ impl<T: 'static> Cx<T> {
             }
             Kind::Code(spec) => wit::Element::CodeView(spec.0),
             Kind::Diff(spec) => wit::Element::DiffView(spec.0),
+            Kind::Html(spec) => {
+                match crate::bindings::pitwall::tile::html::put(&b.view, &path, &spec.0) {
+                    Ok(()) => wit::Element::Box,
+                    Err(why) => wit::Element::Text(format!("Could not show HTML: {why}")),
+                }
+            },
             Kind::Component(crate::components::Spec::List(l)) => {
                 b.lists.insert(path.clone());
                 self.list_node(&b.view, &path, l)

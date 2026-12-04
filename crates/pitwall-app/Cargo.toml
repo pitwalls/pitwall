@@ -1,6 +1,6 @@
 [package]
 name = "pitwall-app"
-version = "0.9.3"
+version = "0.9.4"
 edition = "2021"
 license = "Apache-2.0"
 description = "Pitwall's desktop app (GPUI): hosts pitwall-core's Engine in-process and draws the UI with GPUI (docs/spec/gpui/README.md)."
@@ -19,6 +19,7 @@ default = ["runtime-shaders"]
 runtime-shaders = ["gpui_platform/runtime_shaders", "pitwall-term-view/runtime-shaders"]
 
 [dependencies]
+base64 = "0.22"
 uuid = { version = "1.27.0", features = ["v4"] }
 # Zed's UI framework, Apache-2.0, vendored from Zed's repository at one
 # commit (the workspace patches it to third_party/zed/gpui; see

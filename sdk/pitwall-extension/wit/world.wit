@@ -36,6 +36,8 @@ package pitwall:tile@0.1.0;
 world tile {
   /// Ask for renders, scroll a node into view, show a toast, open a view.
   import ui;
+  /// Isolated embedded HTML, independent of the existing element ABI.
+  import html;
   /// Lines for the tile's Log.
   import log;
   /// Timers.

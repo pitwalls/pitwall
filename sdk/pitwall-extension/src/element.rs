@@ -283,6 +283,7 @@ pub(crate) enum Kind {
     Canvas(Box<crate::canvas::CanvasSpec>),
     Code(Box<crate::blocks::CodeSpec>),
     Diff(Box<crate::blocks::DiffSpec>),
+    Html(Box<crate::blocks::HtmlSpec>),
     /// A list, table, tree, tabs, select, menu, Markdown or image
     /// (`crate::components`).
     Component(crate::components::Spec),

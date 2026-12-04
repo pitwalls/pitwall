@@ -282,6 +282,7 @@ struct Worker<'a> {
 struct View {
     tile: String,
     frame: Option<Arc<Frame>>,
+    html: BTreeMap<String, crate::HtmlView>,
 }
 
 fn content_size(c: &Content) -> usize {
@@ -671,7 +672,7 @@ impl<'a> Worker<'a> {
             }
             v.content = None;
         }
-        self.views.insert(v.id.clone(), View { tile: v.tile.clone(), frame: None });
+        self.views.insert(v.id.clone(), View { tile: v.tile.clone(), frame: None, html: BTreeMap::new() });
         self.store.data_mut().files.set_project(&v.id, v.project.take());
         self.dirty.insert(v.id.clone());
         let call = v.content.as_ref().and_then(|c| c.call);
@@ -818,10 +819,12 @@ impl<'a> Worker<'a> {
         }
         for view in std::mem::take(&mut self.dirty) {
             let Some(v) = self.views.get(&view) else { continue };
-            let (prev, tile) = (v.frame.clone(), v.tile.clone());
+            let (prev, tile, prev_html) = (v.frame.clone(), v.tile.clone(), v.html.clone());
             arm(&mut self.store, RENDER_DEADLINE);
             let t = Instant::now();
+            self.store.data_mut().html_render = Some((view.clone(), BTreeMap::new()));
             let r = self.tile.pitwall_tile_guest().call_render(&mut self.store, &view);
+            let html = self.store.data_mut().html_render.take().map(|(_, nodes)| nodes).unwrap_or_default();
             let new = r.map_err(|e| self.fail(&e, "render", RENDER_DEADLINE))?;
             self.store.data_mut().end_call();
             let took = t.elapsed();
@@ -829,16 +832,18 @@ impl<'a> Worker<'a> {
                 self.store.data_mut().host_log(LogLevel::Warn, format!("rendering “{view}” took {} ms (keep it under 8 ms)", took.as_millis()));
             }
             frame::check(&new).map_err(|e| StopReason::FrameRefused(e.to_string()))?;
+            crate::html::check_frame(&new, &html).map_err(StopReason::FrameRefused)?;
             let new = self.without_reserved_keys(new);
             let diff = frame::diff(prev.as_deref(), &new);
-            if prev.as_deref().is_some_and(|p| diff.is_empty() && p.focus == new.focus && p.keymap == new.keymap) {
+            if prev.as_deref().is_some_and(|p| diff.is_empty() && prev_html == html && p.focus == new.focus && p.keymap == new.keymap) {
                 continue;
             }
             let frame = Arc::new(new);
             if let Some(v) = self.views.get_mut(&view) {
                 v.frame = Some(frame.clone());
+                v.html = html.clone();
             }
-            (self.sink)(TileOutput::Frame(FrameUpdate { view, tile, frame, diff, took: self.batch.elapsed() }));
+            (self.sink)(TileOutput::Frame(FrameUpdate { view, tile, frame, html, diff, took: self.batch.elapsed() }));
         }
         Ok(())
     }

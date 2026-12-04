@@ -76,6 +76,7 @@ struct NodeState {
     focus: Option<FocusHandle>,
     /// A code or diff view's (native-blocks.md §16.2).
     block: Option<super::blocks::Block>,
+    html: Option<super::html::HtmlBlock>,
     /// A component's own (a list's scroll, a select open…).
     comp: Option<comp::Comp>,
     /// A form control's, split's or copy button's own (ui.md §3.10).
@@ -111,6 +112,8 @@ pub struct TileView {
     ui: comp::ViewUi,
     /// When it draws again for its relative times.
     tick: Rc<Cell<Option<Instant>>>,
+    html_window: Option<gpui::WindowId>,
+    html_generation: u64,
     _subs: Vec<Subscription>,
 }
 
@@ -190,6 +193,8 @@ impl TileView {
             shown: false,
             ui: Default::default(),
             tick: Rc::new(Cell::new(None)),
+            html_window: None,
+            html_generation: 0,
             _subs: subs,
         };
         me.sync(cx);
@@ -274,11 +279,11 @@ impl TileView {
     }
 
     fn sync_frame(&mut self, cx: &mut Context<Self>) {
-        let newest = self.tiles.read(cx).get(&self.ext).and_then(|r| r.frames.get(&self.tile)).map(|(u, seq)| (u.frame.clone(), *seq));
+        let newest = self.tiles.read(cx).get(&self.ext).and_then(|r| r.frames.get(&self.tile)).map(|(u, seq)| (u.frame.clone(), u.html.clone(), *seq));
         match newest {
-            Some((frame, seq)) if seq != self.applied => {
+            Some((frame, html, seq)) if seq != self.applied => {
                 self.applied = seq;
-                self.apply(frame, cx);
+                self.apply(frame, &html, cx);
             }
             // Restarted: no frame yet.
             None if self.frame.is_some() && self.tiles.read(cx).get(&self.ext).is_none_or(|r| r.state != State::Running) => {
@@ -292,7 +297,7 @@ impl TileView {
 
     /// Draw `frame`: node state moved by key path, text fields made or
     /// updated.
-    fn apply(&mut self, frame: Arc<ui::Frame>, cx: &mut Context<Self>) {
+    fn apply(&mut self, frame: Arc<ui::Frame>, html: &std::collections::BTreeMap<String, pitwall_tile_host::HtmlView>, cx: &mut Context<Self>) {
         let n = frame.nodes.len();
         let mut paths: Vec<String> = Vec::with_capacity(n);
         let mut kids: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -353,6 +358,7 @@ impl TileView {
                 }
             } else { st.setting = None; }
             super::blocks::Block::sync(&mut st.block, path, &node.element, cx);
+            super::html::HtmlBlock::sync(&mut st.html, &self.ext, path, html.get(path), cx);
             self.sync_comp(&mut st, node, path, cx);
             self.sync_widget(&mut st, node, path, cx);
             // Buttons are focusable whatever the node says, and the
@@ -910,6 +916,14 @@ impl TileView {
                 let popovers: Vec<AnyElement> = self.kids[i].clone().into_iter().filter(|&k| matches!(frame.nodes[k].element, Element::Popover(_))).map(|k| self.build(k, inherit, window, t, cx)).collect();
                 d.debug_selector(move || sel.clone()).relative().overflow_hidden().child(paint).children(regions).children(popovers).into_any_element()
             }
+            Element::Box if st.is_some_and(|s| s.html.is_some()) => {
+                let Some(block) = st.and_then(|s| s.html.as_ref()) else { return div().into_any_element() };
+                let page = block.page.clone();
+                let host = crate::web::page::Host { window: window.window_handle(), focus: self.focus.clone(), kind: crate::web::page::HostKind::Tile };
+                page.update(cx, |p, cx| p.set_host(host, window, cx));
+                let (d, _) = render::apply(div(), &node.style, t);
+                d.id(id).debug_selector(move || sel.clone()).flex().min_h_0().min_w_0().overflow_hidden().child(page).into_any_element()
+            }
             Element::CodeView(_) | Element::DiffView(_) => {
                 let Some(view) = st.and_then(|s| s.block.as_ref()).map(|b| b.view.clone()) else { return div().into_any_element() };
                 let (d, f) = render::apply(div(), &node.style, t);
@@ -1238,6 +1252,24 @@ fn scroll_probe(handle: &ScrollHandle, st: Option<&NodeState>, h: Option<u32>, t
 impl Render for TileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
+        if self.nodes.values().any(|n| n.html.is_some()) && self.html_window != Some(window.window_handle().window_id()) {
+            let here = window.window_handle().window_id();
+            self.html_window = Some(here);
+            self.html_generation = self.html_generation.wrapping_add(1);
+            let generation = self.html_generation;
+            let me = cx.entity().downgrade();
+            window.on_frame_drawn(move |window, cx| me.update(cx, |this, cx| {
+                if this.html_window != Some(here) || this.html_generation != generation { return false; }
+                let pages: Vec<_> = this.nodes.values().filter_map(|n| n.html.as_ref().map(|h| h.page.clone())).collect();
+                if pages.is_empty() { this.html_window = None; return false; }
+                for page in pages {
+                    let placed = page.read(cx).slot().and_then(|h| crate::preview::placed(window.rendered_hitboxes(), window.rendered_tooltip_bounds(), h));
+                    let dragging = cx.has_active_drag();
+                    page.update(cx, |p, cx| p.frame(placed, dragging, window, cx));
+                }
+                true
+            }).unwrap_or(false));
+        }
         if !self.shown {
             self.set_shown(true, cx);
         }

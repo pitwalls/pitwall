@@ -49,6 +49,7 @@ mod agents_run_tests;
 #[cfg(test)]
 mod agent_tools_finish_tests;
 pub mod blocks;
+pub(crate) mod html;
 #[cfg(test)]
 mod blocks_tests;
 pub mod canvas;

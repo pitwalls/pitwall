@@ -2,6 +2,10 @@
 
 All notable changes to Pitwall. Generated with [git-cliff](https://git-cliff.org) from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/); see [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
 
+## Unreleased
+
+- Extensions can embed self-contained HTML artifacts in their tiles using `html_view`. The surface supports inline styling and optional scripts in an opaque sandbox, blocks external resources and host access, and follows the tile between layouts and windows. Artifact management remains in extensions.
+
 ## [0.9.3](https://github.com/pitwalls/pitwall/releases/tag/v0.9.3) - 2026-12-03
 
 ### Highlights

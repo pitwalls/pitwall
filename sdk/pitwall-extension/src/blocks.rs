@@ -195,3 +195,37 @@ pub fn diff_view(old: impl Into<String>, new: impl Into<String>) -> DiffView {
 pub fn diff_view_unified(unified: impl Into<String>) -> DiffView {
     diff(wit::DiffSource::Unified(unified.into()))
 }
+
+/// The HTML artifact sent to the host.
+#[derive(Debug, Clone)]
+pub(crate) struct HtmlSpec(pub crate::bindings::pitwall::tile::html::Document);
+
+/// An embedded, sandboxed HTML artifact. Made by [`html_view`].
+#[derive(Debug, Clone)]
+pub struct HtmlView(AnyElement);
+builder!(HtmlView);
+
+impl HtmlView {
+    /// Enable inline JavaScript inside the isolated document. No network,
+    /// files, popups, downloads or bridge to Pitwall are granted.
+    pub fn scripts(mut self, enabled: bool) -> Self {
+        if let Kind::Html(s) = &mut self.0.kind { s.0.scripts = enabled; }
+        self
+    }
+
+    /// Reload even when the HTML is unchanged. Otherwise a stable keyed
+    /// element preserves the page's scroll position and interactive state.
+    pub fn revision(mut self, revision: u32) -> Self {
+        if let Kind::Html(s) = &mut self.0.kind { s.0.revision = revision; }
+        self
+    }
+}
+
+/// Self-contained HTML (at most 256 KiB) in an embedded native web engine.
+/// Scripts are off by default. Inline CSS and data images/fonts work;
+/// external resources, filesystem access and host APIs do not. Give the
+/// element a size and a stable key. Requires Pitwall with HTML view support.
+pub fn html_view(html: impl Into<String>) -> HtmlView {
+    let spec = crate::bindings::pitwall::tile::html::Document { html: html.into(), scripts: false, revision: 0 };
+    HtmlView(AnyElement::new_kind(Kind::Html(Box::new(HtmlSpec(spec)))))
+}

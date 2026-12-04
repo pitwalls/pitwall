@@ -1039,7 +1039,9 @@ impl Session {
         for (i, n) in nodes.iter().enumerate() {
             depth[i] = n.parent.map_or(0, |p| depth[p as usize] + 1);
             let what = match &n.element {
-                Element::Box => "box".to_string(),
+                Element::Box => self.frames.get(view).and_then(|f| f.html.get(&paths[i])).map_or_else(
+                    || "box".to_string(),
+                    |h| format!("html-view bytes={} scripts={} revision={}", h.html.len(), h.scripts, h.revision)),
                 Element::Text(t) => format!("text {t:?}"),
                 Element::Button(b) => format!("button {:?}{}", b.label, if b.disabled { " disabled" } else { "" }),
                 Element::Icon(ui::Icon::Named(name)) => format!("icon {name}"),

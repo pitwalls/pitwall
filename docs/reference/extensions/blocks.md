@@ -61,6 +61,43 @@ The harness shows the views in the text snapshot (`code-view language=rust lines
 | `t.click_line(key, Side::New, 4)` | Click a line number |
 | `t.select_code(key, Side::New, (1, 3), (1, 8))` | Select from (line, column) to (line, column) |
 
+## HTML view
+
+Requires Pitwall 0.9.4 or later. An extension can render a self-contained
+HTML artifact inside its tile, using the system's web engine. The extension
+owns the artifact list, controls and agent tools; the host supplies the
+embedded surface. No local server, URL setting or browser address bar is
+needed. Moving the tile into a window uses the usual tile controls.
+
+```rust
+html_view(self.html.clone())
+    .id("artifact")
+    .scripts(self.run_scripts)
+    .revision(self.reload_revision)
+    .flex_1()
+```
+
+HTML is limited to 256 KiB of UTF-8 and counts toward the frame limit.
+Inline CSS, SVG and data images/fonts are supported. External resources,
+network requests, file access, form submissions, popups, downloads and
+navigation outside the artifact are blocked. There is no bridge to Pitwall.
+The document has an opaque sandboxed origin and cannot use browser accounts,
+cookies or local storage. Inline JavaScript is off by default; an extension
+may enable it with `.scripts(true)`. Give the user a visible control for this
+and reset it when an agent replaces the document. This option never grants
+network or host access. Bundle dependencies inline instead of using a CDN.
+
+A stable key and unchanged HTML/script mode/revision preserve the loaded
+page. Change `.revision()` to reload it deliberately. On platforms that
+cannot reparent a native web view, moving between windows reloads it.
+Missing browser engines or browser-store isolation show an error inside the
+tile; the artifact is never handed to an external browser.
+
+The harness exposes `t.html_view(key)` with `html`, `scripts` and `revision`.
+It checks what the extension sends; actual DOM behavior requires a browser
+engine integration check. `scripts/test-html-artifacts.mjs` checks the exact
+host-generated wrapper in Chromium, including script opt-in and isolation.
+
 ## Coming later
 
-A terminal, the file tree, a web view and a Markdown view come in later phases.
+A terminal, the file tree and a Markdown view come in later phases.

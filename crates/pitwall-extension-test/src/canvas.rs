@@ -119,6 +119,13 @@ impl Session {
         }
     }
 
+    /// The HTML view at `key_path`, as sent by the extension. Rendering
+    /// and browser isolation require a native browser integration check.
+    pub fn html_view(&self, key_path: &str) -> pitwall_tile_host::HtmlView {
+        self.frames.get(&self.main).and_then(|f| f.html.get(key_path)).cloned()
+            .unwrap_or_else(|| panic!("there is no HTML view “{key_path}”; it shows:\n{}", self.text_snapshot()))
+    }
+
     /// The diff view at `key_path` in the main view, as the tile sent it.
     pub fn diff_view(&self, key_path: &str) -> DiffView {
         match self.find_key(key_path).map(|f| f.node.element) {
