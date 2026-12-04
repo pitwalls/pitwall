@@ -206,8 +206,10 @@ pub struct HtmlView(AnyElement);
 builder!(HtmlView);
 
 impl HtmlView {
-    /// Enable inline JavaScript inside the isolated document. No network,
-    /// files, popups, downloads or bridge to Pitwall are granted.
+    /// Enable inline JavaScript inside the isolated document. External HTML resources
+    /// and fetch requests stay blocked by CSP. Browser APIs are available;
+    /// this is not OS-level network confinement. No files, popups, downloads
+    /// or bridge to Pitwall are granted.
     pub fn scripts(mut self, enabled: bool) -> Self {
         if let Kind::Html(s) = &mut self.0.kind { s.0.scripts = enabled; }
         self

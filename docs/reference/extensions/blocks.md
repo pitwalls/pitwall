@@ -78,14 +78,15 @@ html_view(self.html.clone())
 ```
 
 HTML is limited to 256 KiB of UTF-8 and counts toward the frame limit.
-Inline CSS, SVG and data images/fonts are supported. External resources,
-network requests, file access, form submissions, popups, downloads and
+Inline CSS, SVG and data images/fonts are supported. External HTML resources,
+fetch/XHR requests, file access, form submissions, popups, downloads and
 navigation outside the artifact are blocked. There is no bridge to Pitwall.
 The document has an opaque sandboxed origin and cannot use browser accounts,
 cookies or local storage. Inline JavaScript is off by default; an extension
 may enable it with `.scripts(true)`. Give the user a visible control for this
-and reset it when an agent replaces the document. This option never grants
-network or host access. Bundle dependencies inline instead of using a CDN.
+and reset it when an agent replaces the document. This option never grants host access. Browser APIs are available while
+scripts run; CSP is not OS-level network confinement (for example, it does
+not constrain WebRTC). Bundle dependencies inline instead of using a CDN.
 
 A stable key and unchanged HTML/script mode/revision preserve the loaded
 page. Change `.revision()` to reload it deliberately. On platforms that

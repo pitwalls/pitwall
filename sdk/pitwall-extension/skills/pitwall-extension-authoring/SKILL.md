@@ -189,8 +189,9 @@ pitwall_extension::export!(App);
   embeds self-contained HTML (256 KiB UTF-8) without a server or address bar.
   Inline CSS, SVG and data images/fonts work. `.scripts(true)` enables inline
   JavaScript in an opaque sandbox: provide a user control and reset it on
-  agent updates. Network, files, browser accounts, popups, downloads and host
-  APIs remain blocked. Stable content/key preserves page state;
+  agent updates. External HTML resources and fetch/XHR are blocked by CSP;
+  this is not OS-level network confinement (WebRTC is not constrained). Files,
+  browser accounts, popups, downloads and host APIs remain blocked. Stable content/key preserves page state;
   `.revision(n)` deliberately reloads. Harness: `t.html_view(key)`.
 - **Components**, drawn by Pitwall (prefer them to hand-made ones):
   - Long lists: `virtual_list("rows", count, cx.rows(|this, i, cx| row))`,
