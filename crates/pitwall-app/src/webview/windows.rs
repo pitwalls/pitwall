@@ -350,6 +350,17 @@ impl Shared {
         let weak = Rc::downgrade(self);
         let mut token = 0i64;
         unsafe {
+            webview.add_FrameNavigationStarting(
+                &NavigationStartingEventHandler::create(on(&weak, |s, _, args: Option<ICoreWebView2NavigationStartingEventArgs>| {
+                    if let Some(args) = args {
+                        if s.policy == Policy::Artifact {
+                            let uri = string(|p| args.Uri(p));
+                            if !super::stays(s.policy, &uri) { let _ = args.SetCancel(true); }
+                        }
+                    }
+                })),
+                &mut token,
+            )?;
             webview.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(on(&weak, |s, _, args| {
                     if let Some(args) = args {

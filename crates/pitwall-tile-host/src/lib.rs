@@ -28,6 +28,8 @@ pub mod files;
 pub mod frame;
 mod group;
 mod host;
+pub mod html;
+pub use bindings::pitwall::tile::html::Document as HtmlView;
 mod settings_api;
 mod ignore;
 /// Key bindings and the keys Pitwall keeps (shared with the manifest's
@@ -595,6 +597,8 @@ pub struct FrameUpdate {
     pub tile: String,
     /// The whole tree, checked against the limits.
     pub frame: Arc<ui::Frame>,
+    /// HTML surfaces attached to keyed boxes, kept outside the stable WIT frame.
+    pub html: std::collections::BTreeMap<String, HtmlView>,
     /// How it differs from the view's previous frame.
     pub diff: Diff,
     /// The worker's time from taking the events to the lifted frame.

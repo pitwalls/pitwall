@@ -185,6 +185,14 @@ pitwall_extension::export!(App);
   with `.mark(range, Mark::Added)`, `.mark_with(range, Mark::Error, msg)` (or `Warning`),
   `.reveal(line)`, `.on_line_click`, `.on_select`;
   `diff_view(old, new)` or `diff_view_unified(patch)`, `.inline()`. Give them a size.
+- **HTML artifacts** (Pitwall 0.9.4+): `html_view(self.html.clone()).id("artifact").flex_1()`
+  embeds self-contained HTML (256 KiB UTF-8) without a server or address bar.
+  Inline CSS, SVG and data images/fonts work. `.scripts(true)` enables inline
+  JavaScript in an opaque sandbox: provide a user control and reset it on
+  agent updates. External HTML resources and fetch/XHR are blocked by CSP;
+  this is not OS-level network confinement (WebRTC is not constrained). Files,
+  browser accounts, popups, downloads and host APIs remain blocked. Stable content/key preserves page state;
+  `.revision(n)` deliberately reloads. Harness: `t.html_view(key)`.
 - **Components**, drawn by Pitwall (prefer them to hand-made ones):
   - Long lists: `virtual_list("rows", count, cx.rows(|this, i, cx| row))`,
     each row keyed by its item (`.id(item.id)`, no `/` in a key), small

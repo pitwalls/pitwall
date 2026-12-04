@@ -1,0 +1,15 @@
+package pitwall:tile@0.1.0;
+
+/// Self-contained HTML surfaces. Separate from types.element so existing
+/// components keep their exact ABI. Only available during render.
+interface html {
+  record document {
+    html: string,
+    scripts: bool,
+    revision: u32,
+  }
+  /// Attach a document to a box at key-path in the view being rendered.
+  /// At most 256 KiB UTF-8 per document, 2 MiB including the whole frame.
+  /// Documents outside a render or beyond these limits are refused.
+  put: func(view: string, key-path: string, content: document) -> result<_, string>;
+}

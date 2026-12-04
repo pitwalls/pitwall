@@ -78,6 +78,8 @@ pub(crate) struct HostState {
     pub pending: Vec<Pending>,
     /// Views `ui.request-render` asked for.
     pub render_requests: BTreeSet<String>,
+    /// HTML attached during the current render, never outside it.
+    pub html_render: Option<(String, BTreeMap<String, crate::HtmlView>)>,
     calls: u32,
     window: Instant,
     dropped_lines: u32,
@@ -194,6 +196,7 @@ impl HostState {
             next_timer: 1,
             pending: Vec::new(),
             render_requests: BTreeSet::new(),
+            html_render: None,
             calls: 0,
             window: p.clock.now(),
             dropped_lines: 0,

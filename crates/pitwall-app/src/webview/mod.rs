@@ -57,6 +57,8 @@ pub enum Policy {
     Local,
     /// A web page the user opened: any http(s) address.
     Web,
+    /// Sandboxed self-contained artifact; no external navigation.
+    Artifact,
 }
 
 /// A main-frame address `policy` keeps in the view. Anything else is
@@ -66,12 +68,13 @@ pub fn stays(policy: Policy, url: &str) -> bool {
     match policy {
         Policy::Local => allowed(url),
         Policy::Web => is_http(url),
+        Policy::Artifact => url.starts_with("data:text/html;base64,") || matches!(url, "about:blank" | "about:srcdoc"),
     }
 }
 
 /// A cancelled main-frame address that opens in the browser instead.
 pub fn to_browser(policy: Policy, url: &str) -> bool {
-    is_http(url) && !stays(policy, url)
+    policy != Policy::Artifact && is_http(url) && !stays(policy, url)
 }
 
 use pitwall_proto::web::is_http;
@@ -215,6 +218,19 @@ mod tests {
     use super::{editing_key, stays, store_id, to_browser, Policy};
     use pitwall_core::accounts::{web_profile_dir, DEFAULT};
     use std::path::Path;
+
+    #[test]
+    fn artifacts_never_navigate_to_files_or_network_or_open_a_browser() {
+        for url in ["https://example.com", "http://localhost:3000/", "file:///etc/passwd", "javascript:alert(1)", "blob:https://example.com/id"] {
+            assert!(!stays(Policy::Artifact, url), "{url}");
+            assert!(!to_browser(Policy::Artifact, url), "{url}");
+        }
+        for url in ["data:text/html;base64,PCFwPg==", "about:blank", "about:srcdoc"] {
+            assert!(stays(Policy::Artifact, url), "{url}");
+        }
+        assert!(stays(Policy::Web, "https://example.com"));
+        assert!(to_browser(Policy::Local, "https://example.com"));
+    }
 
     /// Each profile besides Default has its own store identifier (macOS
     /// 14+), the same at every start, different from every other profile's
