@@ -135,6 +135,11 @@ impl HostConfig {
 pub trait Secrets: Send + Sync {
     /// The value of extension `extension`'s secret setting `key`, if set.
     fn secret(&self, extension: &str, key: &str) -> Option<String>;
+    /// Whether the host has a saved reference for this secret. Desktop
+    /// hosts should answer from metadata: probing presence must not open
+    /// the OS keychain while the component is inside a render/init budget.
+    /// The default preserves compatibility for noninteractive test hosts.
+    fn is_set(&self, extension: &str, key: &str) -> bool { self.secret(extension, key).is_some() }
     /// Resolve an HTTP reference against one immutable connection context. A
     /// host with multiple connections must refuse destinations outside that
     /// context rather than pairing its new key with an old guest URL.

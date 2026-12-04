@@ -478,7 +478,7 @@ fn spec_of(m: &Manifest, view: &str) -> Option<ViewSpec> {
 
 /// Secrets from the app's secure store: each running extension's secret
 /// settings by the account name of the connection Settings shows.
-struct SecretContext {accounts:HashMap<String,String>,hosts:Vec<pitwall_core::extensions::net::HostPattern>}
+struct SecretContext {accounts:HashMap<String,String>,present:BTreeSet<String>,hosts:Vec<pitwall_core::extensions::net::HostPattern>}
 
 struct AppSecrets {
     store: Arc<dyn crate::platform::secrets::SecretStore>,
@@ -486,6 +486,9 @@ struct AppSecrets {
 }
 
 impl pitwall_tile_host::Secrets for AppSecrets {
+    fn is_set(&self, extension: &str, key: &str) -> bool {
+        self.accounts.lock().ok().and_then(|all| all.get(extension).map(|context| context.present.contains(key))).unwrap_or(false)
+    }
     fn secret(&self, extension: &str, key: &str) -> Option<String> {
         let account = self.accounts.lock().ok()?.get(extension)?.accounts.get(key)?.clone();
         self.store.get(&account).ok().flatten()
@@ -1210,7 +1213,8 @@ impl Tiles {
         let map: HashMap<String, String> = keys.into_iter().map(|k| (k.clone(), crate::extensions::account(conn.secrets_name(), &k, cx))).collect();
         if let Ok(mut a) = self.secrets.accounts.lock() {
             let hosts=crate::extensions::local_https::connection_origin(&conn).and_then(|o|pitwall_core::extensions::net::setting_host(&o).ok()).map(|h|vec![h]).unwrap_or_else(||pitwall_core::extensions::permissions::net_hosts_with(m,&conn.values));
-            a.insert(m.id.clone(),SecretContext{accounts:map,hosts});
+            let present = conn.secrets_set.iter().filter(|key| map.contains_key(*key)).cloned().collect();
+            a.insert(m.id.clone(),SecretContext{accounts:map,present,hosts});
         }
     }
 
@@ -1531,7 +1535,22 @@ mod secret_connection_tests {
     use super::*;
     use pitwall_tile_host::Secrets;
     use crate::platform::secrets::SecretStore;
-    fn context(account:&str,origin:&str)->SecretContext{SecretContext{accounts:HashMap::from([("apiKey".into(),account.into())]),hosts:vec![pitwall_core::extensions::net::setting_host(origin).unwrap()]}}
+    fn context(account:&str,origin:&str)->SecretContext{SecretContext{accounts:HashMap::from([("apiKey".into(),account.into())]),present:BTreeSet::from(["apiKey".into()]),hosts:vec![pitwall_core::extensions::net::setting_host(origin).unwrap()]}}
+    #[test]
+    fn secret_presence_never_opens_the_keychain() {
+        struct PromptingStore;
+        impl SecretStore for PromptingStore {
+            fn get(&self, _: &str) -> Result<Option<String>, String> { panic!("a presence check must not read a credential or wait for its password prompt") }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
+            fn delete(&self, _: &str) -> Result<(), String> { unreachable!() }
+        }
+        let secrets = AppSecrets { store: Arc::new(PromptingStore), accounts: Mutex::new(HashMap::from([("fixture".into(), context("local", "https://localhost:8443"))])) };
+        assert!(secrets.is_set("fixture", "apiKey"));
+        assert!(!secrets.is_set("fixture", "unknown"));
+        assert!(!secrets.is_set("other", "apiKey"));
+        secrets.accounts.lock().unwrap().get_mut("fixture").unwrap().present.clear();
+        assert!(!secrets.is_set("fixture", "apiKey"), "forgetting a key updates presence even while its account reference exists");
+    }
     #[test]
     fn swapping_connections_cannot_resolve_new_keys_for_old_urls_or_old_keys_for_new_urls(){
         let memory=Arc::new(crate::platform::secrets::Memory::default());memory.set("public","fixture-public-key").unwrap();memory.set("local","fixture-local-key").unwrap();

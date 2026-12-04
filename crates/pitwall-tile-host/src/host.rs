@@ -556,7 +556,7 @@ impl storage::Host for HostState {
 impl settings::Host for HostState {
     fn secret_set(&mut self, key: String) -> bool {
         self.setting_defs.iter().any(|d| d.key == key && d.kind == SettingKind::Secret)
-            && self.read_secret(&key).is_some()
+            && self.secrets.is_set(&self.extension, &key)
     }
 
     fn set(&mut self, key: String, value: settings::SettingValue) -> Result<(), HostError> {
