@@ -911,7 +911,10 @@ impl Tiles {
         if r.state == State::Dropped {
             let saved = r.saved.take();
             self.revive(id, saved, cx);
-        } else if r.suspended {
+        } else {
+            // Program-kept workers remain active while hidden, but their
+            // renderer is paused. A newly shown view must resume drawing
+            // even when the worker itself was never suspended.
             r.suspended = false;
             if let Some(h) = &r.handle {
                 h.set_visible(true);

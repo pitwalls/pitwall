@@ -490,6 +490,36 @@ fn a_hidden_tile_is_suspended_then_let_go(cx: &mut TestAppContext) {
     assert!(log.iter().any(|l| l.from_host && l.message.contains("let go")) && log.iter().any(|l| l.from_host && l.message.contains("state it saved")), "{log:?}");
 }
 
+/// Program grants keep work running in the background, with rendering off.
+/// Showing a view must resume rendering even though the worker was never
+/// suspended. Otherwise a healthy connected extension stays on Starting.
+#[gpui::test]
+fn a_program_kept_tile_renders_when_opened_and_shown_again(cx: &mut TestAppContext) {
+    let t = TempDir::new("tile-program-visible");
+    copy_fixture(&t.path().join("extensions/hello"));
+    init(t.path(), cx);
+    cx.update(|cx| crate::ui_state::update(cx, |u| *u = std::mem::take(u).set_extension("hello", true)));
+    let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
+    let r = tiles(cx);
+    r.update(cx, |r, cx| r.keep_programs(std::collections::BTreeSet::from(["hello".into()]), cx));
+    until(cx, "background worker", |cx| r.read_with(cx, |r, _| r.get("hello").is_some_and(|r| r.state == State::Running)));
+    assert!(!r.read_with(cx, |r, _| r.suspended("hello")), "native work stays active while hidden");
+    let generation = r.read_with(cx, |r, _| r.generation("hello"));
+    let tile = cx.update(|_, cx| cx.new(|cx| TileView::new("hello", "main", cx)));
+    tile.update(cx, |t, cx| t.set_shown(true, cx));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !has_text(&tile, "Clicked 0 times", cx) {
+        frame(cx);
+        assert!(Instant::now() < deadline, "a running program-kept extension must render its newly opened view");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    tile.update(cx, |t, cx| t.set_shown(false, cx));
+    tile.read_with(cx, |t, cx| t.click("button", pitwall_tile_host::ui::MouseButton::Left, pitwall_tile_host::ui::Modifiers::empty(), 1, pitwall_tile_host::ui::Point { x: 1., y: 1. }, cx));
+    tile.update(cx, |t, cx| t.set_shown(true, cx));
+    until(cx, "updated view after showing again", |cx| has_text(&tile, "Clicked 1 times", cx));
+    assert_eq!(r.read_with(cx, |r, _| r.generation("hello")), generation, "showing the tile does not restart the worker or its server");
+}
+
 /// Tab and Shift-Tab in the hello tile: its button, its field, then its
 /// test row's buttons, in tree order, wrapping both ways.
 #[gpui::test]
