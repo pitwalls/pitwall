@@ -140,6 +140,12 @@ pub trait Secrets: Send + Sync {
     /// the OS keychain while the component is inside a render/init budget.
     /// The default preserves compatibility for noninteractive test hosts.
     fn is_set(&self, extension: &str, key: &str) -> bool { self.secret(extension, key).is_some() }
+    /// Values available for log redaction without interactive I/O. An
+    /// interactive host returns None while redaction data is unavailable;
+    /// the host then withholds the message rather than exposing it.
+    fn redaction_values(&self, extension: &str, keys: &[String]) -> Option<Vec<String>> {
+        Some(keys.iter().filter_map(|key| self.secret(extension, key)).collect())
+    }
     /// Resolve an HTTP reference against one immutable connection context. A
     /// host with multiple connections must refuse destinations outside that
     /// context rather than pairing its new key with an old guest URL.

@@ -174,6 +174,28 @@ fn storage_persists_across_starts() {
 
 struct OneSecret;
 
+#[test]
+fn a_locked_keychain_does_not_block_initialization_or_log_redaction() {
+    struct Locked;
+    impl Secrets for Locked {
+        fn secret(&self, _: &str, _: &str) -> Option<String> { panic!("logging or checking presence must not open the keychain") }
+        fn is_set(&self, extension: &str, key: &str) -> bool { extension == "hello" && key == "token" }
+        fn redaction_values(&self, _: &str, _: &[String]) -> Option<Vec<String>> { None }
+    }
+    let t = tempfile::tempdir().unwrap();
+    let host = TileHost::new(HostConfig { secrets: std::sync::Arc::new(Locked), ..HostConfig::new(t.path()) }).unwrap();
+    host.extension_data("hello").protect_secret("token").unwrap();
+    let run = start(&host, StartOptions::view("setup"));
+    run.log_line("[Log message withheld while secure redaction data is unavailable]");
+    run.frame_with("setup", "Secret set: true");
+    run.handle.open_view(ViewSpec::tile("main"));
+    run.frame_with("main", "Clicked 0 times");
+    for _ in 0..4 { run.click("toast"); }
+    run.log_line("[Log message withheld while secure redaction data is unavailable]");
+    run.click("button");
+    run.frame_with("main", "Clicked 1 times");
+}
+
 impl Secrets for OneSecret {
     fn secret(&self, extension: &str, key: &str) -> Option<String> {
         (extension == "hello" && key == "token").then(|| "s3cret".to_string())

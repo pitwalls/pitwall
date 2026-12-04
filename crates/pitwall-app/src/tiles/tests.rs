@@ -154,9 +154,10 @@ fn the_hello_tile_draws_and_answers(cx: &mut TestAppContext) {
     field.update(cx, |i, cx| i.replace_text("hi there", cx));
     until(cx, "the typed text drawn", |cx| has_text(&tile, "Typed: hi there", cx));
     assert_eq!(field.read_with(cx, |i, _| i.text().to_string()), "hi there", "the field keeps what was typed");
-    // Its Log in Settings has what it logged.
+    // This fixture has no configured connection. Its Log stays available,
+    // withholding content until secure redaction data can be resolved.
     let lines = cx.update(|_, cx| crate::settings::extensions_dev::log_lines("hello", cx));
-    assert!(lines.iter().any(|(src, l)| src == "tile" && l.text.contains("starts with")), "{lines:?}");
+    assert!(lines.iter().any(|(src, l)| src == "tile" && l.text.contains("[Log message withheld while secure redaction data is unavailable]")), "{lines:?}");
     // Turned off: it stops at once and says so.
     cx.update(|_, cx| crate::ui_state::update(cx, |u| *u = std::mem::take(u).set_extension("hello", false)));
     frame(cx);

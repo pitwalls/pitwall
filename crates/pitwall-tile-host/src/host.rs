@@ -311,9 +311,11 @@ impl HostState {
     /// A known secret never reaches Log, including legacy `secret` callers.
     fn redact(&self, message: &str) -> String {
         let mut out = message.to_string();
-        for d in self.setting_defs.iter().filter(|d| d.kind == SettingKind::Secret) {
-            self.read_secret(&d.key);
-        }
+        let keys: Vec<String> = self.setting_defs.iter().filter(|d| d.kind == SettingKind::Secret).map(|d| d.key.clone()).collect();
+        let Some(available) = self.secrets.redaction_values(&self.extension, &keys) else {
+            return "[Log message withheld while secure redaction data is unavailable]".into();
+        };
+        self.known_secrets.lock().unwrap_or_else(|e| e.into_inner()).extend(available.into_iter().filter(|v| !v.is_empty()));
         let mut values: Vec<String> = self.known_secrets.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
         values.sort_by_key(|v| std::cmp::Reverse(v.len()));
         for value in values { out = out.replace(&value, "[redacted]"); }
