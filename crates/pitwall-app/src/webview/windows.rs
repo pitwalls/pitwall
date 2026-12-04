@@ -351,7 +351,7 @@ impl Shared {
         let mut token = 0i64;
         unsafe {
             webview.add_FrameNavigationStarting(
-                &NavigationStartingEventHandler::create(on(&weak, |s, _, args| {
+                &NavigationStartingEventHandler::create(on(&weak, |s, _, args: Option<ICoreWebView2NavigationStartingEventArgs>| {
                     if let Some(args) = args {
                         if s.policy == Policy::Artifact {
                             let uri = string(|p| args.Uri(p));
