@@ -21,7 +21,7 @@ impl SettingEditor {
         let input = cx.new(|cx| TextInput::new(cx, "", placeholder.unwrap_or("")));
         let sub = cx.subscribe(&input, |this, _, e: &InputEvent, cx| {
             match e {
-                InputEvent::Changed => { this.dirty = true; }
+                InputEvent::Changed => { this.dirty = true; cx.notify(); }
                 InputEvent::Submit | InputEvent::Blur => this.save(cx),
                 _ => {}
             }
@@ -90,7 +90,9 @@ impl Render for SettingEditor {
             .border_1().border_color(t.line).bg(t.surface_2)
             .child(div().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.text).child(self.key.clone()))
             .when(self.valid, |d| d.child(self.input.clone()))
-            .child(div().text_size(px(11.)).text_color(t.text_3).child(if net { "Saved by Pitwall. This address controls the extension's access." } else { "Saved by Pitwall." }))
+            .child(div().text_size(px(11.)).text_color(t.text_3).child(if self.dirty {
+                "Unsaved change. Press Enter or leave this field to save."
+            } else if net { "Saved by Pitwall. This address controls the extension's access." } else { "Saved by Pitwall." }))
             .when_some(self.error.clone(), |d, e| d.child(div().text_size(px(12.)).text_color(t.red).child(e)))
     }
 }

@@ -833,7 +833,13 @@ impl TileView {
                 match (b.disabled, handler(node, Listen::Click)) {
                     (false, Some(h)) => {
                         let bounds = st.map(|s| s.bounds.clone()).unwrap_or_default();
-                        el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        let focus = st.and_then(|s| s.focus.clone());
+                        el.on_mouse_down(MouseButton::Left, cx.listener(move |_, _, window, cx| {
+                                cx.stop_propagation();
+                                // Commit a host-owned setting editor's blur before
+                                // mouse-up dispatches the component's button action.
+                                if let Some(focus) = &focus { window.focus(focus, cx); }
+                            }))
                             .on_click(cx.listener(move |v, e: &gpui::ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 let b = if e.is_right_click() { ui::MouseButton::Right } else if e.is_middle_click() { ui::MouseButton::Middle } else { ui::MouseButton::Left };
