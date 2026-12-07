@@ -459,6 +459,7 @@ impl SettingsView {
     /// The Extensions page: what extensions are, each installed one in a
     /// card of its own, then those Pitwall ships that aren't installed.
     pub(super) fn extension_parts(&mut self, cx: &mut Context<Self>) -> Vec<Part> {
+        self.watch_extensions(cx);
         let intro = Part::section("ext-intro", |s, ui, _, cx| s.ext_intro(ui, cx).into_any_element());
         if crate::extensions::dir(cx).is_none() {
             return vec![intro];
@@ -486,16 +487,12 @@ impl SettingsView {
         match self.exts.page.tab {
             Tab::Installed => {
                 if let Some(id) = self.exts.page.detail.clone() {
-                    let mut v = vec![intro];
-                    v.extend(self.installed_detail_parts(&id, cx));
-                    return v;
+                    return self.installed_detail_parts(&id, cx);
                 }
             }
             Tab::Browse => {
                 if let Some(id) = self.exts.page.browse.detail.clone() {
-                    let mut v = vec![intro];
-                    v.extend(self.listing_detail_parts(&id, cx));
-                    return v;
+                    return self.listing_detail_parts(&id, cx);
                 }
             }
         }
@@ -530,7 +527,9 @@ impl SettingsView {
         self.exts.shipped.as_ref().map(|(_, s, l)| (s.clone(), l.clone())).unwrap_or_default()
     }
 
-    fn ext_intro(&mut self, ui: &Ui, cx: &mut Context<Self>) -> Div {
+    // Live status, approval and update changes matter even when a detail
+    // opens directly and the global introduction is never drawn.
+    fn watch_extensions(&mut self, cx: &mut Context<Self>) {
         if !self.exts.watching {
             self.exts.watching = true;
             let programs = crate::extensions::programs::model(cx);
@@ -548,6 +547,9 @@ impl SettingsView {
                 self.exts._subs.push(cx.observe(&store, |_, _, cx| cx.notify()));
             }
         }
+    }
+
+    fn ext_intro(&mut self, ui: &Ui, cx: &mut Context<Self>) -> Div {
         let dir = crate::extensions::dir(cx);
         let load = self.dev_load_button(ui, cx);
         let restart = dir.is_some().then(|| self.restart_setting(ui, cx));

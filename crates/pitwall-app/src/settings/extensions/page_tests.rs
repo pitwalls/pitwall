@@ -909,6 +909,48 @@ fn connection_setup_is_primary_until_the_author_reports_ready(cx:&mut TestAppCon
 }
 
 #[gpui::test]
+fn an_error_in_custom_setup_has_a_native_retry_that_resets_the_component_without_new_grants(cx: &mut TestAppContext) {
+    use gpui::AppContext as _;
+    use pitwall_core::extensions::protocol::ConnState;
+    let temp = TempDir::new("custom-setup-native-retry");
+    let root = temp.path().join("data");
+    installed(&root.join("extensions"), None);
+    let file = root.join("extensions/hello/extension.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    manifest["contributes"]["status"] = serde_json::json!(true);
+    manifest["permissions"]["files.write"] = serde_json::json!({"reason": "Save fixture output"});
+    std::fs::write(file, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    init(&root, cx);
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::extensions_surface(cx));
+    open_settings(&view, cx);
+    view.update(cx, |v, cx| v.show_extension_detail(Some("hello"), cx));
+    click(cx, "extension-enable-hello");
+    click(cx, "extension-permissions-on-hello");
+    let tiles = cx.update(|_, cx| crate::tiles::tiles(cx));
+    until(cx, "running custom Setup", |cx| tiles.read_with(cx, |t, _| t.get("hello").is_some_and(|run| run.state == crate::tiles::State::Running)));
+    for state in [ConnState::Connecting, ConnState::Ready, ConnState::SignedOut] {
+        cx.update(|_, cx| crate::extensions::hub::hub(cx).update(cx, |hub, cx| { hub.reconcile(cx); hub.tile_reported("hello", state, "Fixture status".into(), cx); }));
+        assert!(!drawn(cx, "extension-restart-hello"), "native recovery is only for a running component's connection error");
+    }
+    let before = tiles.read_with(cx, |t, _| t.generation("hello")).unwrap();
+    let grants = cx.update(|_, cx| crate::ui_state::get(cx).extension("hello").grants);
+    assert!(!grants.get("files.write").is_some_and(|grant| grant.granted));
+    cx.update(|_, cx| crate::extensions::hub::hub(cx).update(cx, |hub, cx| hub.tile_reported("hello", ConnState::Error, "Fixture secure-store error".into(), cx)));
+    assert!(drawn(cx, "extension-restart-hello"));
+    assert!(!drawn(cx, "extension-open-hello-main"), "the author Setup keeps the primary next step");
+    click(cx, "extension-restart-hello");
+    until(cx, "new component generation", |cx| tiles.read_with(cx, |t, _| t.generation("hello").is_some_and(|generation| generation > before) && t.get("hello").is_some_and(|run| run.state == crate::tiles::State::Running)));
+    assert_eq!(grants, cx.update(|_, cx| crate::ui_state::get(cx).extension("hello").grants));
+    assert!(!drawn(cx, "extension-restart-hello"), "a restart clears the previous error rather than leaving another retry action");
+    let main = cx.update(|_, cx| cx.new(|cx| crate::tiles::TileView::new("hello", "main", cx)));
+    until(cx, "fixture main frame", |cx| main.read_with(cx, |tile, _| tile.texts().iter().any(|text| text.contains("Clicked 0 times"))));
+    main.read_with(cx, |tile, cx| tile.click("test/panic", pitwall_tile_host::ui::MouseButton::Left, pitwall_tile_host::ui::Modifiers::empty(), 1, pitwall_tile_host::ui::Point { x: 0., y: 0. }, cx));
+    until(cx, "existing stopped Setup recovery", |cx| cx.debug_bounds("extension-setup-restart-hello").is_some());
+    cx.update(|_, cx| crate::extensions::hub::hub(cx).update(cx, |hub, cx| hub.tile_reported("hello", ConnState::Error, "Late fixture error".into(), cx)));
+    assert!(!drawn(cx, "extension-restart-hello"), "stopped Setup keeps its existing Restart without a duplicate Try again");
+}
+
+#[gpui::test]
 fn catalog_refresh_replaces_an_obsolete_review_and_installs_the_new_release(cx: &mut TestAppContext) {
     let temp = TempDir::new("catalog-new-review");
     let root = temp.path().join("data");
@@ -983,5 +1025,37 @@ fn folder_actions_fit_a_narrow_extensions_tile(cx: &mut TestAppContext) {
             let button = cx.debug_bounds(name).expect(name);
             assert!(button.left() >= actions.left() && button.right() <= actions.right(), "{name} overflows at {width}: {button:?}, {actions:?}");
         }
+    }
+}
+
+#[gpui::test]
+fn a_narrow_extension_detail_prioritizes_setup_and_keeps_global_actions_on_the_list(cx: &mut TestAppContext) {
+    let temp = TempDir::new("extension-detail-focus");
+    let root = temp.path().join("data");
+    installed(&root.join("extensions"), None);
+    init(&root, cx);
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut view = SettingsView::extensions_surface(cx);
+        view.show_extension_detail(Some("hello"), cx);
+        view
+    });
+    cx.simulate_resize(gpui::size(gpui::px(360.), gpui::px(720.)));
+    frame(cx);
+    for global in ["extension-folder-actions", "extensions-open-folder", "extensions-rescan", "extensions-restart-ask"] {
+        assert!(!drawn(cx, global), "{global} belongs on the list, not before the selected extension's setup");
+    }
+    assert!(view.read_with(cx, |v, _| v.exts.watching), "opening a detail directly must still subscribe to live status/approval/update changes");
+    let back = cx.debug_bounds("extension-detail-back").expect("Back to Installed");
+    let card = cx.debug_bounds("extension-card-hello").expect("selected extension card");
+    assert!(back.top() < gpui::px(100.) && card.top() < gpui::px(150.), "detail starts below unnecessary chrome: {back:?}, {card:?}");
+    assert!(drawn(cx, "extension-enable-hello"));
+    let enable = cx.debug_bounds("extension-enable-hello").expect("Enable action");
+    assert!(enable.bottom() < gpui::px(400.), "setup's next action should be visible immediately: {enable:?}");
+    click(cx, "extension-enable-hello");
+    assert!(drawn(cx, "extension-permissions-on-hello"), "turning it on still requires the existing permission review");
+    assert!(!cx.update(|_, cx| crate::ui_state::get(cx).extension_on("hello")), "opening the review grants nothing");
+    click(cx, "extension-detail-back");
+    for global in ["extension-folder-actions", "extensions-open-folder", "extensions-rescan", "extensions-restart-ask"] {
+        assert!(drawn(cx, global), "{global} remains available after returning to the list");
     }
 }
