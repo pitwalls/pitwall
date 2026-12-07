@@ -11,6 +11,7 @@
 //! `rules`, `onboarding`.
 
 pub mod accounts;
+pub mod agent_plugins;
 pub mod clock;
 pub mod devices;
 pub mod engine;

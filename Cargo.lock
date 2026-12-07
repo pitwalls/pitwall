@@ -4760,6 +4760,7 @@ dependencies = [
  "similar",
  "time",
  "toml 1.1.6+spec-1.1.0",
+ "toml_edit 0.25.15+spec-1.1.0",
  "url",
  "uuid",
  "widestring",
@@ -6717,6 +6718,7 @@ dependencies = [
  "indexmap",
  "toml_datetime 1.1.1+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.4",
 ]
 
