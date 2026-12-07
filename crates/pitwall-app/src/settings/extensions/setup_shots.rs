@@ -7,6 +7,7 @@
 //! hand:
 //!
 //! `PITWALL_SETUP_SHOTS=<folder> cargo test -p pitwall-app --lib setup_shots -- --ignored`
+//! Set `PITWALL_SETUP_SHOT_WIDTH=360` to inspect the same detail on a narrow tile.
 #![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
@@ -93,8 +94,9 @@ fn setup_shots() {
     };
     let sv = std::rc::Rc::new(std::cell::RefCell::new(None));
     let sv2 = sv.clone();
+    let width = std::env::var("PITWALL_SETUP_SHOT_WIDTH").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1280.);
     let win = cx
-        .open_window(size(px(1280.), px(860.)), move |_, cx| {
+        .open_window(size(px(width), px(860.)), move |_, cx| {
             let v = cx.new(SettingsView::extensions_surface);
             *sv2.borrow_mut() = Some(v.clone());
             cx.new(|_| Shell(v.into()))

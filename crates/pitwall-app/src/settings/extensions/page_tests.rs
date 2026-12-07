@@ -985,3 +985,35 @@ fn folder_actions_fit_a_narrow_extensions_tile(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn a_narrow_extension_detail_prioritizes_setup_and_keeps_global_actions_on_the_list(cx: &mut TestAppContext) {
+    let temp = TempDir::new("extension-detail-focus");
+    let root = temp.path().join("data");
+    installed(&root.join("extensions"), None);
+    init(&root, cx);
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        let mut view = SettingsView::extensions_surface(cx);
+        view.show_extension_detail(Some("hello"), cx);
+        view
+    });
+    cx.simulate_resize(gpui::size(gpui::px(360.), gpui::px(720.)));
+    frame(cx);
+    for global in ["extension-folder-actions", "extensions-open-folder", "extensions-rescan", "extensions-restart-ask"] {
+        assert!(!drawn(cx, global), "{global} belongs on the list, not before the selected extension's setup");
+    }
+    assert!(view.read_with(cx, |v, _| v.exts.watching), "opening a detail directly must still subscribe to live status/approval/update changes");
+    let back = cx.debug_bounds("extension-detail-back").expect("Back to Installed");
+    let card = cx.debug_bounds("extension-card-hello").expect("selected extension card");
+    assert!(back.top() < gpui::px(100.) && card.top() < gpui::px(150.), "detail starts below unnecessary chrome: {back:?}, {card:?}");
+    assert!(drawn(cx, "extension-enable-hello"));
+    let enable = cx.debug_bounds("extension-enable-hello").expect("Enable action");
+    assert!(enable.bottom() < gpui::px(400.), "setup's next action should be visible immediately: {enable:?}");
+    click(cx, "extension-enable-hello");
+    assert!(drawn(cx, "extension-permissions-on-hello"), "turning it on still requires the existing permission review");
+    assert!(!cx.update(|_, cx| crate::ui_state::get(cx).extension_on("hello")), "opening the review grants nothing");
+    click(cx, "extension-detail-back");
+    for global in ["extension-folder-actions", "extensions-open-folder", "extensions-rescan", "extensions-restart-ask"] {
+        assert!(drawn(cx, global), "{global} remains available after returning to the list");
+    }
+}
