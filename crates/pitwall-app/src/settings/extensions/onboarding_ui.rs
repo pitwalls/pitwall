@@ -47,7 +47,30 @@ impl SettingsView {
         // reports ready. A second primary Open button distracts from that step.
         if m.contributes.setup.is_some() && m.reports_status() {
             let connection=crate::extensions::connections::settings_target(&m.id,cx);
-            if !super::card_status(m,connection.as_ref(),cx).3{return None;}
+            let (word, _, _, connected) = super::card_status(m, connection.as_ref(), cx);
+            if !connected {
+                // A guest's Retry can only reset its own state. A native
+                // restart also renews the host's credential context after a
+                // refused Keychain attempt; stopped components have their own
+                // Restart in Setup and must not receive a second action here.
+                let running = crate::tiles::try_tiles(cx).is_some_and(|tiles| {
+                    tiles.read(cx).get(&m.id).is_some_and(|run| run.state == crate::tiles::State::Running)
+                });
+                if m.tile_status() && word == "Error" && running {
+                    let id = m.id.clone();
+                    let selector = format!("extension-restart-{}", m.id);
+                    return Some(row.child(
+                        crate::kit::text_button(SharedString::from(selector.clone()), "Try again", BtnKind::GhostSm, false, &ui.t)
+                            .debug_selector(move || selector)
+                            .tooltip(crate::kit::tooltip("Restart this extension to retry its connection. Saved settings and permission choices are kept."))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                crate::extensions::hub::hub(cx).update(cx, |hub, cx| hub.restart(&id, cx));
+                                cx.notify();
+                            })),
+                    ));
+                }
+                return None;
+            }
         }
         for tile in &m.contributes.tiles {
             let (ext, view) = (m.id.clone(), tile.id.clone());
