@@ -276,7 +276,7 @@ pub fn tiles(cx: &mut App) -> Entity<Tiles> {
             })
             .detach();
         }
-        Tiles { host: None, data_dir: None, tx, running: HashMap::new(), next_gen: 1, secrets: Arc::new(AppSecrets { store, accounts: Mutex::new(HashMap::new()) }), seq: 0, methods: Default::default(), agents_seen: 0, next_req: 0, kept: BTreeSet::new(), program_kept: BTreeSet::new(), calls: HashMap::new(), waiting: HashMap::new(), pending: HashMap::new(), origins: HashMap::new(), last_present: HashMap::new(), hints: HashMap::new(), view_projects: HashMap::new() }
+        Tiles { host: None, data_dir: None, tx, running: HashMap::new(), next_gen: 1, secrets: Arc::new(AppSecrets { store, accounts: Mutex::new(HashMap::new()), redaction: Default::default() }), seq: 0, methods: Default::default(), agents_seen: 0, next_req: 0, kept: BTreeSet::new(), program_kept: BTreeSet::new(), calls: HashMap::new(), waiting: HashMap::new(), pending: HashMap::new(), origins: HashMap::new(), last_present: HashMap::new(), hints: HashMap::new(), view_projects: HashMap::new() }
     });
     cx.set_global(Handle(e.clone()));
     // Turned off: its component stops at once (runtime.md §2.3).
@@ -294,6 +294,7 @@ pub fn tiles(cx: &mut App) -> Entity<Tiles> {
             for id in off {
                 // Its badges and questions go with it.
                 t.running.remove(&id);
+                t.secrets.forget_context(&id);
                 guard::settled(&id, cx);
                 cx.emit(group::MarksChanged);
                 cx.defer(crate::float::sync);
@@ -478,26 +479,93 @@ fn spec_of(m: &Manifest, view: &str) -> Option<ViewSpec> {
 
 /// Secrets from the app's secure store: each running extension's secret
 /// settings by the account name of the connection Settings shows.
-struct SecretContext {accounts:HashMap<String,String>,hosts:Vec<pitwall_core::extensions::net::HostPattern>}
+// Each context owns its credential attempts. Replacing the context (key,
+// connection, or explicit extension restart) drops both cached successes and
+// refusals without waiting on an in-flight OS prompt.
+type SecretReads = Arc<Mutex<HashMap<(String, u64), Option<String>>>>;
+struct SecretContext {accounts:HashMap<String,String>,present:BTreeSet<String>,generation:u64,reads:SecretReads,hosts:Vec<pitwall_core::extensions::net::HostPattern>}
+
+#[derive(Default)]
+struct SecretRedaction { values: BTreeSet<String>, resolved: HashMap<String, u64> }
 
 struct AppSecrets {
+    redaction: Mutex<HashMap<String, SecretRedaction>>,
     store: Arc<dyn crate::platform::secrets::SecretStore>,
     accounts: Mutex<HashMap<String, SecretContext>>,
 }
 
+impl AppSecrets {
+    fn forget_context(&self, extension: &str) {
+        if let Ok(mut all) = self.accounts.lock() {
+            if let Some(context) = all.get_mut(extension) {
+                context.generation = context.generation.wrapping_add(1);
+                context.accounts.clear();
+                context.present.clear();
+                context.hosts.clear();
+                context.reads = Default::default();
+            }
+        }
+    }
+    /// Actual credential access is used by the existing background HTTP
+    /// resolver or an explicit legacy getter, never by UI-only probes.
+    fn read_and_remember(&self, extension: &str, account: String, generation: u64, reads: SecretReads) -> Option<String> {
+        // Only credential resolver threads take this lock. UI presence and
+        // redaction never take it, so OS approval cannot stall a component.
+        // Coalesce concurrent polls, and do not reopen a declined prompt.
+        let mut attempts = reads.lock().ok()?;
+        let key = (account.clone(), generation);
+        let current = self.accounts.lock().ok().and_then(|all| all.get(extension).map(|c| c.generation == generation && Arc::ptr_eq(&c.reads, &reads))).unwrap_or(false);
+        if !current { return None; }
+        if let Some(value) = attempts.get(&key) { return value.clone(); }
+        let result = self.store.get(&account);
+        let value = result.as_ref().ok().cloned().flatten();
+        attempts.insert(key, value.clone());
+        drop(attempts);
+        // Failed reads leave log redaction unavailable (fail closed).
+        result.ok()?;
+        let current = self.accounts.lock().ok().and_then(|all| all.get(extension).map(|c| c.generation == generation && Arc::ptr_eq(&c.reads, &reads))).unwrap_or(false);
+        if let Ok(mut all) = self.redaction.lock() {
+            let cached = all.entry(extension.to_string()).or_default();
+            if let Some(value) = value.as_ref().filter(|v| !v.is_empty()) { cached.values.insert(value.clone()); }
+            if current { cached.resolved.insert(account, generation); }
+        }
+        value
+    }
+}
+
 impl pitwall_tile_host::Secrets for AppSecrets {
+    fn is_set(&self, extension: &str, key: &str) -> bool {
+        self.accounts.lock().ok().and_then(|all| all.get(extension).map(|context| context.present.contains(key))).unwrap_or(false)
+    }
+    fn redaction_values(&self, extension: &str, keys: &[String]) -> Option<Vec<String>> {
+        let required = {
+            let all = self.accounts.lock().ok()?;
+            let Some(context) = all.get(extension) else { return keys.is_empty().then(Vec::new) };
+            keys.iter().filter(|key| context.present.contains(*key))
+                .filter_map(|key| context.accounts.get(key).map(|account| (account.clone(), context.generation))).collect::<Vec<_>>()
+        };
+        let all = self.redaction.lock().ok()?;
+        let Some(cached) = all.get(extension) else { return required.is_empty().then(Vec::new) };
+        if required.iter().any(|(account, generation)| cached.resolved.get(account) != Some(generation)) { return None; }
+        Some(cached.values.iter().cloned().collect())
+    }
     fn secret(&self, extension: &str, key: &str) -> Option<String> {
-        let account = self.accounts.lock().ok()?.get(extension)?.accounts.get(key)?.clone();
-        self.store.get(&account).ok().flatten()
+        let (account, generation, reads) = {
+            let all = self.accounts.lock().ok()?;
+            let context = all.get(extension)?;
+            (context.accounts.get(key)?.clone(), context.generation, context.reads.clone())
+        };
+        self.read_and_remember(extension, account, generation, reads)
     }
     fn secret_for_origin(&self,extension:&str,key:&str,url:&str)->Option<String>{
-        let url=url::Url::parse(url).ok()?;if !url.username().is_empty()||url.password().is_some(){return None;}
-        // Scope and key reference are captured under the SAME lock. Reading the
-        // secure store afterward cannot pair a new context's key with an old URL.
-        let account={let all=self.accounts.lock().ok()?;let context=all.get(extension)?;
+        let url=url::Url::parse(url).ok()?;
+        if !matches!(url.scheme(),"http"|"https")||!url.username().is_empty()||url.password().is_some(){return None;}
+        // Capture the key reference, origin scope and generation together.
+        // OS access happens after releasing the context lock.
+        let (account,generation,reads)={let all=self.accounts.lock().ok()?;let context=all.get(extension)?;
             if !pitwall_core::extensions::net::allows(&context.hosts,url.scheme(),url.host_str()?.trim_matches(['[',']']),url.port_or_known_default()?){return None;}
-            context.accounts.get(key)?.clone()};
-        self.store.get(&account).ok().flatten()
+            (context.accounts.get(key)?.clone(),context.generation,context.reads.clone())};
+        self.read_and_remember(extension,account,generation,reads)
     }
 }
 
@@ -911,7 +979,10 @@ impl Tiles {
         if r.state == State::Dropped {
             let saved = r.saved.take();
             self.revive(id, saved, cx);
-        } else if r.suspended {
+        } else {
+            // Program-kept workers remain active while hidden, but their
+            // renderer is paused. A newly shown view must resume drawing
+            // even when the worker itself was never suspended.
             r.suspended = false;
             if let Some(h) = &r.handle {
                 h.set_visible(true);
@@ -1207,7 +1278,9 @@ impl Tiles {
         let map: HashMap<String, String> = keys.into_iter().map(|k| (k.clone(), crate::extensions::account(conn.secrets_name(), &k, cx))).collect();
         if let Ok(mut a) = self.secrets.accounts.lock() {
             let hosts=crate::extensions::local_https::connection_origin(&conn).and_then(|o|pitwall_core::extensions::net::setting_host(&o).ok()).map(|h|vec![h]).unwrap_or_else(||pitwall_core::extensions::permissions::net_hosts_with(m,&conn.values));
-            a.insert(m.id.clone(),SecretContext{accounts:map,hosts});
+            let present = conn.secrets_set.iter().filter(|key| map.contains_key(*key)).cloned().collect();
+            let generation = a.get(&m.id).map_or(1, |old| old.generation.wrapping_add(1));
+            a.insert(m.id.clone(),SecretContext{accounts:map,present,generation,reads:Default::default(),hosts});
         }
     }
 
@@ -1528,11 +1601,97 @@ mod secret_connection_tests {
     use super::*;
     use pitwall_tile_host::Secrets;
     use crate::platform::secrets::SecretStore;
-    fn context(account:&str,origin:&str)->SecretContext{SecretContext{accounts:HashMap::from([("apiKey".into(),account.into())]),hosts:vec![pitwall_core::extensions::net::setting_host(origin).unwrap()]}}
+    fn context(account:&str,origin:&str)->SecretContext{SecretContext{accounts:HashMap::from([("apiKey".into(),account.into())]),present:BTreeSet::from(["apiKey".into()]),generation:1,reads:Default::default(),hosts:vec![pitwall_core::extensions::net::setting_host(origin).unwrap()]}}
+    #[test]
+    fn concurrent_inbox_polls_unlock_once_and_a_new_context_reads_again() {
+        struct CountingStore(std::sync::atomic::AtomicUsize);
+        impl SecretStore for CountingStore {
+            fn get(&self, _: &str) -> Result<Option<String>, String> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(Some("fixture-key".into()))
+            }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
+            fn delete(&self, _: &str) -> Result<(), String> { unreachable!() }
+        }
+        let store = Arc::new(CountingStore(std::sync::atomic::AtomicUsize::new(0)));
+        let secrets = AppSecrets { redaction: Default::default(), store: store.clone(), accounts: Mutex::new(HashMap::from([("fixture".into(), context("local", "https://localhost:8443"))])) };
+        std::thread::scope(|scope| {
+            for _ in 0..12 { scope.spawn(|| {
+                for _ in 0..5 {
+                    assert_eq!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").as_deref(), Some("fixture-key"));
+                }
+            }); }
+        });
+        assert_eq!(store.0.load(std::sync::atomic::Ordering::SeqCst), 1, "inbox polling must not reopen the keychain for every request");
+        assert!(secrets.secret_for_origin("fixture", "apiKey", "https://other.example/api/attention").is_none());
+        assert_eq!(store.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        secrets.accounts.lock().unwrap().insert("fixture".into(), context("local", "https://localhost:8443"));
+        assert_eq!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").as_deref(), Some("fixture-key"));
+        assert_eq!(store.0.load(std::sync::atomic::Ordering::SeqCst), 2, "a restarted/reconfigured context must resolve the actual stored key again");
+        secrets.forget_context("fixture");
+        assert!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").is_none(), "turning the extension off removes its credential access");
+        assert_eq!(store.0.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+    #[test]
+    fn a_refused_keychain_read_waits_for_explicit_retry_instead_of_prompting_in_a_loop() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        struct RefusingStore { calls: AtomicUsize, allowed: AtomicBool }
+        impl SecretStore for RefusingStore {
+            fn get(&self, _: &str) -> Result<Option<String>, String> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                if self.allowed.load(Ordering::SeqCst) { Ok(Some("fixture-key".into())) }
+                else { Err("fixture keychain access refused".into()) }
+            }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
+            fn delete(&self, _: &str) -> Result<(), String> { unreachable!() }
+        }
+        let store = Arc::new(RefusingStore { calls: AtomicUsize::new(0), allowed: AtomicBool::new(false) });
+        let secrets = AppSecrets { redaction: Default::default(), store: store.clone(), accounts: Mutex::new(HashMap::from([("fixture".into(), context("local", "https://localhost:8443"))])) };
+        for _ in 0..10 { assert!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").is_none()); }
+        assert_eq!(store.calls.load(Ordering::SeqCst), 1);
+        assert!(secrets.redaction_values("fixture", &["apiKey".into()]).is_none());
+        store.allowed.store(true, Ordering::SeqCst);
+        assert!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").is_none(), "no automatic password prompt after a refusal");
+        secrets.accounts.lock().unwrap().insert("fixture".into(), context("local", "https://localhost:8443"));
+        assert_eq!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").as_deref(), Some("fixture-key"));
+        assert_eq!(store.calls.load(Ordering::SeqCst), 2);
+    }
+    #[test]
+    fn secret_presence_never_opens_the_keychain() {
+        struct PromptingStore;
+        impl SecretStore for PromptingStore {
+            fn get(&self, _: &str) -> Result<Option<String>, String> { panic!("a presence check must not read a credential or wait for its password prompt") }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
+            fn delete(&self, _: &str) -> Result<(), String> { unreachable!() }
+        }
+        let secrets = AppSecrets { redaction: Default::default(), store: Arc::new(PromptingStore), accounts: Mutex::new(HashMap::from([("fixture".into(), context("local", "https://localhost:8443"))])) };
+        assert!(secrets.is_set("fixture", "apiKey"));
+        assert!(secrets.redaction_values("fixture", &["apiKey".into()]).is_none(), "logs must be withheld until redaction data is ready, without opening the keychain");
+        assert!(!secrets.is_set("fixture", "unknown"));
+        assert!(!secrets.is_set("other", "apiKey"));
+        secrets.accounts.lock().unwrap().get_mut("fixture").unwrap().present.clear();
+        assert!(!secrets.is_set("fixture", "apiKey"), "forgetting a key updates presence even while its account reference exists");
+    }
+    #[test]
+    fn redaction_waits_for_real_reads_and_keeps_prior_key_versions() {
+        let memory = Arc::new(crate::platform::secrets::Memory::default());
+        memory.set("local", "fixture-first-key").unwrap();
+        let secrets = AppSecrets { redaction: Default::default(), store: memory.clone(), accounts: Mutex::new(HashMap::from([("fixture".into(), context("local", "https://localhost:8443"))])) };
+        let keys = ["apiKey".to_string()];
+        assert!(secrets.redaction_values("fixture", &keys).is_none());
+        assert_eq!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").as_deref(), Some("fixture-first-key"));
+        assert!(secrets.redaction_values("fixture", &keys).unwrap().contains(&"fixture-first-key".into()));
+        memory.set("local", "fixture-replacement-key").unwrap();
+        secrets.accounts.lock().unwrap().get_mut("fixture").unwrap().generation += 1;
+        assert!(secrets.redaction_values("fixture", &keys).is_none(), "a changed key cannot reuse stale readiness");
+        assert_eq!(secrets.secret_for_origin("fixture", "apiKey", "https://localhost:8443/api/attention").as_deref(), Some("fixture-replacement-key"));
+        let values = secrets.redaction_values("fixture", &keys).unwrap();
+        assert!(values.contains(&"fixture-first-key".into()) && values.contains(&"fixture-replacement-key".into()), "old queued messages remain redacted after rotation");
+    }
     #[test]
     fn swapping_connections_cannot_resolve_new_keys_for_old_urls_or_old_keys_for_new_urls(){
         let memory=Arc::new(crate::platform::secrets::Memory::default());memory.set("public","fixture-public-key").unwrap();memory.set("local","fixture-local-key").unwrap();
-        let secrets=AppSecrets{store:memory,accounts:Mutex::new(HashMap::from([("fixture".into(),context("public","https://public.example"))]))};
+        let secrets=AppSecrets{redaction:Default::default(),store:memory,accounts:Mutex::new(HashMap::from([("fixture".into(),context("public","https://public.example"))]))};
         assert_eq!(secrets.secret_for_origin("fixture","apiKey","https://public.example/api/attention").as_deref(),Some("fixture-public-key"));
         assert!(secrets.secret_for_origin("fixture","apiKey","https://localhost:8443/api/attention").is_none());
         secrets.accounts.lock().unwrap().insert("fixture".into(),context("local","https://localhost:8443"));
