@@ -30,6 +30,13 @@ Each of these has a section in the skill:
 - **Arrange spaces and windows** ("all API agents in their own window on my
   second monitor").
 - **Create agents per project**, and add existing agw sessions.
+- **Set up profiles and project identities**: the skill's "Accounts and
+  profiles" section. Discover existing tool logins, browser accounts, git
+  identities and extension connections; make a profile, pick its accounts,
+  assign it to the project, then verify the effective picks and overrides.
+  Account creation and sign-in still belong to the user in Accounts Settings:
+  the account CLI lists configured accounts; it does not create or authenticate
+  them. Extension setup belongs in Extensions, not the profile form.
 - **Set up skills and rules** (skills first: rules are always in context, so
   warn about the context cost before making something always-on): write
   new skills or rules into the library, keep the library (import a project's `.rulesync/`, an

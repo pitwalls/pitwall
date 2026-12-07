@@ -78,6 +78,9 @@ pitwall settings list --human
 
 /// Examples shown under a command, by its path without `pitwall`.
 const EXAMPLES: &[(&str, &str)] = &[
+    ("account list", "pitwall account list\npitwall open --settings accounts   # the user adds missing accounts or signs in there"),
+    ("profile create", "pitwall account list\npitwall profile list\npitwall profile create Work\npitwall profile set Work codex codex-work   # use an ID returned by account list\npitwall project profile ~/code/api Work\npitwall project accounts ~/code/api"),
+    ("project accounts", "pitwall project accounts ~/code/api\npitwall project pick ~/code/api codex inherit   # remove only this override; asks\npitwall project accounts ~/code/api"),
     ("bars", "pitwall bars list\npitwall bars set engineer --where bottom --before status\npitwall bars set counts --where hidden\npitwall bars add-usage usage:profile:default --where bottom\npitwall bars reset"),
     ("open", "pitwall open --terminal --name \"Catalog setup\" --where left -- /bin/sh ./setup.sh\npitwall open --terminal --name Shell --where right --of api"),
     ("catalog setup", "pitwall catalog setup --directory /private/path/catalog-keys\npitwall extension sign my-tile-1.0.0.pwtile --key /private/path/catalog-keys/publisher.key"),

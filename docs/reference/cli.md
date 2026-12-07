@@ -652,6 +652,12 @@ pitwall project accounts [OPTIONS] [PATH]
 |---|---|
 | `PATH` (optional) | The project's folder. |
 
+```bash
+pitwall project accounts ~/code/api
+pitwall project pick ~/code/api codex inherit   # remove only this override; asks
+pitwall project accounts ~/code/api
+```
+
 ### project profile
 
 The profile the project uses (`none`: no profile). Asks the user in Pitwall; nothing restarts.
@@ -692,6 +698,11 @@ Every account, browser account, git identity and extension connection, and the p
 pitwall account list [OPTIONS]
 ```
 
+```bash
+pitwall account list
+pitwall open --settings accounts   # the user adds missing accounts or signs in there
+```
+
 
 ## profile
 
@@ -716,6 +727,15 @@ pitwall profile create [OPTIONS] <NAME>
 | Argument | |
 |---|---|
 | `NAME` |  |
+
+```bash
+pitwall account list
+pitwall profile list
+pitwall profile create Work
+pitwall profile set Work codex codex-work   # use an ID returned by account list
+pitwall project profile ~/code/api Work
+pitwall project accounts ~/code/api
+```
 
 ### profile rename
 

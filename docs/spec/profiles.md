@@ -293,6 +293,12 @@ a profile, and single picks are the exception.
   (docs/spec/layout.md, "Sidebar order and moves by drag").
 
 ## CLI
+The Engineer can configure profiles from existing accounts and verify effective
+project picks. Creating tool/browser accounts or git identities and completing
+their sign-ins still uses Accounts Settings (`pitwall open --settings accounts`);
+`account list` reports configured identities, not authentication readiness.
+Extension connections have their own approved setup/secret-field workflow.
+
 `pitwall account list`, `pitwall profile list|create|rename|delete|set`,
 `pitwall project accounts <folder>` (each slot's answer and where it came
 from), `pitwall project profile <folder> <profile|none>` and

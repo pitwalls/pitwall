@@ -1,6 +1,6 @@
 ---
 name: pitwall
-description: "Set up and manage Pitwall, the desktop app that runs and watches coding agents: list, add, stop, restart, remove and rename agents; queue prompts; arrange spaces and windows; manage projects and rules; read what agents changed; wait for an agent to finish; change settings; diagnose an agent's status. Use when the user asks you to do any of that in Pitwall, or to coordinate other agents running in it. Requires the `pitwall` CLI and a running Pitwall app."
+description: "Set up and manage Pitwall, the desktop app that runs and watches coding agents: list, add, stop, restart, remove and rename agents; queue prompts; arrange spaces and windows; manage projects, profiles and existing account picks; read what agents changed; wait for an agent to finish; change settings; diagnose an agent's status. Use when the user asks you to do any of that in Pitwall, or to coordinate other agents running in it. Requires the `pitwall` CLI and a running Pitwall app."
 ---
 
 # Pitwall
@@ -59,6 +59,9 @@ pitwall machine form <vm>                  # what a new session on an agw VM can
 pitwall session list [--provider agw] [--machine <vm>]   # sessions that can be added
 pitwall space list                         # spaces: window, agents shown, members
 pitwall project list
+pitwall account list                       # configured tool/browser accounts, git identities, extension connections
+pitwall profile list                       # each profile's picks and the projects using it
+pitwall project accounts ~/code/api         # effective picks, where each comes from and project overrides
 pitwall queue list [<agent>]
 pitwall rules list                         # rule files, each agent's rules state
 pitwall rules sets                         # rule sets and project defaults
@@ -295,6 +298,75 @@ plan capture remains the user's explicit opt-in in Appearance.
 
 This needs a running Pitwall with the `bars` capability. An older host is refused
 before any change: update/reopen Pitwall rather than editing `ui.json` yourself.
+
+## Accounts and profiles
+
+A profile bundles existing accounts; it does not create a login or sign in.
+Start with `account list`, `profile list` and `project accounts <folder>`.
+Use the returned IDs and slot names, not guessed labels. A tool login, git
+identity, browser account and extension connection are different slots.
+
+```bash
+pitwall account list
+pitwall profile list
+pitwall project accounts ~/code/api
+pitwall profile create Work
+pitwall profile set Work codex codex-work       # use an ID returned by account list
+pitwall profile set Work git git-work
+pitwall profile set Work browser web-work
+pitwall project profile ~/code/api Work         # asks in Pitwall; nothing restarts
+pitwall project accounts ~/code/api             # verify the effective result
+```
+
+The IDs above are examples. Create a profile only if it does not already
+exist. Configure only the slots the user asked for; an omitted slot keeps
+its default. `profile rename <profile> <name>` renames it; `profile delete
+<profile>` asks and keeps its accounts and projects' effective picks.
+
+**Missing accounts or sign-ins:** `pitwall account` currently supports only
+`list`. Open `pitwall open --settings accounts` so the user can add the tool
+login, browser account or git identity and complete its login there. Then
+list again and continue with the returned IDs. A configured account in the
+list is not proof that it is authenticated. Browser accounts start signed
+out; the user signs in inside a page using that account. Git commit name
+and email are separate from GitHub/Azure authentication. Never read login
+files, cookies, tokens or private SSH keys to do this, and never request a
+password in chat.
+
+**Inheritance and overrides:** a project's own pick wins over its profile,
+which wins over the slot's default. Read `project accounts` before and
+after assigning a profile: an existing project override remains in effect.
+When the user wants that slot to follow the profile, drop just its override:
+
+```bash
+pitwall project pick ~/code/api codex inherit   # asks; removes the project's override
+pitwall project accounts ~/code/api
+```
+
+`default` explicitly selects the slot's default; `inherit` removes a pick.
+`none` disables an extension connection and is not valid for a tool, git
+identity or browser account. `project profile <folder> none` removes the
+profile assignment when requested.
+
+**Extension connections:** configure the server, API key and permissions in
+Extensions using `extension status` and its `next` step below. New profiles
+already inherit the extension's default connection. Only when the user wants
+an override, use an existing connection ID from `account list`, for example
+`profile set Work ext:agention ext-agention-work`. Do not duplicate the
+extension's setup in the profile or create an override just because several
+connections exist.
+
+**Approvals and verification:** project profile/pick changes ask in Pitwall;
+editing a profile's picks asks when projects use it. An unused profile's
+creation, rename and initial picks do not ask. Native approval is the
+confirmation for that change; do not try to approve it or retry a denial.
+Afterward read the effective project accounts. Report `stillRunning` from
+project change responses; edits to a profile list the projects using it but
+also leave running agents alone. Restarting can refresh git or extension
+variables; it does not move an existing agent to another tool login. That
+uses Pitwall's Run on account action, or a new agent with `--account` when
+requested. Do not restart, move or re-login agents unless the user asks.
+Profiles and account selection do not grant permissions to an agent.
 
 ## Extensions (setting one up for the user)
 

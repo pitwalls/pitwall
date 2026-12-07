@@ -7,7 +7,8 @@ teaching it the Pitwall CLI and agw. Pitwall must work fully without it.
 ## Building blocks
 1. **Pitwall CLI + API** (`pitwall …` talking to the app/daemon socket), the same
    operations the UI uses: `agent list|create|stop|restart|remove`,
-   `queue add|list`, `space create|move`, `project add|list`, `rules show|apply|set|import`,
+   `queue add|list`, `space create|move`, `project add|list|accounts|profile|pick`,
+   `account list`, `profile list|create|rename|set|delete`, `rules show|apply|set|import`,
    `review changes`, JSON output by default. Also useful for agents
    coordinating each other (spawn a reviewer, prompt it, wait for idle/blocked).
 2. **Approval prompts in the Pitwall UI** for risky actions regardless of who
@@ -23,11 +24,28 @@ teaching it the Pitwall CLI and agw. Pitwall must work fully without it.
 ## Example jobs
 Set up agw (VMs, templates, plugins) by conversation; rearrange spaces
 ("all api agents on my second monitor"); create agents per project; set up
-rules from an existing CLAUDE.md; set up an extension (`pitwall extension
+rules from an existing CLAUDE.md; configure a profile from existing accounts
+and assign it to a project (verify overrides and effective picks); set up an extension (`pitwall extension
 status` → `next` → `status`, each step approved by the user in Pitwall;
 secrets and sign-ins stay the user's: docs/spec/extensions.md, "Setup by
 an agent"); diagnose "why is this agent unknown?"; batch queueing ("queue
 'run tests' for every idle agent").
+
+## Account setup boundaries
+
+The CLI can list configured tool/browser accounts, git identities and extension
+connections; create and edit profiles; assign a project's profile or per-slot
+overrides; and show each effective pick's source. Project changes and edits of
+profiles already used by projects require native approval. CLI changes do not
+restart running agents; their response identifies agents still using old picks.
+
+Creating tool/browser accounts and git identities, and authenticating them,
+still use Accounts Settings (`pitwall open --settings accounts`). `account list`
+is configuration discovery, not an authentication/readiness check. The Engineer
+hands these steps to the user, then discovers the resulting IDs. Extension
+connections instead have approved CLI setup and secret-field handoff commands;
+profiles inherit their default unless an explicit override is wanted. The
+Engineer never reads credentials or logs in on the user's behalf.
 
 ## The preset (built)
 

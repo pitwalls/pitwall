@@ -813,6 +813,71 @@ fn profiles_and_picks_ask_before_deciding_what_agents_launch_with() {
     assert_eq!((v.profile, claude.name.as_str(), claude.from.as_str()), (None, "Work", "project"));
 }
 
+/// The Engineer can assemble and verify a profile from accounts the user
+/// already created, without starting login processes or exposing auth files.
+#[test]
+fn engineer_profile_setup_resolves_tool_browser_and_git_and_preserves_project_overrides() {
+    let w = world(Duration::from_secs(10));
+    let paths = w.engine.paths().clone();
+    let mut accounts = pitwall_core::accounts::Accounts::load(&paths);
+    let kind = w.engine.kinds().find("codex").expect("the Codex kind");
+    let tool = accounts.add(&paths, &kind, "Work", None).unwrap();
+    let web = accounts.add_web(&paths, "Work").unwrap();
+    let git = accounts.add_git(&paths, &pitwall_core::accounts::GitFields {
+        name: "Work".into(), user_name: "Fixture User".into(), email: "fixture@example.invalid".into(), ssh_key: String::new(),
+    }).unwrap();
+    // Isolated fixture data, never the operator's credentials.
+    std::fs::write(std::path::Path::new(&tool.dir).join("auth.json"), r#"{"tokens":{"access_token":"fixture-only-access-token"}}"#).unwrap();
+    accounts.save(&paths).unwrap();
+    let mut c = w.client_as(agent_caller("eng", "Race Engineer"));
+    let listed = c.call("accounts.list", Value::Null).unwrap();
+    assert!(!listed.to_string().contains("fixture-only-access-token"));
+    let listed: pitwall_proto::AccountsView = serde_json::from_value(listed).unwrap();
+    assert!(listed.accounts.iter().any(|a| a.id == tool.id && a.slot == "codex"));
+    assert!(listed.accounts.iter().any(|a| a.id == web.id && a.slot == "web"));
+    assert!(listed.git.iter().any(|g| g.id == git.id));
+
+    c.call("profile.save", json!({"name":"Work"})).unwrap();
+    for (slot, id) in [("codex", &tool.id), ("browser", &web.id), ("git", &git.id)] {
+        c.call("profile.set", json!({"profile":"Work", "slot":slot, "value":id})).unwrap();
+    }
+    assert!(w.approvals.pending().is_empty(), "an unused profile changes no existing launch");
+    let e = server_error(c.call("profile.set", json!({"profile":"Work", "slot":"codex", "value":web.id})).unwrap_err());
+    assert_eq!(e.code, code::BAD_PARAMS, "a browser account cannot be used as a tool login");
+    assert!(w.approvals.pending().is_empty(), "invalid picks must fail before requesting approval");
+
+    let asked = w.answer_when_asked(true);
+    c.call("project.profile", json!({"path":"/code/api", "profile":"Work"})).unwrap();
+    asked.join().unwrap();
+    let result: pitwall_proto::ProjectAccounts = serde_json::from_value(c.call("project.accounts", json!({"path":"/code/api"})).unwrap()).unwrap();
+    for (slot, id) in [("codex", &tool.id), ("web", &web.id), ("git", &git.id)] {
+        let got = result.slots.iter().find(|s| s.slot == slot).unwrap();
+        assert_eq!(got.id.as_ref(), Some(id));
+        assert_eq!(got.from, "profile");
+    }
+    assert!(w.engine.views().is_empty(), "profile setup never starts a login or other agent");
+
+    let asked = w.answer_when_asked(true);
+    c.call("project.pick", json!({"path":"/code/api", "slot":"codex", "value":"default"})).unwrap();
+    asked.join().unwrap();
+    let result: pitwall_proto::ProjectAccounts = serde_json::from_value(c.call("project.accounts", json!({"path":"/code/api"})).unwrap()).unwrap();
+    let got = result.slots.iter().find(|s| s.slot == "codex").unwrap();
+    assert_eq!((got.from.as_str(), got.own.as_deref(), got.id.as_deref()), ("project", Some("default"), None));
+
+    let asked = w.answer_when_asked(false);
+    let e = server_error(c.call("project.pick", json!({"path":"/code/api", "slot":"codex"})).unwrap_err());
+    asked.join().unwrap();
+    assert_eq!(e.code, code::DENIED);
+    let unchanged = pitwall_core::accounts::Accounts::load(&paths);
+    assert_eq!(unchanged.project_pick("/code/api", "codex"), Some("default"));
+    let asked = w.answer_when_asked(true);
+    c.call("project.pick", json!({"path":"/code/api", "slot":"codex"})).unwrap();
+    asked.join().unwrap();
+    let result: pitwall_proto::ProjectAccounts = serde_json::from_value(c.call("project.accounts", json!({"path":"/code/api"})).unwrap()).unwrap();
+    let got = result.slots.iter().find(|s| s.slot == "codex").unwrap();
+    assert_eq!((got.from.as_str(), got.own.as_deref(), got.id.as_deref()), ("profile", None, Some(tool.id.as_str())));
+}
+
 // ------------------------------------------------------------ extensions
 
 fn ext_caller(id: &str, name: &str) -> Caller {
