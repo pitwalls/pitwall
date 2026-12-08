@@ -141,15 +141,7 @@ fn replace(path: &Path, expected: Option<&str>, text: &str) -> Result<(), String
         .map_err(|_| "The plugin settings folder could not be created.".to_string())?;
     let temp = parent.join(format!(".pitwall-plugin-{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(&temp)
+        let mut file = crate::platform::create_settings_file(&temp)
             .map_err(|_| "The plugin settings could not be staged.".to_string())?;
         if let Ok(meta) = fs::metadata(path) {
             file.set_permissions(meta.permissions()).map_err(|_| {
