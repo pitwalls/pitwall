@@ -19,6 +19,7 @@ pub(crate) use group::*;
 pub mod local_https_identity;
 mod privacy;
 pub use privacy::{private_dir, publish_dir_new};
+pub(crate) use privacy::create_settings_file;
 mod publish;
 pub(crate) use publish::rename_new;
 

@@ -1362,3 +1362,24 @@ plan, process, starter}`, `pitwall_core::platform::group`.
 - Watching a development folder for changes (Reload is by hand).
 - View components beyond list, detail, Markdown and status (forms, tables).
 - Floating-control cards from an extension's view items.
+
+
+### Pair Agention with the default Codex plugin
+
+Agention's native extension detail page offers **Also disable the Codex plugin
+when Agention is off**. This is an explicit opt-in (`linkedCodexPlugin` in its
+extension preferences), separate from granting a tile permission. Turning the
+extension off then sets only `plugins."agention@agention".enabled` to false in
+the default Codex CLI configuration. Named Codex profiles are not included.
+
+Pitwall retains the plugin installation and records only the previous enabled
+setting in its own data folder. Turning the extension back on, or unlinking the
+control, restores that setting. An independently disabled plugin is not enabled
+by turning the extension on. Configuration edits preserve unrelated accounts,
+plugins and comments. Failed writes keep the extension's chosen state and show
+a native error toast and retry control; Pitwall does not claim the plugin stopped.
+
+The host serializes changes outside the UI thread and reconciles an opted-in
+setting after a restart. Existing Codex sessions need restarting/resuming to
+load changed plugin configuration; Pitwall does not restart agents silently.
+The control is event driven, with no additional polling loop.

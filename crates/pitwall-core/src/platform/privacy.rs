@@ -2,6 +2,18 @@
 //! Windows API: https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-setnamedsecurityinfow
 use std::{io, path::Path};
 
+/// Create a new staged settings file without replacing an existing path.
+/// Unix files start owner-only; Windows files inherit the containing folder's ACL.
+pub(crate) fn create_settings_file(path: &Path) -> io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)] {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
 /// Restrict an existing directory to its current user. Children inherit that
 /// boundary on Windows; Unix callers create secret files with mode 0600 too.
 /// Refuse links/reparse points rather than changing their targets.

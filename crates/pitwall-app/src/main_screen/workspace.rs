@@ -436,6 +436,10 @@ pub struct ExtensionPrefs {
     /// It is on: its sidebar section shows.
     #[serde(default, deserialize_with = "strict_true")]
     pub enabled: bool,
+    /// Pair Agention's switch with the default Codex plugin. Explicit opt-in:
+    /// changing a CLI's configuration is separate from enabling a tile.
+    #[serde(default, deserialize_with = "strict_true", skip_serializing_if = "std::ops::Not::not")]
+    pub linked_codex_plugin: bool,
     /// Its plain settings (`url` ones), by key.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, String>,
@@ -642,7 +646,7 @@ impl Confirmed {
 
 impl ExtensionPrefs {
     fn is_empty(&self) -> bool {
-        !self.enabled && self.values.is_empty() && self.secrets_set.is_empty() && self.selected.is_none() && self.actions_done.is_empty() && self.action_steps.is_empty() && self.action_accounts.is_empty() && self.action_confirmed.is_empty() && !self.window && self.view_windows.is_empty() && self.connection.is_none() && self.dev_path.is_none() && self.grants.is_empty() && self.send_without_asking.is_none() && self.service.is_empty() && self.restart_after_update.is_none() && self.last_update.is_none() && self.toolbar.is_none() && self.agents_off.is_empty() && self.tool_grants.is_empty() && self.skill_projects.is_empty() && self.projects_off.is_empty() && self.agent_vars.is_empty() && self.program_grants.is_empty() && self.splits.is_empty() && self.rest.is_empty()
+        !self.enabled && !self.linked_codex_plugin && self.values.is_empty() && self.secrets_set.is_empty() && self.selected.is_none() && self.actions_done.is_empty() && self.action_steps.is_empty() && self.action_accounts.is_empty() && self.action_confirmed.is_empty() && !self.window && self.view_windows.is_empty() && self.connection.is_none() && self.dev_path.is_none() && self.grants.is_empty() && self.send_without_asking.is_none() && self.service.is_empty() && self.restart_after_update.is_none() && self.last_update.is_none() && self.toolbar.is_none() && self.agents_off.is_empty() && self.tool_grants.is_empty() && self.skill_projects.is_empty() && self.projects_off.is_empty() && self.agent_vars.is_empty() && self.program_grants.is_empty() && self.splits.is_empty() && self.rest.is_empty()
     }
 }
 

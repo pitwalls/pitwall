@@ -697,6 +697,24 @@ impl SettingsView {
             .child(div().mt(px(4.)).child(switch))
             .when(!detail, |d| d.child(div().mt(px(1.)).child(chevron)));
         let mut card = Self::card(ui, format!("extension-card-{}", m.id)).child(top);
+        if detail && m.id == "agention" {
+            let linked = crate::ui_state::get(cx).extensions.get("agention").is_some_and(|prefs| prefs.linked_codex_plugin);
+            card = card.child(div().pt(px(10.)).flex().items_center().gap(px(8.))
+                .child(crate::kit::toggle("agention-linked-codex", linked, &ui.t)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        crate::ui_state::update(cx, |state| *state = state.clone().with_extension("agention", |prefs| prefs.linked_codex_plugin = !linked));
+                        cx.notify();
+                    })))
+                .child(crate::kit::hint("Also disable the Codex plugin when Agention is off", &ui.t).flex_1().min_w_0()))
+                .child(crate::kit::hint("Default Codex CLI profile. Turning Agention back on restores the previous plugin setting. Restart existing Codex sessions to apply changes.", &ui.t));
+            if let Some((message, running, failed)) = crate::extensions::agent_plugins::status(cx) {
+                card = card.child(crate::kit::hint(message.to_string(), &ui.t));
+                if failed && !running {
+                    card = card.child(crate::kit::text_button("agention-plugin-retry", "Retry Codex plugin sync", crate::kit::BtnKind::Ghost, false, &ui.t)
+                        .on_click(cx.listener(|_, _, _, cx| { crate::extensions::agent_plugins::retry(cx); cx.notify(); })));
+                }
+            }
+        }
         if !detail && self.is_selected(&m.id) {
             card = card.border_color(ui.t.text_4);
         }

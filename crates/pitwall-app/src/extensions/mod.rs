@@ -16,6 +16,7 @@
 pub mod actions;
 pub mod adapter;
 pub mod agent_env;
+pub mod agent_plugins;
 pub mod programs;
 pub mod local_https;
 mod program_download;
@@ -188,6 +189,8 @@ pub fn follow(cx: &mut App) {
             e.set_extension_env(env_sources(cx));
             calls::sync_queue(&e, cx);
         }
+        // Agent plugins must also stop when their extension is switched off.
+        agent_plugins::sync(cx);
         // Components' variables on agents (`agents.env`).
         agent_env::sync(cx);
         programs::reconcile(cx);
