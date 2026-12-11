@@ -178,7 +178,7 @@ impl GitFields {
         if user.is_empty() {
             return Err("Give the name its commits carry".into());
         }
-        if !email.contains('@') || email.contains(char::is_whitespace) {
+        if email.is_empty() || email.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>')) {
             return Err("That email doesn't look right".into());
         }
         let key = (!key.is_empty()).then(|| key.to_string());
@@ -808,6 +808,32 @@ mod tests {
     }
 
     #[test]
+    fn bot_commit_identity_is_scoped_to_the_process_environment() {
+        let t = TempDir::new("git-bot-identity");
+        let paths = Paths::new(t.path().join("pw"));
+        let mut accounts = Accounts::default();
+        let fields = GitFields {
+            name: "IFC bot".into(), user_name: "sp-agent-aleksandre-dev".into(),
+            email: "sp-agent-aleksandre-dev".into(), ..Default::default()
+        };
+        let bot = accounts.add_git(&paths, &fields).unwrap();
+        let env = git_env(&bot, false);
+        for key in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] {
+            assert_eq!(env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()), Some("sp-agent-aleksandre-dev"));
+        }
+        // Exercise Git's parser against a private HOME; no user/global config is written.
+        let output = std::process::Command::new("git").args(["var", "GIT_AUTHOR_IDENT"])
+            .env("HOME", t.path()).env("GIT_CONFIG_NOSYSTEM", "1").envs(env).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(String::from_utf8_lossy(&output.stdout).starts_with("sp-agent-aleksandre-dev <sp-agent-aleksandre-dev> "));
+        assert!(!t.path().join(".gitconfig").exists());
+        for email in ["", "bad email", "bot\nother", "bot\0other", "<bot>"] {
+            let invalid = GitFields { email: email.into(), ..fields.clone() };
+            assert!(invalid.validate().is_err(), "accepted {email:?}");
+        }
+    }
+
+    #[test]
     fn git_identities_their_projects_and_environment() {
         let t = TempDir::new("git-ids");
         let paths = Paths::new(t.path().join("pw"));
@@ -817,7 +843,7 @@ mod tests {
         assert_eq!(work.id, "git-work");
         assert!(Path::new(&work.dir).is_dir(), "its own folder");
         assert!(a.add_git(&paths, &f("work", "x@y.example", "")).is_err(), "names are unique");
-        assert!(a.add_git(&paths, &f("Bad", "not-an-email", "")).is_err());
+        assert!(a.add_git(&paths, &f("Bad", "bad email", "")).is_err());
         assert!(a.add_git(&paths, &f("Keyless", "k@y.example", "/nonexistent/id_x")).is_err(), "a key that isn't there");
         let key = t.path().join("id_test");
         std::fs::write(&key, "k").unwrap();
