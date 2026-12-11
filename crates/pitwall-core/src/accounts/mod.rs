@@ -22,6 +22,8 @@
 //! ([`Accounts::resolve_slot`]) are in [`picks`] (docs/spec/profiles.md).
 
 pub mod picks;
+pub mod azure;
+pub use azure::AzureBot;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -144,6 +146,9 @@ pub struct GitIdentity {
     pub ssh_key: Option<String>,
     /// Its folder: `gh`'s config (the GitHub login), `azure/` for `az`.
     pub dir: String,
+    /// Opt-in certificate-based Azure authentication; old identities stay interactive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub azure_bot: Option<AzureBot>,
 }
 
 /// What a git identity is made from (the form's fields).
@@ -153,6 +158,7 @@ pub struct GitFields {
     pub user_name: String,
     pub email: String,
     pub ssh_key: String,
+    pub azure_bot: Option<AzureBot>,
 }
 
 impl GitFields {
@@ -380,6 +386,7 @@ impl Accounts {
     /// (logged in to its services separately).
     pub fn add_git(&mut self, paths: &Paths, f: &GitFields) -> Result<GitIdentity, String> {
         let (name, user_name, email, ssh_key) = f.checked()?;
+        let azure_bot = f.azure_bot.as_ref().map(AzureBot::checked).transpose()?;
         if self.git.iter().any(|g| g.name.eq_ignore_ascii_case(&name)) {
             return Err(format!("There's already a git identity called {name}"));
         }
@@ -392,7 +399,7 @@ impl Accounts {
         }
         let dir = paths.root().join("git").join(&id);
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let g = GitIdentity { id, name, user_name, email, ssh_key, dir: dir.to_string_lossy().into_owned() };
+        let g = GitIdentity { id, name, user_name, email, ssh_key, dir: dir.to_string_lossy().into_owned(), azure_bot };
         self.git.push(g.clone());
         Ok(g)
     }
@@ -400,11 +407,12 @@ impl Accounts {
     /// Change a git identity's fields (its id and GitHub login stay).
     pub fn edit_git(&mut self, id: &str, f: &GitFields) -> Result<(), String> {
         let (name, user_name, email, ssh_key) = f.checked()?;
+        let azure_bot = f.azure_bot.as_ref().map(AzureBot::checked).transpose()?;
         if self.git.iter().any(|g| g.id != id && g.name.eq_ignore_ascii_case(&name)) {
             return Err(format!("There's already a git identity called {name}"));
         }
         let g = self.git.iter_mut().find(|g| g.id == id).ok_or("No such git identity")?;
-        (g.name, g.user_name, g.email, g.ssh_key) = (name, user_name, email, ssh_key);
+        (g.name, g.user_name, g.email, g.ssh_key, g.azure_bot) = (name, user_name, email, ssh_key, azure_bot);
         Ok(())
     }
 
@@ -523,6 +531,9 @@ impl GitService {
                 None
             }
             GitService::AzureDevOps => {
+                if let Some(bot) = &g.azure_bot {
+                    return bot.logged_in(g).then(|| format!("Bot {}", bot.client_id));
+                }
                 let text = std::fs::read_to_string(Path::new(&dir).join("azureProfile.json")).ok()?;
                 // (`az` writes it with a byte order mark.)
                 let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
@@ -551,15 +562,16 @@ pub fn git_env(g: &GitIdentity, logging_in: bool) -> Vec<(String, String)> {
     // user.email` says who commits too.
     let mut config: Vec<(String, String)> = vec![("user.name".into(), g.user_name.clone()), ("user.email".into(), g.email.clone())];
     for s in GitService::ALL {
+        let isolated_bot = s == GitService::AzureDevOps && g.azure_bot.is_some();
         let logged_in = s.login(g).is_some();
-        if logging_in || logged_in {
+        if logging_in || logged_in || isolated_bot {
             let (var, dir) = s.dir(g);
             if logging_in {
                 let _ = std::fs::create_dir_all(&dir);
             }
             env.push((var.into(), dir));
         }
-        if logged_in {
+        if logged_in || isolated_bot {
             let (hosts, helper) = s.helpers();
             for host in hosts {
                 // (An empty helper clears the ones before it.)
@@ -567,6 +579,10 @@ pub fn git_env(g: &GitIdentity, logging_in: bool) -> Vec<(String, String)> {
                 config.push((format!("credential.{host}.helper"), helper.clone()));
             }
         }
+    }
+    if g.azure_bot.is_some() {
+        // An inherited personal PAT otherwise takes precedence in DevOps CLI.
+        env.push(("AZURE_DEVOPS_EXT_PAT".into(), String::new()));
     }
     env.push(("GIT_CONFIG_COUNT".into(), config.len().to_string()));
     for (i, (k, v)) in config.into_iter().enumerate() {
@@ -788,7 +804,7 @@ mod tests {
     fn git_identities_their_projects_and_environment() {
         let t = TempDir::new("git-ids");
         let paths = Paths::new(t.path().join("pw"));
-        let f = |name: &str, email: &str, key: &str| GitFields { name: name.into(), user_name: "Sam Doe".into(), email: email.into(), ssh_key: key.into() };
+        let f = |name: &str, email: &str, key: &str| GitFields { name: name.into(), user_name: "Sam Doe".into(), email: email.into(), ssh_key: key.into(), azure_bot: None };
         let mut a = Accounts::default();
         let work = a.add_git(&paths, &f("Work", "sam@work.example", "")).unwrap();
         assert_eq!(work.id, "git-work");
@@ -873,7 +889,7 @@ mod tests {
         let t = TempDir::new("git-azure");
         let paths = Paths::new(t.path().join("pw"));
         let mut a = Accounts::default();
-        let fields = GitFields { name: "Work".into(), user_name: "Sam Doe".into(), email: "sam@work.example".into(), ssh_key: String::new() };
+        let fields = GitFields { name: "Work".into(), user_name: "Sam Doe".into(), email: "sam@work.example".into(), ssh_key: String::new(), azure_bot: None };
         let g = a.add_git(&paths, &fields).unwrap();
         let azure = Path::new(&g.dir).join("azure");
         std::fs::create_dir_all(&azure).unwrap();
