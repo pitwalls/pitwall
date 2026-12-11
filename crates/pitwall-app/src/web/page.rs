@@ -86,6 +86,7 @@ pub struct WebPage {
     page_url: String,
     /// Embedded self-contained HTML (no address bar or profile).
     artifact: bool,
+    media_port: Option<u16>,
     title: String,
     loading: bool,
     can_back: bool,
@@ -265,6 +266,7 @@ impl WebPage {
             error: None,
             page_url: kept.url.clone(),
             artifact: false,
+            media_port: None,
             title: String::new(),
             loading: false,
             can_back: false,
@@ -298,6 +300,16 @@ impl WebPage {
         let mut page = Self::new(id, &kept, None, cx);
         page.artifact = true;
         page.page_url = crate::tiles::html::document_url(html, scripts);
+        page
+    }
+
+    /// The file viewer's host-generated player. No browser chrome, accounts or
+    /// external navigation; its owner retains the file stream for this page.
+    pub fn new_media(id: &str, url: &str, port: u16, cx: &mut Context<Self>) -> Self {
+        let kept = WebTile { url: url.into(), ext: Some("file-media".into()), ..Default::default() };
+        let mut page = Self::new(id, &kept, None, cx);
+        page.artifact = true;
+        page.media_port = Some(port);
         page
     }
 
@@ -450,7 +462,9 @@ impl WebPage {
     }
 
     fn policy(&self) -> Policy {
-        if self.artifact {
+        if let Some(port) = self.media_port {
+            Policy::Media(port)
+        } else if self.artifact {
             Policy::Artifact
         } else if self.agent.is_some() {
             Policy::Local
@@ -462,6 +476,7 @@ impl WebPage {
     /// Where its cookies and storage are.
     fn data_dir(&self, cx: &mut App) -> std::path::PathBuf {
         match (self.policy(), &self.ext) {
+            (Policy::Media(_), _) => ext_store(&data_root(cx), "file-media"),
             (Policy::Artifact, _) => ext_store(&data_root(cx), self.ext.as_deref().unwrap_or("html-artifacts")),
             (Policy::Local, _) => preview::data_dir(&data_root(cx), &self.project),
             (Policy::Web, Some(ext)) => ext_store(&data_root(cx), ext),
@@ -615,6 +630,12 @@ impl WebPage {
         let here = window.window_handle().window_id();
         let on = self.artifact || enabled(cx);
         let mut repaint = false;
+        if self.media_port.is_some() && placed.is_none() && self.view_window == Some(here) {
+            self.view = None;
+            self.view_window = None;
+            self.stage = Stage::default();
+            return false;
+        }
         // Drawn here now, its view in another window: moved along.
         if placed.is_some() && self.view.is_some() && self.view_window != Some(here) {
             let moved = self.view.as_mut().is_some_and(|v| v.reparent(window));
@@ -860,7 +881,7 @@ impl WebPage {
                 )
                 .into_any_element()
             }
-            (None, Some(e)) => calm(if self.artifact { "Can’t render this artifact".into() } else { format!("Can't open {}", host(&self.page_url)) }, e.clone(), t)
+            (None, Some(e)) => calm(if self.media_port.is_some() { "Can’t preview this media".into() } else if self.artifact { "Can’t render this artifact".into() } else { format!("Can't open {}", host(&self.page_url)) }, e.clone(), t)
                 .child(crate::kit::small_btn(SharedString::from(format!("web-retry-{id}")), "Try again", t).on_click(cx.listener(|p, _, _, cx| p.reload(cx))))
                 .into_any_element(),
             (None, None) if self.page_url.is_empty() => {
@@ -910,7 +931,7 @@ impl WebPage {
             .flex_col()
             .bg(t.surface)
             .child(outside)
-            .child(self.bar(t, cx))
+            .when(self.media_port.is_none(), |d| d.child(self.bar(t, cx)))
             .children(self.note.clone().or(self.profile_note.clone()).map(|n| {
                 div()
                     .flex_none()

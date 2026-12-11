@@ -21,6 +21,7 @@ pub mod drag;
 pub mod column;
 pub mod file_link;
 pub mod image_view;
+mod media;
 
 
 pub mod logic;
