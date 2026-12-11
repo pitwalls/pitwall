@@ -521,7 +521,7 @@ mod tests {
     }
 
     fn git(id: &str) -> GitIdentity {
-        GitIdentity { id: id.into(), name: id.into(), user_name: "S".into(), email: "s@x.example".into(), ssh_key: None, dir: "/g".into() }
+        GitIdentity { id: id.into(), name: id.into(), user_name: "S".into(), email: "s@x.example".into(), ssh_key: None, dir: "/g".into(), azure_bot: None }
     }
 
     /// Accounts with two of each, a profile "Work", and two connections.

@@ -309,3 +309,42 @@ help, tool results). Stored ids, folders (`webview/profile-<id>`) and
 `ui.json` `webTiles[id].profile` stay; `show_web`'s answer carries
 `browserAccount`, and `profile` (the same value) as an alias for older
 readers.
+
+
+## Azure certificate bot identities
+
+In Settings → Accounts, add or edit a Git identity and select **Azure:
+certificate bot**. Enter the Microsoft Entra tenant ID, application/client ID
+and the path to its PEM certificate. Only these identifiers and the file path
+are stored in `git[].azureBot`; Pitwall does not read, copy or import the
+certificate's contents. Old identities without `azureBot` keep their current
+interactive login behavior.
+
+Select that Git identity in the profile's Git slot. Choose **Log in with
+certificate** on the identity's Accounts row. This opens an explicit native
+terminal task running `az login --service-principal --username <client>
+--tenant <tenant> --certificate <path> --allow-no-subscriptions --output none`,
+with literal arguments and that identity's own `AZURE_CONFIG_DIR`. The Azure CLI
+reads the certificate. Existing agents need restarting to take the identity.
+
+**Test Azure login** opens a read-only Azure DevOps token check in that same
+isolated environment. It prints tenant, token type and expiry, never the access
+token. This checks authentication only; it does not test organization/project
+permissions or list pull requests. Azure DevOps CLI service-principal support
+is separate from Azure CLI authentication; use the supported DevOps REST API
+for bot operations when the `az devops` command does not support them.
+
+Certificate bot profiles apply to local agents. A selected bot identity on a
+remote provider is refused; certificates and login folders are not transferred.
+
+A bot profile requires a cached service principal whose client and tenant match
+its configured IDs. Missing, human or different-bot logins stop new launches
+and restarts with a setup message. An explicit certificate login task can start
+before that cache exists. A refused restart leaves the old process running.
+The bot's Azure config folder and Azure DevOps Git credential helper are always
+selected, and inherited `AZURE_DEVOPS_EXT_PAT` is cleared for the process. The
+user's own Azure login and global Git author settings are not changed. The
+profile is a launch configuration, not a security sandbox against an agent
+explicitly accessing other credentials on the machine.
+
+Reference: [Azure CLI service principal certificate authentication](https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-service-principal).

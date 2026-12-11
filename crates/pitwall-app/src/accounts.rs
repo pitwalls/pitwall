@@ -600,7 +600,7 @@ fn rows(cx: &App, all: bool) -> Vec<SlotRow> {
     }
     if !m.list.git.is_empty() || all {
         let mut choices = vec![(accounts::DEFAULT.to_string(), "Your git setup".to_string())];
-        choices.extend(m.list.git.iter().map(|g| (g.id.clone(), g.name.clone())));
+        choices.extend(m.list.git.iter().map(|g| (g.id.clone(), if g.azure_bot.is_some() { format!("{} · Azure bot", g.name) } else { g.name.clone() })));
         out.push(SlotRow { slot: accounts::GIT.into(), label: "Git identity".into(), choices });
     }
     let web = m.of_kind(accounts::WEB);
@@ -694,20 +694,27 @@ impl AccountsModel {
 
 /// A terminal with git identity `id`'s folders in the home folder where
 /// `service`'s CLI logs in (in the browser).
-pub fn git_login_request(id: &str, service: GitService) -> pitwall_core::model::CreateAgentRequest {
-    let what = match service {
-        GitService::GitHub => "github",
-        GitService::AzureDevOps => "azure",
+pub fn git_login_request(g: &GitIdentity, service: GitService, test: bool) -> Result<pitwall_core::model::CreateAgentRequest, String> {
+    let what = match service { GitService::GitHub => "github", GitService::AzureDevOps => "azure" };
+    let argv = match (service, &g.azure_bot, test) {
+        (GitService::AzureDevOps, Some(bot), true) => {
+            accounts::azure::validate_launch(g, None)?;
+            Some(bot.test_argv())
+        }
+        (GitService::AzureDevOps, Some(bot), false) => Some(bot.login_argv()?),
+        (_, _, true) => return Err("This identity has no Azure certificate bot configured.".into()),
+        _ => None,
     };
-    pitwall_core::model::CreateAgentRequest {
-        name: format!("{what}-{}", id.trim_start_matches("git-")),
+    Ok(pitwall_core::model::CreateAgentRequest {
+        name: format!("{what}-{}{}", g.id.trim_start_matches("git-"), if test { "-test" } else { "" }),
         kind: pitwall_core::kind::CUSTOM.into(),
-        custom_command: Some(service.login_command().into()),
-        command_argv: None,
+        // Explicit argv bypasses shell parsing; the certificate path stays one argument.
+        custom_command: Some(if argv.is_some() { "az" } else { service.login_command() }.into()),
+        command_argv: argv,
         project_path: pitwall_core::paths::home().to_string_lossy().into_owned(),
-        git_identity: Some(id.into()),
+        git_identity: Some(g.id.clone()),
         ..Default::default()
-    }
+    })
 }
 
 /// The user's own `user.name` (what a new git identity starts from).
@@ -747,6 +754,25 @@ pub fn folder_of(cx: &mut App, kind: &str, id: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn azure_bot_terminal_uses_literal_argv_and_test_prints_only_metadata() {
+        let t=pitwall_core::testing::TempDir::new("azure-bot-terminal");
+        let cert=t.path().join("certificate with spaces.pem");std::fs::write(&cert,"test fixture").unwrap();
+        let mut list=Accounts::default();
+        let g=list.add_git(&Paths::new(t.path().join("pw")),&GitFields {name:"Bot".into(),user_name:"Bot".into(),email:"bot@example.com".into(),azure_bot:Some(accounts::AzureBot {tenant_id:"11111111-1111-1111-1111-111111111111".into(),client_id:"22222222-2222-2222-2222-222222222222".into(),certificate:cert.to_string_lossy().into_owned()}),..Default::default()}).unwrap();
+        let req=git_login_request(&g,GitService::AzureDevOps,false).unwrap();
+        assert_eq!(req.git_identity.as_deref(),Some(g.id.as_str()));
+        assert!(req.command_argv.as_ref().unwrap().contains(&cert.to_string_lossy().into_owned()));
+        assert_eq!(req.custom_command.as_deref(),Some("az"));
+        assert!(git_login_request(&g,GitService::AzureDevOps,true).is_err());
+        let b=g.azure_bot.as_ref().unwrap();let dir=std::path::Path::new(&g.dir).join("azure");std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("azureProfile.json"),serde_json::json!({"subscriptions":[{"tenantId":b.tenant_id,"user":{"name":b.client_id,"type":"servicePrincipal"}}]}).to_string()).unwrap();
+        let argv=git_login_request(&g,GitService::AzureDevOps,true).unwrap().command_argv.unwrap();
+        assert_eq!(&argv[..3],["az","account","get-access-token"]);
+        assert!(!argv.iter().any(|s|s=="accessToken"));
+        assert!(git_login_request(&g,GitService::GitHub,false).unwrap().command_argv.is_none(),"ordinary GitHub login retains its flow");
+    }
 
     /// The sidebar grouped by account files a project's terminals under its
     /// tool's account, never under its browser account.

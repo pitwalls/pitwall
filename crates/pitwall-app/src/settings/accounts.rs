@@ -24,7 +24,7 @@ use gpui::{div, prelude::*, px, Context, Div, Entity, SharedString, Subscription
 use super::view::{SettingsEvent, SettingsView};
 use super::widgets::Ui;
 use crate::accounts::{self as acc, AccountsModel};
-use pitwall_core::accounts::{GitFields, GitIdentity, GitService};
+use pitwall_core::accounts::{AzureBot, GitFields, GitIdentity, GitService};
 use crate::kit::Ellipsis as _;
 use crate::kit::HoverText as _;
 use crate::kit::{BtnKind, InputEvent, SegItem, TextInput};
@@ -68,6 +68,10 @@ struct GitForm {
     user_name: Entity<TextInput>,
     email: Entity<TextInput>,
     ssh_key: Entity<TextInput>,
+    azure_bot: bool,
+    azure_tenant: Entity<TextInput>,
+    azure_client: Entity<TextInput>,
+    azure_certificate: Entity<TextInput>,
     error: Option<String>,
 }
 
@@ -172,8 +176,12 @@ impl SettingsView {
         let user_name = cx.new(|cx| TextInput::new(cx, g.map(|g| g.user_name.as_str()).unwrap_or(&own), "Your Name"));
         let email = cx.new(|cx| TextInput::new(cx, g.map(|g| g.email.as_str()).unwrap_or(""), "you@company.com"));
         let ssh_key = cx.new(|cx| TextInput::new(cx, g.and_then(|g| g.ssh_key.as_deref()).unwrap_or(""), "Optional: ~/.ssh/id_ed25519_work").mono());
+        let bot = g.and_then(|g| g.azure_bot.as_ref());
+        let azure_tenant = cx.new(|cx| TextInput::new(cx, bot.map(|b| b.tenant_id.as_str()).unwrap_or(""), "Tenant ID (UUID)").mono());
+        let azure_client = cx.new(|cx| TextInput::new(cx, bot.map(|b| b.client_id.as_str()).unwrap_or(""), "Application/client ID (UUID)").mono());
+        let azure_certificate = cx.new(|cx| TextInput::new(cx, bot.map(|b| b.certificate.as_str()).unwrap_or(""), "~/.agent-certificates/bot.pem").mono());
         let mut subs = Vec::new();
-        for input in [&name, &user_name, &email, &ssh_key] {
+        for input in [&name, &user_name, &email, &ssh_key, &azure_tenant, &azure_client, &azure_certificate] {
             subs.push(cx.subscribe(input, |v, _, e: &InputEvent, cx| match e {
                 InputEvent::Submit => v.save_git(cx),
                 InputEvent::Cancel => {
@@ -190,7 +198,7 @@ impl SettingsView {
             }));
         }
         self.accounts._subs.extend(subs);
-        self.accounts.git_form = Some(GitForm { id: g.map(|g| g.id.clone()), name, user_name, email, ssh_key, error: None });
+        self.accounts.git_form = Some(GitForm { id: g.map(|g| g.id.clone()), name, user_name, email, ssh_key, azure_bot: bot.is_some(), azure_tenant, azure_client, azure_certificate, error: None });
         cx.notify();
     }
 
@@ -203,6 +211,11 @@ impl SettingsView {
             user_name: f.user_name.read(cx).text().to_string(),
             email: f.email.read(cx).text().to_string(),
             ssh_key: f.ssh_key.read(cx).text().to_string(),
+            azure_bot: f.azure_bot.then(|| AzureBot {
+                tenant_id: f.azure_tenant.read(cx).text().to_string(),
+                client_id: f.azure_client.read(cx).text().to_string(),
+                certificate: f.azure_certificate.read(cx).text().to_string(),
+            }),
         };
         let id = f.id.clone();
         let model = acc::model(cx);
@@ -229,8 +242,17 @@ impl SettingsView {
 
     /// Open a terminal where git identity `id` logs in to `service`.
     fn git_log_in(&mut self, id: &str, service: GitService, cx: &mut Context<Self>) {
+        self.git_identity_terminal(id, service, false, cx);
+    }
+
+    fn git_identity_terminal(&mut self, id: &str, service: GitService, test: bool, cx: &mut Context<Self>) {
         let Some(engine) = cx.try_global::<super::SettingsHost>().and_then(|h| h.engine.clone()) else { return };
-        let req = acc::git_login_request(id, service);
+        let model = acc::model(cx);
+        let Some(g) = model.read(cx).list.git_identity(id).cloned() else { return };
+        let req = match acc::git_login_request(&g, service, test) {
+            Ok(req) => req,
+            Err(e) => { self.accounts.error = Some(e); cx.notify(); return; }
+        };
         self.accounts.busy = true;
         let task = cx.background_executor().spawn(async move { pitwall_core::engine::lifecycle::create(&engine, req) });
         cx.spawn(async move |this, cx| {
@@ -307,6 +329,16 @@ impl SettingsView {
             .child(row("Commit name", f.user_name.clone()))
             .child(row("Commit email", f.email.clone()))
             .child(row("SSH key", f.ssh_key.clone()))
+            .child(div().flex().flex_wrap().gap(px(6.))
+                .child(crate::kit::text_button("azure-interactive", "Azure: personal login", if !f.azure_bot { BtnKind::Primary } else { BtnKind::Small }, false, t)
+                    .on_click(cx.listener(|v, _, _, cx| { if let Some(f) = &mut v.accounts.git_form { f.azure_bot = false; f.error = None; } cx.notify(); })))
+                .child(crate::kit::text_button("azure-certificate", "Azure: certificate bot", if f.azure_bot { BtnKind::Primary } else { BtnKind::Small }, false, t)
+                    .on_click(cx.listener(|v, _, _, cx| { if let Some(f) = &mut v.accounts.git_form { f.azure_bot = true; f.error = None; } cx.notify(); }))))
+            .when(f.azure_bot, |d| d.child(div().flex().flex_col().min_w_0().gap(px(6.))
+                .child(crate::kit::muted("Tenant ID", t)).child(f.azure_tenant.clone())
+                .child(crate::kit::muted("Application / client ID", t)).child(f.azure_client.clone())
+                .child(crate::kit::muted("PEM certificate file", t)).child(f.azure_certificate.clone())
+                .child(crate::kit::hint("Only the certificate path is stored. Azure CLI reads the file when you log in. This identity uses its own Azure folder; a missing or different bot login blocks agent launch instead of using your personal Azure login.", t))))
             .child(crate::kit::hint(
                 "Agents and terminals get GIT_AUTHOR_* and GIT_COMMITTER_*, and with a key GIT_SSH_COMMAND. Log it in to GitHub or Azure DevOps from its row: then they get that login's GH_CONFIG_DIR or AZURE_CONFIG_DIR too, and HTTPS pushes there use it.",
                 t,
@@ -397,13 +429,17 @@ impl SettingsView {
                     None => format!("{}: not logged in", service.label()),
                 };
                 let id = g.id.clone();
-                let label = if login.is_some() { "Log in again" } else { "Log in" };
+                let bot = service == GitService::AzureDevOps && g.azure_bot.is_some();
+                let label = if bot { "Log in with certificate" } else if login.is_some() { "Log in again" } else { "Log in" };
+                let test_id = g.id.clone();
+                let test_disabled = busy || login.is_none();
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
                     .min_w_0()
-                    .child(line(format!("git-{}-{key}", service.label()), text, false))
+                    .flex_wrap()
+                    .child(line(format!("git-{}-{key}", service.label()), text, false).flex_1().flex_basis(px(180.)))
                     .child(
                         div()
                             .id(gpui::ElementId::Name(format!("git-login-{}-{key}", service.label()).into()))
@@ -413,6 +449,9 @@ impl SettingsView {
                             .when(!busy, |d| d.cursor_pointer().hover_text(t.text, |s| s.underline()).on_click(cx.listener(move |v, _, _, cx| v.git_log_in(&id, service, cx))))
                             .child(label),
                     )
+                    .when(bot, |d| d.child(crate::kit::text_button(gpui::ElementId::Name(format!("git-azure-test-{key}").into()), "Test Azure login", BtnKind::Small, test_disabled, t)
+                        .tooltip(crate::kit::tooltip("Read-only Azure DevOps token check. Prints tenant and expiry, never the token. Does not test organization permissions."))
+                        .on_click(cx.listener(move |v, _, _, cx| v.git_identity_terminal(&test_id, GitService::AzureDevOps, true, cx)))))
             })
             .collect();
         let dot = if any_login { t.green } else { t.text_4 };
@@ -1026,4 +1065,46 @@ fn until(ms: u64) -> String {
 pub fn observe(cx: &mut Context<SettingsView>) -> Subscription {
     let m: Entity<AccountsModel> = acc::model(cx);
     cx.observe(&m, |_, _, cx| cx.notify())
+}
+
+#[cfg(test)]
+mod azure_bot_tests {
+    use super::*;
+    use gpui::{AppContext, Render, TestAppContext, Window};
+    use pitwall_core::{paths::Paths, testing::TempDir};
+
+    struct Preview(Entity<SettingsView>);
+    impl Render for Preview {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let ui=Ui::new(crate::theme::theme(cx).clone());
+            self.0.update(cx,|v,cx|div().w_full().child(v.git_form(&ui,cx)))
+        }
+    }
+    #[gpui::test]
+    fn azure_bot_form_saves_metadata_and_retains_validation_errors(cx: &mut TestAppContext) {
+        let t=TempDir::new("azure-bot-form");let paths=Paths::new(t.path().join("pitwall"));
+        let g=cx.update(|cx| {
+            cx.set_global(crate::theme::Theme::dark());crate::kit::init(cx);crate::ui_state::init(None,cx);crate::extensions::init(None,cx);
+            let model=acc::model(cx);model.update(cx,|m,cx| {m.set_paths(paths);m.add_git(&GitFields {name:"Build bot".into(),user_name:"Build bot".into(),email:"bot@example.com".into(),..Default::default()},cx).unwrap()})
+        });
+        let (view,cx)=cx.add_window_view(|_,cx| {let settings=cx.new(|cx|SettingsView::new(false,cx));settings.update(cx,|v,cx|v.open_git_form(Some(&g),cx));Preview(settings)});
+        cx.simulate_resize(gpui::size(px(600.),px(900.)));
+        let cert=t.path().join("fixture.pem");std::fs::write(&cert,"fake certificate fixture").unwrap();
+        view.update(cx,|v,cx|v.0.update(cx,|v,cx| {
+            let f=v.accounts.git_form.as_mut().unwrap();f.azure_bot=true;
+            f.azure_tenant.update(cx,|i,cx|i.set_text("11111111-1111-1111-1111-111111111111",cx));
+            f.azure_client.update(cx,|i,cx|i.set_text("bad client id",cx));
+            f.azure_certificate.update(cx,|i,cx|i.set_text(cert.to_string_lossy(),cx));
+            v.save_git(cx);assert!(v.accounts.git_form.as_ref().unwrap().error.as_ref().unwrap().contains("application/client"));
+            v.accounts.git_form.as_ref().unwrap().azure_client.update(cx,|i,cx|i.set_text("22222222-2222-2222-2222-222222222222",cx));
+        }));
+        cx.update(|w,_|w.refresh());cx.run_until_parked();
+        view.update(cx,|v,cx|v.0.update(cx,|v,cx|v.save_git(cx)));
+        let saved=cx.update(|_,cx|acc::model(cx).read(cx).list.git_identity(&g.id).cloned().unwrap());
+        assert_eq!(saved.azure_bot.as_ref().unwrap().certificate,cert.to_string_lossy());
+        assert!(acc::git_login_request(&saved,GitService::AzureDevOps,false).unwrap().command_argv.is_some());
+        assert!(acc::git_login_request(&saved,GitService::AzureDevOps,true).is_err(),"test needs the matching login first");
+        let raw=std::fs::read_to_string(t.path().join("pitwall/accounts.json")).unwrap();
+        assert!(!raw.contains("fake certificate fixture"));
+    }
 }

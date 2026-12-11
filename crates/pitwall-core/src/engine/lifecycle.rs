@@ -76,13 +76,15 @@ fn account_env(engine: &Engine, provider: &dyn Provider, kind: &str, account: Op
 /// git identity `asked` (`crate::accounts::git_env`): the one asked for,
 /// else the folder's or project's. One asked for by id is a terminal where
 /// it logs in: all its services' folders. Local processes only.
-fn git_identity_env(engine: &Engine, provider: &dyn Provider, cwd: &str, project: &str, asked: Option<&str>) -> Vec<(String, String)> {
-    if !provider.caps().local_process {
-        return vec![];
-    }
+fn git_identity_env(engine: &Engine, provider: &dyn Provider, cwd: &str, project: &str, asked: Option<&str>, argv: Option<&[String]>) -> Result<Vec<(String, String)>, String> {
     let accounts = crate::accounts::Accounts::load(engine.paths());
     let logging_in = asked.is_some_and(|a| a != crate::accounts::DEFAULT);
-    accounts.resolve_git(cwd, project, asked).map(|g| crate::accounts::git_env(g, logging_in)).unwrap_or_default()
+    let Some(g) = accounts.resolve_git(cwd, project, asked) else { return Ok(vec![]) };
+    if !provider.caps().local_process {
+        return if g.azure_bot.is_some() { Err("Azure certificate bot profiles require a local agent. The certificate and login folder are not available on this machine.".into()) } else { Ok(vec![]) };
+    }
+    crate::accounts::azure::validate_launch(g, argv)?;
+    Ok(crate::accounts::git_env(g, logging_in))
 }
 
 /// Before a launch with the kind's worktree flag: the name to pass, and what
@@ -161,6 +163,10 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
     }
     let form = provider.create_form(&machine.id)?;
     let options = form.values(&req.options)?;
+    if !form.folder && !provider.caps().local_process {
+        // Platform-created sessions have no later local launch environment.
+        git_identity_env(core, &*provider, &req.project_path, &req.project_path, req.git_identity.as_deref(), req.command_argv.as_deref())?;
+    }
     if !form.folder {
         return create_on_platform(core, provider, &machine, &req, &options);
     }
@@ -218,7 +224,7 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
     };
     let mut env = env;
     env.extend(account_env(core, &*provider, &kind.id, account.as_deref())?);
-    env.extend(git_identity_env(core, &*provider, &cwd, &project, req.git_identity.as_deref()));
+    env.extend(git_identity_env(core, &*provider, &cwd, &project, req.git_identity.as_deref(), req.command_argv.as_deref())?);
     env.extend(core.tool_update_env());
     let new_id = uuid::Uuid::new_v4().to_string();
     env.extend(core.extension_env(&cwd, &project, &name, &new_id));
@@ -559,6 +565,7 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
             rec.name
         ));
     }
+    let git_env = git_identity_env(core, &*provider, &rec.cwd, &rec.project, rec.git_identity.as_deref(), rec.command_argv.as_deref())?;
     if old.as_ref().is_some_and(|h| !h.ended()) {
         end(Some(&provider), &loc, old.as_ref());
     }
@@ -569,7 +576,7 @@ fn restart_now(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
     let (mut kind, mut env, _) = engineer_launch(core, rec.engineer, kind)?;
     kind.new_args.extend(rules_args(core, &*provider, &kind, &rec.id));
     env.extend(account_env(core, &*provider, &rec.kind, rec.account.as_deref())?);
-    env.extend(git_identity_env(core, &*provider, &rec.cwd, &rec.project, rec.git_identity.as_deref()));
+    env.extend(git_env);
     env.extend(core.tool_update_env());
     env.extend(core.extension_env(&rec.cwd, &rec.project, &rec.name, &rec.id));
     if provider.caps().local_process { core.local_https_env(&rec.cwd, &rec.project, &mut env)?; }
@@ -961,7 +968,7 @@ mod tests {
         h.provider.set_caps(ProviderCaps { local_process: true, ..crate::testing::FakeProvider::local_like() });
         let dir = TempDir::new("git-proj");
         let project = dir.path().to_string_lossy().into_owned();
-        let fields = |name: &str, email: &str| GitFields { name: name.into(), user_name: "Sam Doe".into(), email: email.into(), ssh_key: String::new() };
+        let fields = |name: &str, email: &str| GitFields { name: name.into(), user_name: "Sam Doe".into(), email: email.into(), ssh_key: String::new(), azure_bot: None };
         let mut acc = Accounts::default();
         let work = acc.add_git(h.engine.paths(), &fields("Work", "sam@work.example")).unwrap();
         let home = acc.add_git(h.engine.paths(), &fields("Home", "sam@home.example")).unwrap();
@@ -1174,7 +1181,7 @@ mod tests {
         let mut acc = crate::accounts::Accounts::load(h.engine.paths());
         let claude = h.engine.kinds().find("claude").unwrap();
         let work = acc.add(h.engine.paths(), &claude, "Work", None).unwrap();
-        let fields = crate::accounts::GitFields { name: "Work".into(), user_name: "Sam".into(), email: "sam@work.example".into(), ssh_key: String::new() };
+        let fields = crate::accounts::GitFields { name: "Work".into(), user_name: "Sam".into(), email: "sam@work.example".into(), ssh_key: String::new(), azure_bot: None };
         let git = acc.add_git(h.engine.paths(), &fields).unwrap();
         let p = acc.add_profile("Work").unwrap();
         acc.set_profile_pick(&p.id, "claude", Some(&work.id)).unwrap();
@@ -1187,6 +1194,35 @@ mod tests {
         let get = |k: &str| env.iter().rev().find(|(x, _)| x == k).map(|(_, v)| v.clone());
         assert_eq!(get("CLAUDE_CONFIG_DIR").as_deref(), Some(work.dir.as_str()));
         assert_eq!(get("GIT_AUTHOR_EMAIL").as_deref(), Some("sam@work.example"));
+    }
+
+    #[test]
+    fn azure_bot_profile_blocks_missing_login_and_preserves_a_running_agent_on_refused_restart() {
+        use crate::accounts::{Accounts, AzureBot, GitFields};
+        let h=Harness::new(vec![]);
+        h.provider.set_caps(ProviderCaps { local_process:true, ..crate::testing::FakeProvider::local_like() });
+        let t=TempDir::new("azure-bot-profile-launch");let project=t.path().to_string_lossy().into_owned();
+        let cert=t.path().join("fixture.pem");std::fs::write(&cert,"test fixture").unwrap();
+        let mut list=Accounts::default();
+        let g=list.add_git(h.engine.paths(),&GitFields {name:"Bot".into(),user_name:"Build bot".into(),email:"bot@example.com".into(),azure_bot:Some(AzureBot {tenant_id:"11111111-1111-1111-1111-111111111111".into(),client_id:"22222222-2222-2222-2222-222222222222".into(),certificate:cert.to_string_lossy().into_owned()}),..Default::default()}).unwrap();
+        let p=list.add_profile("Bot work").unwrap();list.set_profile_pick(&p.id,crate::accounts::GIT,Some(&g.id)).unwrap();list.set_project_profile(&project,Some(&p.id)).unwrap();list.save(h.engine.paths()).unwrap();
+        assert!(create(&h.engine,req("shell",&project,false)).unwrap_err().contains("Azure bot login required"));
+        assert!(h.provider.launched().is_empty());
+        h.provider.set_caps(ProviderCaps { local_process:false, ..crate::testing::FakeProvider::local_like() });
+        assert!(create(&h.engine,CreateAgentRequest {git_identity:Some(g.id.clone()),..req("shell",&project,false)}).unwrap_err().contains("require a local agent"));
+        h.provider.set_caps(ProviderCaps { local_process:true, ..crate::testing::FakeProvider::local_like() });
+        // An explicitly selected identity also cannot bypass the check.
+        assert!(create(&h.engine,CreateAgentRequest {git_identity:Some(g.id.clone()),..req("shell",&project,false)}).is_err());
+        let dir=std::path::Path::new(&g.dir).join("azure");std::fs::create_dir_all(&dir).unwrap();
+        let bot=g.azure_bot.as_ref().unwrap();let cache=dir.join("azureProfile.json");
+        std::fs::write(&cache,serde_json::json!({"subscriptions":[{"tenantId":bot.tenant_id,"user":{"name":bot.client_id,"type":"servicePrincipal"}}]}).to_string()).unwrap();
+        let agent=create(&h.engine,req("shell",&project,false)).unwrap();
+        assert!(h.provider.launched()[0].env.iter().any(|(k,v)|k=="AZURE_CONFIG_DIR"&&v==&dir.to_string_lossy()));
+        let ctl=h.provider.ctl(&agent.id).unwrap();assert!(ctl.running());
+        std::fs::remove_file(cache).unwrap();
+        assert!(restart(&h.engine,&agent.id,None).unwrap_err().contains("Azure bot login required"));
+        assert!(ctl.running(),"failed authentication validation must not kill the existing process");
+        assert_eq!(h.provider.launched().len(),1);
     }
 
     fn wait_until(f: impl Fn() -> bool) -> bool {
