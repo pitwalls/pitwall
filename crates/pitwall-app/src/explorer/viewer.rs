@@ -445,6 +445,15 @@ pub fn image_format(path: &str) -> Option<gpui::ImageFormat> {
     })
 }
 
+struct MediaPlayer {
+    _stream: super::media::Stream,
+    page: Entity<crate::web::page::WebPage>,
+}
+struct MediaDoc {
+    path: String,
+    result: Result<MediaPlayer, String>,
+}
+
 pub struct Viewer {
     source: Arc<dyn Source>,
     store: Entity<AgentStore>,
@@ -468,6 +477,9 @@ pub struct Viewer {
     tabs: Vec<String>,
     active: Option<String>,
     docs: HashMap<String, Doc>,
+    media: Option<MediaDoc>,
+    media_window: Option<gpui::WindowId>,
+    media_generation: u64,
     target: Option<Target>,
     nonce: u64,
     copied: bool,
@@ -615,6 +627,9 @@ impl Viewer {
             tabs: Vec::new(),
             active: None,
             docs: HashMap::new(),
+            media: None,
+            media_window: None,
+            media_generation: 0,
             target: None,
             nonce: 0,
             copied: false,
@@ -1004,6 +1019,7 @@ impl Viewer {
     /// offer the newer text when it differs).
     fn read(&mut self, path: &str, large: bool, quiet: bool, cx: &mut Context<Self>) {
         if !quiet {
+            if self.media.as_ref().is_some_and(|m| m.path == path) { self.media = None; }
             let d = self.docs.entry(path.to_string()).or_default();
             d.error = None;
             d.loading = true;
@@ -3325,6 +3341,17 @@ impl Viewer {
         let source = v.kind == ContentKind::Image && self.as_text(&active, cx);
         match v.kind {
             ContentKind::Binary if is_pdf(&active) => self.pdf_body(&active, &v, here, t, cx),
+            ContentKind::Binary if super::media::format(&active).is_some() => {
+                let mut body = div().flex_1().min_h_0().min_w_0().flex().flex_col();
+                body = match self.media.as_ref().map(|m| &m.result) {
+                    Some(Ok(player)) => body.child(player.page.clone()),
+                    Some(Err(e)) => body.child(center(t).child(format!("Couldn't preview this media: {e}"))),
+                    None => body.child(center(t).child("Media previews are available for files on this computer.")),
+                };
+                body.when_some(here, |d, here| d.child(div().flex_none().p(px(8.)).child(
+                    small_btn("ex-media-open", "Open in default app", t).on_click(cx.listener(move |_, _, _, cx| crate::platform::files::open_in_default_app(cx, &here)))
+                ))).into_any_element()
+            }
             ContentKind::Binary => {
                 let what = if image_format(&active).is_some() {
                     format!("An image of {}, larger than {}: not shown here", size_label(v.size), size_label(pitwall_core::explorer::MAX_IMAGE))
@@ -3797,6 +3824,47 @@ fn tooltip_text(text: String) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView
     move |_, cx| tooltip_view(text.clone(), cx)
 }
 
+impl Viewer {
+    fn sync_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.active.as_ref().and_then(|path| {
+            let doc = self.docs.get(path)?;
+            (doc.error.is_none() && doc.view.as_ref()?.kind == ContentKind::Binary && super::media::format(path).is_some())
+                .then(|| doc.local.clone()).flatten().map(|local| (path.clone(), local))
+        });
+        if self.media.as_ref().map(|m| &m.path) != wanted.as_ref().map(|(p, _)| p) {
+            self.media = wanted.map(|(path, local)| {
+                let result = super::media::Stream::open(&local).map(|stream| {
+                    let id = format!("file-media-{}", uuid::Uuid::new_v4());
+                    let page = cx.new(|cx| crate::web::page::WebPage::new_media(&id, &stream.url, stream.port, cx));
+                    MediaPlayer { _stream: stream, page }
+                });
+                MediaDoc { path, result }
+            });
+        }
+        let page = self.media.as_ref().and_then(|m| m.result.as_ref().ok().map(|p| p.page.clone()));
+        let Some(page) = page else { return };
+        let host = crate::web::page::Host { window: window.window_handle(), focus: self.focus.clone(), kind: crate::web::page::HostKind::Tile };
+        page.update(cx, |p, cx| p.set_host(host, window, cx));
+        let here = window.window_handle().window_id();
+        if self.media_window != Some(here) {
+            self.media_window = Some(here);
+            self.media_generation = self.media_generation.wrapping_add(1);
+            let generation = self.media_generation;
+            let me = cx.entity().downgrade();
+            window.on_frame_drawn(move |window, cx| me.update(cx, |this, cx| {
+                if this.media_window != Some(here) || this.media_generation != generation { return false; }
+                let page = this.media.as_ref().and_then(|m| m.result.as_ref().ok().map(|p| p.page.clone()));
+                let Some(page) = page else { this.media_window = None; return false };
+                let placed = page.read(cx).slot().and_then(|h| crate::preview::placed(window.rendered_hitboxes(), window.rendered_tooltip_bounds(), h));
+                let dragging = cx.has_active_drag();
+                page.update(cx, |p, cx| p.frame(placed, dragging, window, cx));
+                if placed.is_none() { this.media = None; this.media_window = None; return false; }
+                true
+            }).unwrap_or(false));
+        }
+    }
+}
+
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::theme(cx).clone();
@@ -3806,6 +3874,7 @@ impl Render for Viewer {
         let a = self.agent(cx);
         let root = self.root(cx);
         self.sync_preview(root.as_deref(), cx);
+        self.sync_media(window, cx);
         self.ensure_code(cx);
         self.sync_svg(cx);
         self.dpr = window.scale_factor();

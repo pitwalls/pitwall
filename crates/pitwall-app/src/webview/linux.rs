@@ -430,7 +430,7 @@ unsafe extern "C" fn on_decide_policy(view: P, decision: P, kind: c_int, data: P
             NAVIGATION_ACTION | NEW_WINDOW_ACTION => {
                 let action = (api.webkit_navigation_policy_decision_get_navigation_action)(decision);
                 let uri = string((api.webkit_uri_request_get_uri)((api.webkit_navigation_action_get_request)(action)));
-                if i.policy == Policy::Artifact && !stays(i.policy, &uri) {
+                if matches!(i.policy, Policy::Artifact | Policy::Media(_)) && !stays(i.policy, &uri) {
                     (api.webkit_policy_decision_ignore)(decision);
                     return 1;
                 }
