@@ -1,6 +1,6 @@
 ---
 name: pitwall
-description: "Set up and manage Pitwall, the desktop app that runs and watches coding agents: list, add, stop, restart, remove and rename agents; queue prompts; arrange spaces and windows; manage projects and rules; read what agents changed; wait for an agent to finish; change settings; diagnose an agent's status. Use when the user asks you to do any of that in Pitwall, or to coordinate other agents running in it. Requires the `pitwall` CLI and a running Pitwall app."
+description: "Set up and manage Pitwall, the desktop app that runs and watches coding agents: list, add, stop, restart, remove and rename agents; queue prompts; arrange spaces and windows; manage projects, profiles, Git identities and rules; read what agents changed; wait for an agent to finish; change settings; diagnose an agent's status. Use when the user asks you to do any of that in Pitwall, or to coordinate other agents running in it. Requires the `pitwall` CLI and a running Pitwall app."
 ---
 
 # Pitwall
@@ -42,7 +42,7 @@ you pass. The command waits (up to ~2 minutes). Denied or unanswered → exit
 3, nothing changed. Don't retry a denial unless the user asks, and don't try
 to work around it. Read-only commands never ask.
 
-Asks the user: `agent stop`, `agent restart`, `agent remove` (also with
+Asks the user: `account git create|azure-bot|azure-login`, `agent stop`, `agent restart`, `agent remove` (also with
 `--worktree`), `rules apply --main-checkout`, `rules import file|git`,
 `rules set delete`, `session add --start`, `agent new --machine` (creates on
 an agw VM), and `settings set|reset` of an `approval` setting. Everything
@@ -339,6 +339,124 @@ ask again unless the user asks.
 pitwall project add ~/code/api             # Pitwall's project list (sidebar)
 pitwall project remove ~/code/api          # off the list; never deletes files
 ```
+
+## Accounts and profiles
+
+A profile bundles account picks. Git identities and Azure certificate bot setup
+can be created through the CLI; ordinary tool/browser sign-ins still use Accounts.
+Start with `account list`, `profile list` and `project accounts <folder>`.
+Use the returned IDs and slot names, not guessed labels. A tool login, git
+identity, browser account and extension connection are different slots.
+
+```bash
+pitwall account list
+pitwall profile list
+pitwall project accounts ~/code/api
+pitwall profile create Work
+pitwall profile set Work codex codex-work       # use an ID returned by account list
+pitwall profile set Work git git-work
+pitwall profile set Work browser web-work
+pitwall project profile ~/code/api Work         # asks in Pitwall; nothing restarts
+pitwall project accounts ~/code/api             # verify the effective result
+```
+
+The IDs above are examples. Create a profile only if it does not already
+exist. Configure only the slots the user asked for; an omitted slot keeps
+its default. `profile rename <profile> <name>` renames it; `profile delete
+<profile>` asks and keeps its accounts and projects' effective picks.
+
+**Missing tool/browser accounts or interactive sign-ins:** open
+`pitwall open --settings accounts` so the user can add the tool or browser
+login and complete its sign-in there. Git identities and Azure certificate
+bots have the CLI flow below. Then
+list again and continue with the returned IDs. A configured account in the
+list is not proof that it is authenticated. Browser accounts start signed
+out; the user signs in inside a page using that account. Git commit name
+and email are separate from GitHub/Azure authentication. Never read login
+files, cookies, tokens or private SSH keys to do this, and never request a
+password in chat.
+
+**Inheritance and overrides:** a project's own pick wins over its profile,
+which wins over the slot's default. Read `project accounts` before and
+after assigning a profile: an existing project override remains in effect.
+When the user wants that slot to follow the profile, drop just its override:
+
+```bash
+pitwall project pick ~/code/api codex inherit   # asks; removes the project's override
+pitwall project accounts ~/code/api
+```
+
+`default` explicitly selects the slot's default; `inherit` removes a pick.
+`none` disables an extension connection and is not valid for a tool, git
+identity or browser account. `project profile <folder> none` removes the
+profile assignment when requested.
+
+**Extension connections:** configure the server, API key and permissions in
+Extensions using `extension status` and its `next` step below. New profiles
+already inherit the extension's default connection. Only when the user wants
+an override, use an existing connection ID from `account list`, for example
+`profile set Work ext:agention ext-agention-work`. Do not duplicate the
+extension's setup in the profile or create an override just because several
+connections exist.
+
+**Approvals and verification:** project profile/pick changes ask in Pitwall;
+editing a profile's picks asks when projects use it. An unused profile's
+creation, rename and initial picks do not ask. Native approval is the
+confirmation for that change; do not try to approve it or retry a denial.
+Afterward read the effective project accounts. Report `stillRunning` from
+project change responses; edits to a profile list the projects using it but
+also leave running agents alone. Restarting can refresh git or extension
+variables; it does not move an existing agent to another tool login. That
+uses Pitwall's Run on account action, or a new agent with `--account` when
+requested. Do not restart, move or re-login agents unless the user asks.
+Profiles and account selection do not grant permissions to an agent.
+
+
+### Azure certificate bots
+
+Discover with `pitwall account list`, then `pitwall account git status <id>`.
+Ask for the bot's display/commit name, commit email, tenant ID, application/client
+ID and **certificate file path** if the user has not supplied them. These are
+metadata; never ask for PEM contents, private keys, passwords or tokens in chat.
+If the certificate has not been provisioned, tell the operator to obtain it
+through their organization's approved process. Do not download/read/import it
+or provision Azure roles on their behalf as part of Pitwall setup.
+
+```bash
+# Create only when it is missing; metadata and bot configuration share one approval.
+pitwall account git create "Work bot" --user-name "Work bot" --email bot@example.com --tenant-id <tenant-uuid> --client-id <application-uuid> --certificate /absolute/path/bot.pem
+# Or configure a Git identity discovered above (preserves commit name/email/SSH key).
+pitwall account git azure-bot <identity-id> --tenant-id <tenant-uuid> --client-id <application-uuid> --certificate /absolute/path/bot.pem
+pitwall account git status <identity-id>
+pitwall account git azure-login <identity-id> --where replace
+# The operator finishes any private prompts in the native terminal. Never capture its screen/input.
+pitwall account git status <identity-id>
+pitwall account git azure-test <identity-id>
+pitwall profile set <profile-id> git <identity-id>
+pitwall project accounts /absolute/project/path
+```
+
+`azure-login` asks before executing, opens a readable terminal in place of your
+own slot by default, and returns the created task ID/placement, not login output.
+`--of <agent>` can name another visible anchor when the user requests it. A
+returned task is **not** proof of login. If placement or persistence failed but
+an ID was returned, find that task; do not retry and create a second login.
+
+After the operator acts, status `ready-to-test` means only that the cached
+principal and tenant match. `azure-test` makes a fixed read-only Azure DevOps
+resource token request in that identity's Azure folder; it returns tenant,
+expiry and token type, never the token or raw stdout/stderr. It verifies
+**authentication only**, not organization/project permissions or PR access.
+Do not claim PR access without a separately authorized read-only API check.
+
+Assign the identity to the requested profile and project using the existing
+profile commands, respecting project overrides. Do not restart any existing
+agent unless requested. Report what is configured, what was authenticated,
+and which running agents still need restarting. This setup creates no Azure
+identity and grants no Azure roles; it configures an already provisioned local
+certificate bot. `needs-certificate` or `needs-login` is an operator step, not a
+reason to fall back to a personal Azure login or edit `accounts.json` by hand.
+
 
 ## Rules (rulesync)
 

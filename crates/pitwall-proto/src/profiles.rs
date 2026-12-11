@@ -144,3 +144,71 @@ pub struct ProjectAccounts {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub still_running: Vec<String>,
 }
+
+
+/// Non-secret certificate bot metadata; the certificate itself stays on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AzureBotConfig {
+    pub tenant_id: String,
+    pub client_id: String,
+    pub certificate: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitIdentityCreate {
+    pub name: String,
+    pub user_name: String,
+    pub email: String,
+    #[serde(default)]
+    pub azure_bot: Option<AzureBotConfig>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitIdentityRef { pub identity: String }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitAzureBotSet {
+    pub identity: String,
+    pub azure_bot: AzureBotConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitIdentityLogin {
+    pub identity: String,
+    #[serde(default)]
+    pub of: Option<String>,
+    #[serde(default)]
+    pub place: Option<crate::ViewerPlace>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GitIdentityStatus {
+    pub id: String,
+    pub name: String,
+    pub user_name: String,
+    pub email: String,
+    pub azure_config_dir: String,
+    pub azure_bot: Option<AzureBotConfig>,
+    pub certificate_present: bool,
+    pub cached_login_matches: bool,
+    /// needs-certificate, needs-login, ready-to-test, or git-ready.
+    pub state: String,
+    pub next: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GitIdentityTested {
+    pub id: String,
+    pub authenticated: bool,
+    pub tenant: String,
+    pub expires_on: String,
+    pub token_type: String,
+    pub text: String,
+}

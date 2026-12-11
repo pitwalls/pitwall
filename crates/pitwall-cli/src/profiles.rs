@@ -13,7 +13,7 @@ use serde_json::Value;
 use pitwall_client::{Client, Error};
 use pitwall_proto::{caps, method, AccountsView, ProfilePick, ProfileRef, ProfileSave, ProfileView, ProjectAccounts, ProjectPath, ProjectPick, ProjectProfile};
 
-use crate::args::{AccountCmd, ProfileCmd, ProjectCmd};
+use crate::args::{AccountCmd, GitAccountCmd, ProfileCmd, ProjectCmd};
 use crate::render::table;
 use crate::Output;
 
@@ -58,7 +58,37 @@ pub fn account_cmd(cmd: &AccountCmd, c: &mut Client) -> Result<Output, Error> {
             let v: AccountsView = call(c, method::ACCOUNTS_LIST, Value::Null)?;
             Ok(out(&v, accounts(&v)))
         }
+        AccountCmd::Git(cmd) => git_account_cmd(cmd, c),
     }
+}
+
+fn git_account_cmd(cmd: &GitAccountCmd, c: &mut Client) -> Result<Output, Error> {
+    use pitwall_proto::{AzureBotConfig, GitAzureBotSet, GitIdentityCreate, GitIdentityLogin, GitIdentityRef, GitIdentityStatus, GitIdentityTested, TerminalOpened, ViewerPlace};
+    let certificate = |p: &Path| folder(&p.to_string_lossy());
+    let status = |v: GitIdentityStatus| out(&v, format!("{} ({}) · {}\n{}\n", v.name, v.id, v.state, v.next));
+    Ok(match cmd {
+        GitAccountCmd::Create { name, user_name, email, azure } => {
+            let azure_bot = match (&azure.tenant_id, &azure.client_id, &azure.certificate) {
+                (Some(tenant_id), Some(client_id), Some(path)) => Some(AzureBotConfig { tenant_id: tenant_id.clone(), client_id: client_id.clone(), certificate: certificate(path) }),
+                _ => None,
+            };
+            status(call(c, method::GIT_IDENTITY_CREATE, GitIdentityCreate { name: name.clone(), user_name: user_name.clone(), email: email.clone(), azure_bot })?)
+        }
+        GitAccountCmd::Status { identity } => status(call(c, method::GIT_IDENTITY_STATUS, GitIdentityRef { identity: identity.clone() })?),
+        GitAccountCmd::AzureBot { identity, tenant_id, client_id, certificate: path } => status(call(c, method::GIT_AZURE_BOT_SET, GitAzureBotSet { identity: identity.clone(), azure_bot: AzureBotConfig { tenant_id: tenant_id.clone(), client_id: client_id.clone(), certificate: certificate(path) } })?),
+        GitAccountCmd::AzureLogin { identity, of, place } => {
+            let v: TerminalOpened = call(c, method::GIT_AZURE_LOGIN, GitIdentityLogin { identity: identity.clone(), of: of.clone(), place: place.as_deref().and_then(ViewerPlace::parse) })?;
+            let mut result = out(&v, v.text.clone());
+            if v.persistence_error.is_some() || v.placement_error.is_some() {
+                result.failed = Some(pitwall_proto::ErrorBody::new(pitwall_proto::code::OTHER, v.text.clone()));
+            }
+            result
+        }
+        GitAccountCmd::AzureTest { identity } => {
+            let v: GitIdentityTested = call(c, method::GIT_AZURE_TEST, GitIdentityRef { identity: identity.clone() })?;
+            out(&v, format!("{}\n",v.text))
+        }
+    })
 }
 
 pub fn profile_cmd(cmd: &ProfileCmd, c: &mut Client) -> Result<Output, Error> {

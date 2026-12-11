@@ -162,6 +162,13 @@ pub struct GitFields {
 }
 
 impl GitFields {
+    /// Check metadata before asking for approval; creates no folder and reads no certificate.
+    pub fn validate(&self) -> Result<(), String> {
+        self.checked()?;
+        self.azure_bot.as_ref().map(AzureBot::checked).transpose()?;
+        Ok(())
+    }
+
     /// Trimmed and checked: (name, user name, email, SSH key).
     fn checked(&self) -> Result<(String, String, String, Option<String>), String> {
         let (name, user, email, key) = (self.name.trim(), self.user_name.trim(), self.email.trim(), self.ssh_key.trim());

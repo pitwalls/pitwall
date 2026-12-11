@@ -55,8 +55,8 @@ pub enum Command {
     /// project's agents launch with (its profile and picks).
     #[command(subcommand)]
     Project(ProjectCmd),
-    /// Accounts: tools' logins, browser accounts, git identities and
-    /// extension connections (made in Pitwall's Settings).
+    /// Accounts: tool/browser logins, Git identities and extension connections;
+    /// discover them and set up Azure certificate bot identities.
     #[command(subcommand)]
     Account(AccountCmd),
     /// Profiles: named bundles of accounts ("Work", "Personal") a project
@@ -668,6 +668,56 @@ pub enum AccountCmd {
     /// Every account, browser account, git identity and extension
     /// connection, and the profiles.
     List,
+    /// Create and configure Git identities and their Azure certificate bot login.
+    #[command(subcommand)]
+    Git(GitAccountCmd),
+}
+
+#[derive(Debug, Clone, Args, PartialEq)]
+pub struct AzureBotArgs {
+    #[arg(long, requires_all = ["client_id", "certificate"])]
+    pub tenant_id: Option<String>,
+    #[arg(long, requires_all = ["tenant_id", "certificate"])]
+    pub client_id: Option<String>,
+    /// Existing PEM file path. Never certificate contents or a password.
+    #[arg(long, requires_all = ["tenant_id", "client_id"])]
+    pub certificate: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand, PartialEq)]
+pub enum GitAccountCmd {
+    /// Add a Git identity (asks in Pitwall); optional Azure flags configure a bot in the same approval.
+    Create {
+        name: String,
+        #[arg(long)]
+        user_name: String,
+        #[arg(long)]
+        email: String,
+        #[command(flatten)]
+        azure: AzureBotArgs,
+    },
+    /// Its certificate metadata, cached login state and next setup step. Never credentials.
+    Status { identity: String },
+    /// Configure a certificate bot on an existing Git identity (asks in Pitwall).
+    AzureBot {
+        identity: String,
+        #[arg(long)]
+        tenant_id: String,
+        #[arg(long)]
+        client_id: String,
+        #[arg(long)]
+        certificate: PathBuf,
+    },
+    /// Open the bot's certificate login in an operator terminal (asks in Pitwall).
+    AzureLogin {
+        identity: String,
+        #[arg(long)]
+        of: Option<String>,
+        #[arg(long = "where", value_parser = ["right", "left", "above", "below", "replace", "window"])]
+        place: Option<String>,
+    },
+    /// Read-only Azure DevOps token test; returns tenant and expiry, never a token.
+    AzureTest { identity: String },
 }
 
 #[derive(Debug, Subcommand, PartialEq)]
@@ -1658,5 +1708,30 @@ mod tests {
     fn clap_is_consistent() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
+    }
+}
+
+
+#[cfg(test)]
+mod azure_bot_cli_tests {
+    use super::*;
+    fn parse(args:&[&str])->Result<Cli,clap::Error>{Cli::try_parse_from([&["pitwall"],args].concat())}
+    #[test]
+    fn azure_metadata_flags_are_all_or_none_and_secrets_are_not_arguments(){
+        let base=["account","git","create","Bot","--user-name","Bot","--email","bot@example.com"];
+        assert!(parse(&base).is_ok());
+        for flags in [vec!["--tenant-id","tenant"],vec!["--client-id","client"],vec!["--certificate","cert.pem"],vec!["--password","secret"],vec!["--certificate-contents","secret"]] {
+            assert!(parse(&[base.as_slice(),flags.as_slice()].concat()).is_err());
+        }
+        let args=[base.as_slice(),&["--tenant-id","tenant","--client-id","client","--certificate","/tmp/certificate with spaces.pem"]].concat();
+        assert!(matches!(parse(&args).unwrap().command,Command::Account(AccountCmd::Git(GitAccountCmd::Create {azure:AzureBotArgs {certificate:Some(_),..},..}))));
+        assert!(parse(&["account","git","azure-bot","git-bot","--tenant-id","tenant","--client-id","client","--certificate","file.pem"]).is_ok());
+    }
+    #[test]
+    fn azure_login_placement_and_read_only_probe_have_distinct_commands(){
+        assert!(matches!(parse(&["account","git","azure-login","git-bot","--where","replace","--of","engineer"]).unwrap().command,Command::Account(AccountCmd::Git(GitAccountCmd::AzureLogin {place:Some(_),..}))));
+        assert!(parse(&["account","git","azure-login","git-bot","--where","invalid"]).is_err());
+        assert!(parse(&["account","git","azure-test","git-bot"]).is_ok());
+        assert!(parse(&["account","git","azure-test","git-bot","--resource","arbitrary"]).is_err());
     }
 }

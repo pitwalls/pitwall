@@ -348,3 +348,27 @@ profile is a launch configuration, not a security sandbox against an agent
 explicitly accessing other credentials on the machine.
 
 Reference: [Azure CLI service principal certificate authentication](https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-service-principal).
+
+
+### Race Engineer and CLI setup
+
+`account git create` creates a commit identity, optionally with all three Azure
+bot metadata flags (`--tenant-id`, `--client-id`, `--certificate`), in one approval.
+`account git azure-bot` configures an existing identity without replacing its
+commit identity or SSH key. Both reload accounts after approval so unrelated
+changes survive; configuring an identity changed during approval is refused.
+
+`account git status` returns non-secret metadata, the dedicated Azure folder,
+certificate presence, whether the cached principal matches, and a next step.
+`account git azure-login` asks before opening a native operator terminal using
+the same literal argv as Settings. The default placement replaces the caller's
+slot; `--of` and `--where` select a visible target. Placement/persistence errors
+retain the created ID so the caller does not launch a duplicate command.
+
+`account git azure-test` runs the fixed read-only token metadata query with a
+20-second timeout and the identity's isolated environment. Only validated tenant,
+expiry and token-type fields are returned; unexpected output and stderr are
+withheld. This proves authentication, not organization/project authorization.
+Extensions cannot call any of these credential setup methods. Race Engineer's
+bundled instructions cover discovery, operator steps, profile binding and
+verification without reading credentials or restarting agents automatically.
