@@ -82,7 +82,7 @@ These work with every command.
 - [`queue`](#queue): Prompts queued for agents (sent when they are free)
 - [`space`](#space): Spaces (tabs of agents) and the windows they are in
 - [`project`](#project): Pitwall's project list (folders in the sidebar), and what each project's agents launch with (its profile and picks)
-- [`account`](#account): Accounts: tools' logins, browser accounts, git identities and extension connections (made in Pitwall's Settings)
+- [`account`](#account): Accounts: tool/browser logins, Git identities and extension connections; discover them and set up Azure certificate bot identities
 - [`profile`](#profile): Profiles: named bundles of accounts ("Work", "Personal") a project picks: a tool account each, a git identity, a browser account and a connection per extension
 - [`rules`](#rules): Rule sets (rulesync) for agents and projects
 - [`review`](#review): What agents changed (read-only)
@@ -682,7 +682,7 @@ pitwall project pick [OPTIONS] <PATH> <SLOT> <VALUE>
 
 ## account
 
-Accounts: tools' logins, browser accounts, git identities and extension connections (made in Pitwall's Settings).
+Accounts: tool/browser logins, Git identities and extension connections; discover them and set up Azure certificate bot identities.
 
 ### account list
 
@@ -691,6 +691,85 @@ Every account, browser account, git identity and extension connection, and the p
 ```bash
 pitwall account list [OPTIONS]
 ```
+
+### account git create
+
+Add a Git identity (asks in Pitwall); optional Azure flags configure a bot in the same approval.
+
+```bash
+pitwall account git create [OPTIONS] --user-name <USER_NAME> --email <EMAIL> <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+| Option | |
+|---|---|
+| `--user-name <USER_NAME>` | Required. |
+| `--email <EMAIL>` | Required. |
+| `--tenant-id <TENANT_ID>` |  |
+| `--client-id <CLIENT_ID>` |  |
+| `--certificate <CERTIFICATE>` | Existing PEM file path. Never certificate contents or a password. |
+
+### account git status
+
+Its certificate metadata, cached login state and next setup step. Never credentials.
+
+```bash
+pitwall account git status [OPTIONS] <IDENTITY>
+```
+
+| Argument | |
+|---|---|
+| `IDENTITY` |  |
+
+### account git azure-bot
+
+Configure a certificate bot on an existing Git identity (asks in Pitwall).
+
+```bash
+pitwall account git azure-bot [OPTIONS] --tenant-id <TENANT_ID> --client-id <CLIENT_ID> --certificate <CERTIFICATE> <IDENTITY>
+```
+
+| Argument | |
+|---|---|
+| `IDENTITY` |  |
+
+| Option | |
+|---|---|
+| `--tenant-id <TENANT_ID>` | Required. |
+| `--client-id <CLIENT_ID>` | Required. |
+| `--certificate <CERTIFICATE>` | Required. |
+
+### account git azure-login
+
+Open the bot's certificate login in an operator terminal (asks in Pitwall).
+
+```bash
+pitwall account git azure-login [OPTIONS] <IDENTITY>
+```
+
+| Argument | |
+|---|---|
+| `IDENTITY` |  |
+
+| Option | |
+|---|---|
+| `--of <OF>` |  |
+| `--where <PLACE>` |  |
+
+### account git azure-test
+
+Read-only Azure DevOps token test; returns tenant and expiry, never a token.
+
+```bash
+pitwall account git azure-test [OPTIONS] <IDENTITY>
+```
+
+| Argument | |
+|---|---|
+| `IDENTITY` |  |
 
 
 ## profile

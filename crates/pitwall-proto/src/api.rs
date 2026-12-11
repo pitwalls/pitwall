@@ -94,6 +94,12 @@ pub mod method {
     // Accounts and profiles (docs/spec/profiles.md; crate::profiles).
     /// → [`AccountsView`](crate::AccountsView)
     pub const ACCOUNTS_LIST: &str = "accounts.list";
+    /// Git identities: create/configure (approved), discover, operator login and redacted test.
+    pub const GIT_IDENTITY_CREATE: &str = "account.git.create";
+    pub const GIT_IDENTITY_STATUS: &str = "account.git.status";
+    pub const GIT_AZURE_BOT_SET: &str = "account.git.azureBot";
+    pub const GIT_AZURE_LOGIN: &str = "account.git.azureLogin";
+    pub const GIT_AZURE_TEST: &str = "account.git.azureTest";
     /// [`ProfileSave`](crate::ProfileSave) → [`ProfileView`](crate::ProfileView): make or rename one.
     pub const PROFILE_SAVE: &str = "profile.save";
     /// [`ProfilePick`](crate::ProfilePick) → `ProfileView` (asks when projects use it).

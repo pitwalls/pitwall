@@ -85,9 +85,7 @@ pub fn open(s: &Server, caller: &Caller, r: TerminalOpen) -> Result<Value, Error
             "Terminal".into()
         }
     });
-    let agent = lifecycle::create(
-        &s.engine,
-        CreateAgentRequest {
+    launch(s, CreateAgentRequest {
             name,
             kind: if direct { "custom" } else { "shell" }.into(),
             project_path: cwd,
@@ -96,9 +94,13 @@ pub fn open(s: &Server, caller: &Caller, r: TerminalOpen) -> Result<Value, Error
             custom_command: direct.then(|| r.argv[0].clone()),
             command_argv: direct.then_some(r.argv),
             ..Default::default()
-        },
-    )
-    .map_err(|e| ErrorBody::new(code::OTHER, e))?;
+        }, target, place)
+}
+
+/// Launch only after the calling handler has approved and revalidated its exact task.
+pub(crate) fn launch(s: &Server, request: CreateAgentRequest, target: pitwall_proto::TerminalTarget, place: ViewerPlace) -> Result<Value, ErrorBody> {
+    let backend = s.viewer.as_deref().ok_or_else(|| ErrorBody::new(code::UNSUPPORTED, "this Pitwall has no terminal windows"))?;
+    let agent = lifecycle::create(&s.engine, request).map_err(|e| ErrorBody::new(code::OTHER, e))?;
     let mut opened = TerminalOpened {
         proto: TERMINAL_PROTO,
         id: agent.id.clone(),

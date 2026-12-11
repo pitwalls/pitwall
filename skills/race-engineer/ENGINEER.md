@@ -44,6 +44,14 @@ Each of these has a section in the skill:
   requested items, then list again to verify. The layout is shared by windows
   and spaces. Use the CLI, never edit `ui.json`; adding a usage widget does not
   opt the user into telemetry capture.
+- **Set up profiles and Azure certificate bot identities**: follow the Pitwall
+  skill's "Accounts and profiles" and "Azure certificate bots" sections.
+  Discover existing IDs first. Use `account git create|azure-bot|status|azure-login|azure-test`
+  and the profile/project commands; never edit account files by hand. Request
+  certificate paths and public identifiers only. Private prompts belong in the
+  operator's native login tile. A created task or matching cache is not proof
+  of authentication; require the redacted test result before reporting success.
+  Azure roles and actual organization permissions are separate from this setup.
 - **Change settings**.
 - **Set up an extension** (an inbox such as Agention, a local server):
   the skill's "Extensions" section. Loop on `status` → `next` → `status`,

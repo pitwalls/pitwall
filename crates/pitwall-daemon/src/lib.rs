@@ -34,6 +34,7 @@ pub mod manage;
 pub mod methods;
 mod platform;
 pub mod profiles;
+mod git_accounts;
 pub mod server;
 pub mod settings;
 pub mod viewer;
