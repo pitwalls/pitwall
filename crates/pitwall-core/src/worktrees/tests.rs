@@ -160,9 +160,23 @@ fn a_real_repo_is_listed_attributed_diffed_merged_and_cleaned_up() {
     // Changes: against the merge-base with main, committed + uncommitted +
     // untracked, while main moved on — and no index is touched to read them.
     let sub_path = sub.path.clone();
+    let dirty = || has_changes(&h.engine, &p.id, &sub_path).unwrap();
+    assert!(!dirty());
+    let untracked = r.0.join(".claude/worktrees/sub/new-dir");
+    std::fs::create_dir(&untracked).unwrap();
+    assert!(!dirty(), "empty directories are not files");
+    std::fs::write(untracked.join("new.txt"), "new").unwrap();
+    assert!(dirty());
+    std::fs::remove_dir_all(untracked).unwrap();
+    std::fs::write(r.0.join(".claude/worktrees/sub/a.txt"), "edited").unwrap();
+    assert!(dirty());
+    r.git(&["-C", &sub_path, "restore", "a.txt"]);
+    assert!(!dirty());
     std::fs::write(r.0.join(".claude/worktrees/sub/b.txt"), "agent\n").unwrap();
     r.git(&["-C", &sub_path, "add", "b.txt"]);
+    assert!(dirty(), "staged only");
     r.git(&["-C", &sub_path, "commit", "-q", "-m", "agent"]);
+    assert!(dirty(), "commits ahead of main");
     std::fs::write(r.0.join(".claude/worktrees/sub/a.txt"), "1\n2\n").unwrap();
     std::fs::write(r.0.join(".claude/worktrees/sub/new.txt"), "n\n").unwrap();
     r.write("main-only.txt", "main\n");

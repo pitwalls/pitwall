@@ -135,6 +135,18 @@ impl<'a> Git<'a> {
         self.line(&["merge-base", a, b]).filter(|s| !s.is_empty())
     }
 
+    /// Same comparison as changes(), without rename detection, line counts
+    /// or reading untracked file contents. Exit 1 means a difference.
+    pub(crate) fn has_changes(&self, base: Option<&str>) -> Result<bool, String> {
+        let out = self.output(&["diff", "--quiet", "--no-renames", base.unwrap_or("HEAD"), "--"], &[], None)?;
+        match out.status {
+            1 => Ok(true),
+            0 => self.run(&["ls-files", "-z", "--others", "--directory", "--no-empty-directory", "--exclude-standard"])
+                .map(|paths| !paths.is_empty()),
+            _ => Err(out.stderr_text()),
+        }
+    }
+
     /// Everything that differs from `base` in the working tree, including
     /// commits the agent made and files it created but never added.
     pub fn changes(&self, base: Option<&str>) -> Result<Vec<FileChange>, String> {

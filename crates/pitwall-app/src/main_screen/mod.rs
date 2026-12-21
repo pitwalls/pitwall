@@ -482,7 +482,7 @@ pub struct MainScreen {
     auto_font: HashMap<String, f64>,
     /// The window's worktree list (sidebar chips and rows).
     wt: worktrees::WtState,
-    /// The window's one worktree list (shared with Review).
+    /// The engine's worktree list, shared with Review and other windows.
     wt_list_entity: Entity<wt_list::WorktreeList>,
     seen_task: Option<Task<()>>,
     last_selected: Option<String>,
@@ -546,7 +546,11 @@ impl MainScreen {
             cx.observe(&ui_store, |this, s, cx| {
                 let next = s.read(cx).state.clone();
                 if next != this.ui {
+                    let collapsed_changed = this.ui.collapsed != next.collapsed;
                     this.ui = next;
+                    if collapsed_changed {
+                        this.wt_priorities(cx);
+                    }
                     cx.notify();
                 }
             }),
@@ -666,6 +670,7 @@ impl MainScreen {
         if screen.ui.wall.iter().any(|w| w == &screen.label) {
             screen.route = Route::Wall;
         }
+        screen.wt_taken(cx);
         screen.agents_changed(cx);
         MainScreen::debug_open_engineer(window, cx);
         screen
@@ -769,6 +774,9 @@ impl MainScreen {
             return;
         }
         self.ui = next.clone();
+        if base.collapsed != next.collapsed {
+            self.wt_priorities(cx);
+        }
         cx.notify();
         store.update(cx, |s, cx| s.set(next, cx));
     }
