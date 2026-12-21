@@ -723,6 +723,13 @@ impl Target {
     }
 }
 
+/// Lightweight presence check for sidebar and Review folding.
+pub fn has_changes(engine: &Engine, project: &str, path: &str) -> Res<bool> {
+    let t = target(engine, project, path)?;
+    t.need(t.wt.caps.diff, "its folder is gone")?;
+    t.git().has_changes(t.base().as_deref())
+}
+
 /// Its changes against the merge-base with the project's current branch,
 /// including uncommitted and untracked files. Blocking.
 pub fn changes(engine: &Engine, project: &str, path: &str) -> Res<Vec<FileChange>> {

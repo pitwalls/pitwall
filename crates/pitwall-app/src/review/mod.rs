@@ -614,6 +614,9 @@ impl ReviewView {
             cx,
             move |e| ops::worktree_changes(e, &p, &path),
             move |this: &mut Self, res, cx| {
+                if let Ok(files) = &res {
+                    this.wt_list.update(cx, |l, cx| l.reviewed(key.clone(), r.wt.head, r.target, files, cx));
+                }
                 if this.wt_files.get(&key) != Some(&res) {
                     this.wt_files.insert(key.clone(), res);
                     this.fix_selection();

@@ -563,6 +563,16 @@ fn a_long_preview_scrolls(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn worktree_windows_share_one_live_scanner(cx: &mut TestAppContext) {
+    let h = Harness::new(vec![]);
+    cx.update(|cx| cx.set_global(crate::main_screen::EngineHandle(h.engine.clone())));
+    let (first, first_cx) = open(cx, &h);
+    let list = first.read_with(first_cx, |v, _| v.wt_list.clone());
+    let (second, second_cx) = open(cx, &h);
+    second.read_with(second_cx, |v, _| assert_eq!(list.entity_id(), v.wt_list.entity_id()));
+}
+
+#[gpui::test]
 fn worktrees_without_changes_fold_away(cx: &mut TestAppContext) {
     let r = Repo::new();
     r.write("a.txt", "1\n");

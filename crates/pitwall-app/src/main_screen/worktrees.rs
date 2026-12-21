@@ -2,7 +2,7 @@
 //! `WorktreeRows.tsx`, `RemoveWorktreeDialog.tsx`, `src/lib/useWorktrees.ts`;
 //! docs/spec/gpui inventory §2, §15, §18):
 //!
-//! - one worktree list per window, read only while some agent can have
+//! - one worktree list per engine, read only while some agent can have
 //!   worktrees (`caps.worktrees`): on first use, every 30 s, 1 s after the
 //!   agents' numbers settle, and forced (the engine's pace bypassed) when a
 //!   list is expanded;
@@ -10,19 +10,18 @@
 //!   chip; under a project, "1 other worktree" for those of no agent; each
 //!   expands into rows;
 //! - a row: branch (or "<name> (detached)"), "locked" / "gone" chips, the
-//!   diffstat (its changes read only while shown, every 15 s); a click opens
+//!   diffstat when available from Review; a click opens
 //!   Review on it, a right-click offers Review changes, Open terminal here
 //!   and Remove worktree… by its caps;
 //! - Remove worktree: `git worktree remove` without `--force`, after a
 //!   confirmation that says what is kept.
 
 use crate::kit::Ellipsis as _;
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::collections::HashSet;
 
 use gpui::{
     div, prelude::*, px, AnyElement, Context, IntoElement, MouseButton, MouseDownEvent,
-    SharedString, Task,
+    SharedString,
 };
 
 use pitwall_core::vcs::git::FileChange;
@@ -40,18 +39,6 @@ use crate::theme::{Theme, RADIUS_SM};
 use super::menu::MenuItem;
 use super::{MainScreen, Modal, Route, ScreenEvent};
 
-/// A shown worktree's changes are read this often (`useWorktreeFiles`).
-const FILES_EVERY: Duration = Duration::from_secs(15);
-
-/// One shown worktree's changes.
-#[derive(Default)]
-struct Files {
-    head: Option<String>,
-    files: Option<Vec<FileChange>>,
-    error: Option<String>,
-    loading: bool,
-}
-
 /// The window's worktree list and what the sidebar shows of it.
 #[derive(Default)]
 pub struct WtState {
@@ -59,9 +46,6 @@ pub struct WtState {
     pub projects: Worktrees,
     /// Expanded lists: agent ids, and [`others_key`] of project groups.
     open: HashSet<String>,
-    /// Changes of the rows shown, by worktree key.
-    files: HashMap<String, Files>,
-    files_poll: Option<Task<()>>,
 }
 
 /// Where a `.wt-chip` sits: under an agent row (30 px in), under a
@@ -172,11 +156,11 @@ impl MainScreen {
         });
     }
 
-    /// The window's list changed: take it and read the shown rows' changes.
+    /// The window's list changed: take it and update scan priorities.
     pub(super) fn wt_taken(&mut self, cx: &mut Context<Self>) {
         let list = self.wt_list_entity.read(cx).projects.clone();
         if self.wt.projects.set(list) {
-            self.wt_load_files(false, cx);
+            self.wt_priorities(cx);
         }
         cx.notify();
     }
@@ -188,15 +172,11 @@ impl MainScreen {
         let (list, files) = demo_list(&agents);
         self.wt.projects.set(list.clone());
         self.wt_list_entity.update(cx, |l, cx| l.set(list, cx));
-        for (key, f) in files {
-            self.wt.files.insert(
-                key,
-                Files {
-                    files: Some(f),
-                    ..Default::default()
-                },
-            );
-        }
+        self.wt_list_entity.update(cx, |l, cx| {
+            for (key, f) in files {
+                l.reviewed(key, None, None, &f, cx);
+            }
+        });
         if open {
             for g in self.sidebar_groups_for_wt(&agents) {
                 self.wt.open.insert(others_key(&g.0));
@@ -226,16 +206,18 @@ impl MainScreen {
     }
 
     fn wt_toggle(&mut self, key: String, cx: &mut Context<Self>) {
-        if self.wt.open.remove(&key) {
-            cx.notify();
-            return;
+        if !self.wt.open.remove(&key) {
+            self.wt.open.insert(key);
+            self.wt_list(true, cx);
         }
-        self.wt.open.insert(key);
-        // Expanding lists them again now, and their rows read their files
-        // anew (React mounts them fresh).
-        self.wt_list(true, cx);
-        self.wt_load_files(true, cx);
+        self.wt_priorities(cx);
         cx.notify();
+    }
+
+    pub(super) fn wt_priorities(&self, cx: &mut Context<Self>) {
+        let keys = self.wt_shown(cx).iter().map(WtRef::key).collect();
+        let owner = cx.weak_entity();
+        self.wt_list_entity.update(cx, |l, _| l.show(owner, keys));
     }
 
     /// The worktrees shown now (in expanded lists of visible groups).
@@ -265,67 +247,6 @@ impl MainScreen {
             .into_iter()
             .map(|g| (g.key, g.agents.into_iter().map(|a| a.id).collect()))
             .collect()
-    }
-
-    /// Read the changes of the rows shown: new ones, ones whose HEAD moved,
-    /// or all of them (`all`, the 15 s poll).
-    pub(super) fn wt_load_files(&mut self, all: bool, cx: &mut Context<Self>) {
-        let Some(engine) = self.engine.clone() else {
-            return;
-        };
-        let shown = self.wt_shown(cx);
-        if shown.is_empty() {
-            self.wt.files_poll = None;
-            return;
-        }
-        if self.wt.files_poll.is_none() {
-            self.wt.files_poll = Some(cx.spawn(async move |this, cx| loop {
-                cx.background_executor().timer(FILES_EVERY).await;
-                // Paused while no window shows (`document.hidden`).
-                crate::platform::visible::until_any_visible(cx).await;
-                if this.update(cx, |s, cx| s.wt_load_files(true, cx)).is_err() {
-                    break;
-                }
-            }));
-        }
-        for r in shown.into_iter().filter(|r| r.wt.caps.diff) {
-            let key = r.key();
-            let entry = self.wt.files.entry(key.clone()).or_default();
-            let fresh = entry.files.is_some() && entry.head == r.wt.head;
-            if entry.loading || (fresh && !all) {
-                continue;
-            }
-            entry.loading = true;
-            let head = r.wt.head.clone();
-            let (e, project, path) = (engine.clone(), r.project_id.clone(), r.wt.path.clone());
-            let task = cx
-                .background_executor()
-                .spawn(async move { ops::worktree_changes(&e, &project, &path) });
-            cx.spawn(async move |this, cx| {
-                let res = task.await;
-                let _ = this.update(cx, |s, cx| {
-                    let f = s.wt.files.entry(key).or_default();
-                    f.loading = false;
-                    f.head = head;
-                    match res {
-                        Ok(files) => {
-                            if f.files.as_ref() != Some(&files) {
-                                f.files = Some(files);
-                                cx.notify();
-                            }
-                            if f.error.take().is_some() {
-                                cx.notify();
-                            }
-                        }
-                        Err(e) => {
-                            f.error = Some(e);
-                            cx.notify();
-                        }
-                    }
-                });
-            })
-            .detach();
-        }
     }
 
     /// Open Review on a worktree (the Review module answers
@@ -519,13 +440,8 @@ impl MainScreen {
 
     fn wt_row(&self, r: &WtRef, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let key = r.key();
-        let f = self.wt.files.get(&key);
-        let error = f.and_then(|f| f.error.as_deref());
-        let totals = f.and_then(|f| f.files.as_ref()).map(|files| {
-            files
-                .iter()
-                .fold((0, 0), |(a, d), x| (a + x.added, d + x.removed))
-        });
+        let (totals, error) = self.wt_list_entity.read(cx).summary(&key);
+        let tip = row_tip(r, error);
         let (p, w) = (r.project_id.clone(), r.wt.path.clone());
         let menu_ref = r.clone();
         let bg = t.surface_3;
@@ -543,7 +459,7 @@ impl MainScreen {
             .text_color(t.text_2)
             .cursor_pointer()
             .hover_probed(move |s| s.bg(bg))
-            .tooltip(tooltip(row_tip(r, error)))
+            .tooltip(tooltip(tip))
             .on_click(cx.listener(move |this, _, _, cx| this.wt_review(p.clone(), w.clone(), cx)))
             .on_mouse_down(
                 MouseButton::Right,
