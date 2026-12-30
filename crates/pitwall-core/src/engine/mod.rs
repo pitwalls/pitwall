@@ -166,7 +166,7 @@ impl Engine {
                 // v1 records: every agent ran on this Mac.
                 let loc = rec.locator.get_or_insert_with(|| Locator::local(&rec.id)).clone();
                 let facts = engine.known_facts(&loc, &rec);
-                rec.engineer_parked &= rec.engineer && loc.provider == crate::provider::ProviderId::local();
+                rec.engineer_parked &= rec.engineer;
                 let mut agent = Agent::new(rec, None, now);
                 agent.facts = facts;
                 agent.connect = Some(connect::Connect::now());
