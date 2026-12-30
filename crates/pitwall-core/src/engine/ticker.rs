@@ -192,6 +192,7 @@ fn fold_with(a: &mut Agent, obs: Observation, now: u64, senders: &[String]) -> F
     let next = a.rec.queue.iter().position(|q| q.origin.as_ref().is_none_or(|o| senders.contains(&o.extension)));
     if let Some(at) = next.filter(|_| {
         !obs.exited
+            && !a.rec.engineer_parked
             && a.rec.auto_send
             && matches!(a.status, Status::Done | Status::Idle)
             && now.saturating_sub(a.status_since) >= AUTO_SEND_SETTLE_MS

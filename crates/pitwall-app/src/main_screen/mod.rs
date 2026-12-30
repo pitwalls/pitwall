@@ -29,7 +29,7 @@ mod commands;
 pub mod demo;
 mod dialogs;
 mod elsewhere;
-mod engineer;
+pub(crate) mod engineer;
 mod menu;
 mod next_up_chip;
 pub mod toolbar_items;
@@ -1458,6 +1458,10 @@ impl MainScreen {
     ) {
         match e {
             dialogs::DialogEvent::Close => self.close_modal(window, cx),
+            dialogs::DialogEvent::SetupAgentworks => {
+                self.close_modal(window, cx);
+                self.setup_agentworks(window, cx);
+            }
             dialogs::DialogEvent::Created(view) => {
                 self.close_modal(window, cx);
                 self.created(*view, window, cx);

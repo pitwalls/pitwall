@@ -385,6 +385,12 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// The same command-line tool used for discovery, when the provider
+    /// exposes one for machine administration. Never supplied by the caller.
+    fn platform_executable(&self) -> Result<String> {
+        Err(PwError::unsupported("This provider has no machine administration tool"))
+    }
+
     /// Machines this provider can run on (local: exactly one).
     fn machines(&self) -> Result<Vec<Machine>>;
     /// Kinds usable on a machine, with "installed" resolved there.

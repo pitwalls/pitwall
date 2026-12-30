@@ -165,6 +165,11 @@ impl Client {
         self.call_as(method::MACHINE_LIST, Value::Null)
     }
 
+    /// Agentworks provisioning and lifecycle. Mutations wait for approval.
+    pub fn machine_operation(&mut self, req: &proto::MachineOperation) -> Result<proto::MachineReport> {
+        self.call_as(method::MACHINE_OPERATE, req)
+    }
+
     /// How new agents are made on one machine (its form and choices).
     pub fn create_form(&mut self, req: &FormRequest) -> Result<CreateForm> {
         self.call_as(method::MACHINE_FORM, req)

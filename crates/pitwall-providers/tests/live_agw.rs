@@ -7,7 +7,7 @@
 //! Steps: describe (must be stopped) → `agw session start <session>` → attach
 //! (holder running `agw session attach <session>`) → screen status → type
 //! "pitwall live test" WITHOUT Enter (an agent harness: nothing is ever
-//! submitted), see it in the stream and the ssh capture, clear it (Ctrl-U,
+//! submitted), see it in the stream and the session capture, clear it (Ctrl-U,
 //! then backspaces if needed) → restart through the provider (stop, start,
 //! attach) → close the attachment and `remove` (the session keeps running)
 //! → `agw session stop <session>`. A guard stops it if anything fails after
@@ -132,7 +132,7 @@ fn live_agw_session() {
             host.write(&[0x7f; TEXT.len()]).unwrap();
             wait("cleared by backspaces", 5, || !screen(&host).contains(TEXT));
         }
-        let cleared = !screen(&host).contains(TEXT) && !p.capture(&loc).unwrap_or_default().contains(TEXT);
+        let cleared = !screen(&host).contains(TEXT) && !p.capture(&loc).expect("capture after clearing input").contains(TEXT);
         eprintln!("   cleared (stream and capture): {cleared}");
         assert!(in_stream && in_capture && cleared);
     } else {

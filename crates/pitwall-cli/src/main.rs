@@ -205,6 +205,32 @@ pub fn run(cmd: &Command, socket: &Path) -> Result<Output, Error> {
             let form = c.create_form(&FormRequest { provider, machine: machine.clone() })?;
             out(&form, render::form(&form))
         }
+        Command::Machine(cmd) => {
+            use pitwall_proto::MachineOperation as Op;
+            let op = match cmd.clone() {
+                MachineCmd::Preflight => Op::Preflight,
+                MachineCmd::Create { name, site, template, admin_template, accept_routes } => {
+                    Op::Create { name, site, template, admin_template, accept_routes }
+                }
+                MachineCmd::Verify { name } => Op::Verify { name },
+                MachineCmd::Start { name } => Op::Start { name },
+                MachineCmd::Stop { name } => Op::Stop { name },
+                MachineCmd::Backup { name } => Op::Backup { name },
+                MachineCmd::ImportHostKeys { name } => Op::ImportHostKeys { name },
+                MachineCmd::Recover { name } => Op::Recover { name },
+                MachineCmd::Reinit { name, accept_routes } => Op::Reinit { name, accept_routes },
+                MachineCmd::Delete { name, confirm } => Op::Delete { name, confirm },
+                MachineCmd::List | MachineCmd::Form { .. } => unreachable!("handled above"),
+            };
+            let report = c.machine_operation(&op)?;
+            let mut human = report.message.clone();
+            if let Some(choices) = &report.choices {
+                for (label, names) in [("Sites", &choices.sites), ("VM templates", &choices.templates), ("Admin templates", &choices.admin_templates)] {
+                    human.push_str(&format!("\n{label}: {}", if names.is_empty() { "none".into() } else { names.join(", ") }));
+                }
+            }
+            out(&report, human)
+        }
         Command::Session(SessionCmd::List { provider, machine }) => {
             let list = c.sessions(&SessionFilter { provider: provider.clone(), machine: machine.clone() })?;
             out(&list, render::sessions(&list))

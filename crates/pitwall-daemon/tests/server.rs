@@ -209,6 +209,20 @@ fn agents_machines_and_sessions() {
 }
 
 #[test]
+fn machine_operations_validate_on_the_server_and_never_fall_back_to_local() {
+    use pitwall_proto::{method, MachineOperation};
+    let w = world(Duration::from_secs(2));
+    let mut c = w.client();
+    let err = server_error(c.machine_operation(&MachineOperation::Preflight).unwrap_err());
+    assert_eq!(err.code, code::UNSUPPORTED, "this test server has no agw provider");
+    let err = server_error(c.machine_operation(&MachineOperation::Delete { name: "dev".into(), confirm: "old".into() }).unwrap_err());
+    assert_eq!(err.code, code::BAD_PARAMS);
+    let err = server_error(c.call(method::MACHINE_OPERATE, json!({"action":"start","name":"dev","cmd":"anything"})).unwrap_err());
+    assert_eq!(err.code, code::BAD_PARAMS);
+    assert!(w.approvals.pending().is_empty());
+}
+
+#[test]
 fn adding_a_session_needs_no_approval() {
     let w = world(Duration::from_millis(200));
     let mut c = w.client_as(agent_caller("a1", "api"));

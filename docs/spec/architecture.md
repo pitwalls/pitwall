@@ -162,7 +162,7 @@ pub trait Provider: Send + Sync {
     fn exec(&self, m: &MachineId) -> Result<Arc<dyn Exec>>;
     /// The folder a running agent is in (worktree discovery). Local: lsof.
     fn process_cwd(&self, loc: &Locator, pid: Option<u32>) -> Result<Option<String>>;
-    /// Plain-text screen without attaching (agw: tmux capture-pane).
+    /// Plain-text screen without attaching (agw: session logs).
     fn capture(&self, loc: &Locator) -> Result<String>;
 }
 
@@ -335,7 +335,7 @@ discovery (today `scan::parse_claude_transcript` and
 
 ### 2.7 How agw maps onto the traits
 
-This mapping comes from agw 0.19, which was inspected read-only. In agw, a
+Pitwall targets Agentworks 0.22 and retains legacy session capture for 0.19. In agw, a
 session is a tmux session that runs a harness integration in a workspace on a
 VM, as the admin user or as an agent user. VMs can be reached over ssh at
 their Tailscale IP.
@@ -352,7 +352,7 @@ their Tailscale IP.
 | `stop` / `remove` | `agw session stop <name>` / adopted sessions: close the attachment only (`session delete` only for sessions Pitwall creates, slice c, behind approval) |
 | `state` | `agw session list --vm <vm> --status --output json` → that session's `status` (missing → `Gone`) |
 | `exec(vm)` / `exec_at(session)` | `AgwExec` (step 8b): agw's own `agw vm exec [--workspace <ws>] <vm> -- sh -c <script>` (admin) or `agw agent exec [--workspace <ws>] <agent> -- …` (the session's agent user, per `agw session describe`), never raw ssh; one framed script per call, independent commands batched; workspace path from `agw workspace describe <ws> --output json` → `path` |
-| `capture` | `ssh awvm--<vm>` (agw's own ssh alias, admin user): `tmux -S <session socket> capture-pane -p -t '=<name>:'` — sockets per agw's layout (`/run/agentworks/admin-tmux-sockets/<admin>/` or `agent-tmux-sockets/agt-<agent>/`). Not `agw session logs`: in 0.19 its `-t =name` pane target matches nothing and it prints an empty screen |
+| `capture` | `agw session logs --lines 64 <name>` using Agentworks transport and host-key verification. Only confirmed 0.19.x builds use the legacy SSH and tmux capture workaround for the broken pane target. |
 | `process_cwd` | `SshExec`: `tmux display -p -t <s> '#{pane_current_path}'` |
 | hooks | none at first (`caps.hooks = None`): status comes from screen detection on the attached stream. Later, a hook bundle delivered through agw artifacts that relays over a forwarded socket |
 | rules | later, through agw artifact bundles (`caps.rules = false` until then) |

@@ -148,6 +148,10 @@ fn display_project(exec: &dyn Exec, p: Option<&str>) -> Result<Option<String>, S
 /// machine whose form has no folder (a platform such as agw) makes it its
 /// own way: [`create_on_platform`]. Blocking.
 pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, String> {
+    create_inner(core, req, false)
+}
+
+fn create_inner(core: &Shared, req: CreateAgentRequest, parked: bool) -> Result<AgentView, String> {
     crate::exec::assert_off_ui("lifecycle::create");
     let (provider, machine) = core.providers().target(req.provider.as_deref(), req.machine.as_deref())?;
     if let Some(argv) = &req.command_argv {
@@ -266,6 +270,7 @@ pub fn create(core: &Shared, req: CreateAgentRequest) -> Result<AgentView, Strin
         adopted: false,
         inner_agent: None,
         engineer: req.engineer,
+        engineer_parked: parked,
         account,
         git_identity: req.git_identity.clone(),
         ext_setup,
@@ -445,6 +450,7 @@ fn session_record(core: &Shared, id: String, loc: Locator, program: &str, cwd: S
         adopted: true,
         inner_agent: None,
         engineer: false,
+        engineer_parked: false,
         account: None,
         git_identity: None,
         ext_setup: Default::default(),
@@ -526,6 +532,68 @@ pub fn stop(core: &Shared, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Keep provider-specific sessions and queues separate. Launch the replacement
+/// before closing the current terminal, and persist the selection before exposing it.
+pub fn switch_engineer(core: &Shared, previous_id: &str, mut req: CreateAgentRequest) -> Result<AgentView, String> {
+    crate::exec::assert_off_ui("lifecycle::switch_engineer");
+    if !req.engineer || req.kind == super::terminals::TERMINAL_KIND || req.machine.is_some()
+        || req.provider.is_some() || req.command_argv.is_some() || req.resume_session_id.is_some() || req.worktree
+    {
+        return Err("Choose a local agent for Race Engineer.".into());
+    }
+    let (previous, running) = core.with(previous_id, |a| {
+        if a.connect.is_some() { return Err("Race Engineer is reconnecting. Try again shortly.".to_string()); }
+        Ok((a.rec.clone(), a.running()))
+    })??;
+    if !previous.engineer || previous.engineer_parked {
+        return Err("The active Race Engineer changed. Try again.".into());
+    }
+    let size = req.cols.zip(req.rows);
+    let matches = |r: &crate::model::AgentRecord| r.kind == req.kind && r.custom_command == req.custom_command;
+    if matches(&previous) {
+        return if running { core.with(previous_id, |a| a.view()) } else { restart(core, previous_id, size) };
+    }
+    let saved = core.records().into_iter().find(|r| r.engineer && r.engineer_parked && matches(r));
+    let next = if let Some(saved) = saved {
+        if core.with(&saved.id, |a| a.connect.is_some())? {
+            return Err("Checking the saved Race Engineer session. Try again shortly.".into());
+        }
+        restart_now(core, &saved.id, size)?
+    } else {
+        req.display_project = Some(previous.project);
+        create_inner(core, req, true)?
+    };
+    let commit = || -> Result<(), String> {
+        let _saving = super::lock(&core.saving);
+        let mut records = core.records();
+        let old = records.iter_mut().find(|r| r.id == previous_id && !r.engineer_parked)
+            .ok_or("The active Race Engineer changed. Try again.")?;
+        old.engineer_parked = true;
+        if !old.queue.is_empty() { old.auto_send = false; }
+        let target = records.iter_mut().find(|r| r.id == next.id && r.engineer_parked)
+            .ok_or("The selected Race Engineer is no longer available.")?;
+        target.engineer_parked = false;
+        core.store.save(&super::Snapshot { agents: records })?;
+        for agent in core.agents().iter_mut() {
+            if agent.rec.id == previous_id {
+                agent.rec.engineer_parked = true;
+                if !agent.rec.queue.is_empty() { agent.rec.auto_send = false; }
+            } else if agent.rec.id == next.id {
+                agent.rec.engineer_parked = false;
+            }
+        }
+        Ok(())
+    };
+    let result = commit();
+    let retire = if result.is_ok() { previous_id } else { &next.id };
+    if let Ok((loc, host)) = core.with(retire, |a| (a.rec.locator(), a.host.clone())) {
+        let provider = core.providers().for_locator(&loc).ok();
+        end(provider.as_ref(), &loc, host.as_ref());
+    }
+    core.changed(true);
+    result.map(|()| next)
+}
+
 /// Stop (if running) and start again, resuming the session when possible.
 /// `size` (cols, rows) is what the UI will show; else the last known size.
 pub fn restart(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<AgentView, String> {
@@ -534,6 +602,7 @@ pub fn restart(core: &Shared, id: &str, size: Option<(u16, u16)>) -> Result<Agen
     // retry (machine unreachable) is called off, and taken up again if this
     // fails.
     let cancelled = core.with(id, |a| match &a.connect {
+        _ if a.rec.engineer_parked => Err("Switch to this provider in Race Engineer settings first.".into()),
         Some(c) if c.busy() => Err("still connecting to its session; try again in a moment".to_string()),
         Some(_) => Ok(a.connect.take().is_some()),
         None => Ok(false),
@@ -1505,6 +1574,44 @@ mod tests {
         create(&h.engine, req("claude", &project, false)).unwrap();
         let plain = h.provider.launched().pop().unwrap();
         assert!(!plain.command_line.contains("--append-system-prompt") && plain.env.is_empty());
+    }
+
+    #[test]
+    fn switching_engineer_preserves_each_providers_session_and_queue() {
+        let h = Harness::new(vec![]);
+        let skills = h.dir.path().join("skills");
+        for file in [crate::engineer::SKILL, crate::engineer::PERSONA] {
+            let path = skills.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "# instructions").unwrap();
+        }
+        h.engine.set_engineer_kit(Some(crate::engineer::Kit { skills, cli: None }));
+        let request = |kind: &str| CreateAgentRequest { engineer: true, ..req(kind, "", false) };
+        let first = create(&h.engine, request("claude")).unwrap();
+        h.engine.queue_add(&first.id, "Stay with Claude".into()).unwrap();
+        h.provider.fail_next(crate::error::PwError::other("launch failed"));
+        assert!(switch_engineer(&h.engine, &first.id, request("codex")).is_err());
+        assert!(h.engine.views()[0].running);
+        assert!(switch_engineer(&h.engine, &first.id, request("shell")).is_err());
+        let second = switch_engineer(&h.engine, &first.id, request("codex")).unwrap();
+        assert!(second.queue.is_empty());
+        assert_eq!(h.engine.views().len(), 1);
+        assert_eq!(h.engine.views()[0].id, second.id);
+        assert!(h.engine.store.load().agents.iter().any(|r| r.id == first.id && r.engineer_parked));
+        let reopened = Harness::new(h.engine.store.load().agents);
+        assert_eq!(reopened.engine.views().len(), 1);
+        assert_eq!(reopened.engine.views()[0].id, second.id);
+        assert!(!h.engine.with(&first.id, |a| a.running()).unwrap());
+        assert!(restart(&h.engine, &first.id, None).is_err());
+        let back = switch_engineer(&h.engine, &second.id, request("claude")).unwrap();
+        assert_eq!(back.id, first.id);
+        assert_eq!(back.queue[0].text, "Stay with Claude");
+        assert!(!back.auto_send);
+        let custom = |cmd: &str| CreateAgentRequest { custom_command: Some(cmd.into()), ..request("custom") };
+        let one = switch_engineer(&h.engine, &back.id, custom("one --fast")).unwrap();
+        let two = switch_engineer(&h.engine, &one.id, custom("two")).unwrap();
+        assert_ne!(one.id, two.id);
+        assert_eq!(switch_engineer(&h.engine, &two.id, custom("one --fast")).unwrap().id, one.id);
     }
 
     #[test]

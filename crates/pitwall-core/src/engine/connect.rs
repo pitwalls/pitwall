@@ -256,6 +256,11 @@ fn attempt(core: &Shared, id: &str, gen: u64) {
                 if let Some((cols, rows)) = core.with(id, |a| a.rec.term_size()).ok().flatten() {
                     host.resize(cols, rows);
                 }
+                // A crash between persisting a switch and closing the old
+                // local terminal must not leave a hidden engineer running.
+                if local && core.with(id, |a| current(a) && a.rec.engineer_parked).unwrap_or(false) {
+                    host.close(super::lifecycle::STOP_GRACE);
+                }
                 let now = core.now();
                 let kept = core.with(id, |a| {
                     if !current(a) {

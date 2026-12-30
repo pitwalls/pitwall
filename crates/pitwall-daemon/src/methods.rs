@@ -68,6 +68,7 @@ pub const METHODS: &[(&str, Access, Ext)] = &[
     // Moves the focus to an agent's tile while Pitwall is in front.
     (method::AGENT_FOCUS, Access::UiOrExtension, Ext::Grant(AGENTS_FOCUS)),
     (method::MACHINE_LIST, Access::Open, Ext::Never),
+    (method::MACHINE_OPERATE, Access::AskWhen("all Agentworks VM changes require approval", Risk::High), Ext::Never),
     (method::MACHINE_FORM, Access::Open, Ext::Never),
     (method::SESSION_LIST, Access::Open, Ext::Never),
     (method::SESSION_ADD, Access::AskWhen("`start`: starts a stopped session on its machine", Risk::Low), Ext::Never),
@@ -310,6 +311,7 @@ fn run(s: &Server, caller: &Caller, name: &str, p: Value) -> Res {
         }
         method::AGENT_CREATE => agent_create(s, caller, required(p)?),
         method::MACHINE_LIST => ok(s.engine.machine_list()),
+        method::MACHINE_OPERATE => ok(crate::machine::operate(s, caller, required(p)?)?),
         method::MACHINE_FORM => {
             let r: FormRequest = required(p)?;
             ok(s.engine.create_form(Some(&r.provider), Some(&r.machine)).map_err(other)?)
@@ -677,6 +679,7 @@ mod tests {
             assert!(METHODS[i + 1..].iter().all(|(n, _, _)| n != m), "{m} twice");
         }
         assert_eq!(access(method::AGENT_LIST), Some(Access::Open));
+        assert!(matches!(access(method::MACHINE_OPERATE), Some(Access::AskWhen(_, Risk::High))));
         assert_eq!(access(method::MACHINE_FORM), Some(Access::Open));
         assert_eq!(access(method::AGENT_REFRESH), Some(Access::Open));
         assert!(matches!(access(method::AGENT_CREATE), Some(Access::AskWhen(_, Risk::Low))));

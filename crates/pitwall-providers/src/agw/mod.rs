@@ -17,12 +17,9 @@
 //! - stop / start: `agw session stop|start <name>` (agw's harness integration
 //!   decides whether a start continues the conversation, so `resume` is not
 //!   a capability: Pitwall can't pick a conversation).
-//! - capture: `tmux capture-pane -p` over agw's ssh host alias for the VM
-//!   (`awvm--<vm>`, the admin user, decision 3), on the session's own tmux
-//!   socket (agw's layout: admin sessions under
-//!   `/run/agentworks/admin-tmux-sockets/<admin>/`, agent sessions under
-//!   `/run/agentworks/agent-tmux-sockets/agt-<agent>/`, reachable by the
-//!   admin through agw's group), else the default server.
+//! - capture: `agw session logs` reads the launch pane as its owner, with
+//!   agw's host-key checks. Only confirmed 0.19 installations need the old
+//!   SSH workaround for that version's broken pane target.
 //!
 //! - exec (slice b, diffs and Review): [`AgwExec`], agw's own `vm exec` /
 //!   `agent exec` (never ssh), as the user the session runs as — its agent's
@@ -51,7 +48,7 @@ mod parse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use pitwall_core::exec::{Cmd, Exec, LocalExec, Out};
@@ -81,7 +78,7 @@ pub struct AgwConfig {
     /// The agw program; `None` = looked up on the login shell's PATH on
     /// first use (not installed → every call answers `Unsupported`).
     pub agw: Option<PathBuf>,
-    /// ssh, for screen captures.
+    /// ssh, only for the agw 0.19 capture workaround.
     pub ssh: PathBuf,
     /// agw's ssh host alias for a VM is this + the VM name (agw writes these
     /// into `~/.ssh/config.d/agentworks.conf`).
@@ -110,7 +107,10 @@ impl AgwConfig {
 pub struct AgwProvider {
     id: ProviderId,
     cfg: AgwConfig,
-    agw: OnceLock<Option<String>>,
+    // A first visit to Machines may precede installation. Cache only a
+    // working executable and look again if an upgrade moves it.
+    agw: Mutex<Option<String>>,
+    lookup: fn(&str) -> Option<String>,
     /// Execs by VM (`m:<vm>`, the admin) and by session (`s:<locator>`).
     execs: Mutex<HashMap<String, Arc<AgwExec>>>,
     /// New-agent forms by VM, with when they were listed.
@@ -145,17 +145,25 @@ impl AgwProvider {
     pub const ID: &'static str = "agw";
 
     pub fn new(cfg: AgwConfig) -> AgwProvider {
-        AgwProvider { id: ProviderId::new(Self::ID), cfg, agw: OnceLock::new(), execs: Mutex::default(), forms: Mutex::default() }
+        AgwProvider {
+            id: ProviderId::new(Self::ID),
+            cfg,
+            agw: Mutex::default(),
+            lookup: pitwall_core::shell::which,
+            execs: Mutex::default(),
+            forms: Mutex::default(),
+        }
     }
 
     fn agw(&self) -> Result<String> {
         if let Some(p) = &self.cfg.agw {
             return Ok(p.to_string_lossy().into_owned());
         }
-        self.agw
-            .get_or_init(|| pitwall_core::shell::which("agw"))
-            .clone()
-            .ok_or_else(|| PwError::unsupported("agw is not installed (not on your shell's PATH)"))
+        let mut path = self.agw.lock().unwrap_or_else(|e| e.into_inner());
+        if !path.as_ref().is_some_and(|p| std::path::Path::new(p).is_file()) {
+            *path = (self.lookup)("agw");
+        }
+        path.clone().ok_or_else(|| PwError::unsupported("agw is not installed (not on your shell's PATH)"))
     }
 
     fn run(&self, args: &[&str], timeout: Duration) -> Result<Out> {
@@ -171,10 +179,17 @@ impl AgwProvider {
         if out.ok() {
             return Ok(out);
         }
-        let msg = parse::error_line(&out.stderr_text());
+        let stderr = out.stderr_text();
+        let msg = parse::error_line(&stderr);
         let lower = msg.to_ascii_lowercase();
-        let code = if lower.contains("not found") || lower.contains("unknown") { ErrorCode::NotFound } else { ErrorCode::Other };
-        Err(PwError::new(code, format!("agw: {msg}")))
+        // A missing config or unknown host key is a connection problem,
+        // not evidence that a previously attached session disappeared.
+        let missing = lower.starts_with("unknown vm '")
+            || lower.starts_with("unknown session '")
+            || ((lower.starts_with("vm '") || lower.starts_with("session '")) && lower.ends_with("' not found"));
+        let code = if missing { ErrorCode::NotFound } else { ErrorCode::Other };
+        let hint = parse::hint_line(&stderr).map(|h| format!(" ({h})")).unwrap_or_default();
+        Err(PwError::new(code, format!("agw: {msg}{hint}")))
     }
 
     fn json(&self, args: &[&str]) -> Result<serde_json::Value> {
@@ -256,10 +271,12 @@ impl AgwProvider {
         let agw = self.agw()?;
         self.cached_exec(&format!("s:{loc}"), || {
             let s = parse::described(&self.json(&["session", "describe", &loc.native])?)
-                .ok_or_else(|| PwError::other(format!("agw described no session {}", loc.native)))?;
+                .ok_or_else(|| PwError::other(format!("agw could not confirm the owner of session {}", loc.native)))?;
+            if s.name != loc.native || s.vm != loc.machine.as_str() {
+                return Err(PwError::other(format!("agw returned a different session or VM for {loc}. Refresh the session list.")));
+            }
             let user = match s.agent {
                 Some(agent) => User::Agent { agent },
-                None if s.vm.is_empty() => User::Admin { vm: loc.machine.to_string() },
                 None => User::Admin { vm: s.vm },
             };
             Ok(AgwExec::new(&agw, self.cfg.exec.clone(), user, s.workspace.as_deref()))
@@ -308,8 +325,12 @@ impl Provider for AgwProvider {
         }
     }
 
+    fn platform_executable(&self) -> Result<String> {
+        self.agw()
+    }
+
     fn version(&self) -> Option<String> {
-        let out = self.run(&["--version"], LIST_TIMEOUT).ok()?;
+        let out = self.checked(&["--version"], LIST_TIMEOUT).ok()?;
         pitwall_core::onboarding::scan::version_line(&out.stdout_text())
     }
 
@@ -335,7 +356,7 @@ impl Provider for AgwProvider {
                 state: match s.status {
                     Status::Running => Some(NativeState::Running),
                     Status::Stopped => Some(NativeState::Stopped),
-                    Status::Unknown => None,
+                    Status::Broken | Status::Residual | Status::Unknown => None,
                 },
                 cwd: s.workspace.as_ref().and_then(|w| paths.get(w).cloned()),
                 title: None,
@@ -441,6 +462,8 @@ impl Provider for AgwProvider {
             Some(s) => match s.status {
                 Status::Running => Ok(NativeState::Running),
                 Status::Stopped => Ok(NativeState::Stopped),
+                Status::Broken => Err(PwError::unreachable(format!("agw session {} is broken: the process is alive but tmux is unreachable", loc.native))),
+                Status::Residual => Err(PwError::unreachable(format!("agw session {} has a residual tmux server. Restart the session in Agentworks.", loc.native))),
                 Status::Unknown => Err(PwError::unreachable(format!("agw can't tell whether {} runs", loc.native))),
             },
         }
@@ -468,6 +491,13 @@ impl Provider for AgwProvider {
     fn capture(&self, loc: &Locator) -> Result<String> {
         self.mine(loc)?;
         let s = self.session(loc, false)?.ok_or_else(PwError::not_running)?;
+        // agw 0.20 removed admin access to agent tmux sockets. Keep the
+        // VM-scoped lookup above since session logs takes only a name.
+        // Never retry a failed or unrecognized modern CLI via admin SSH.
+        if !self.version().is_some_and(|v| v.starts_with("0.19.")) {
+            let out = self.checked(&["session", "logs", "--lines", "64", &s.name], CAPTURE_TIMEOUT)?;
+            return Ok(out.stdout_text());
+        }
         let alias = format!("{}{}", self.cfg.ssh_alias_prefix, loc.machine);
         let script = capture_script(&s.name, s.agent.as_deref());
         let ssh = self.cfg.ssh.to_string_lossy().into_owned();
@@ -581,6 +611,15 @@ mod tests {
     }
 
     #[test]
+    fn configuration_errors_do_not_forget_a_session() {
+        let x = FakeExec::new();
+        x.on_exit(&[AGW, "--non-interactive", "session", "list", ".."], 1, "", "Configuration file not found: config.toml");
+        let p = provider(&x);
+        let e = p.state(&loc("my-vm", "work")).unwrap_err();
+        assert!(e.message.contains("Configuration file not found"));
+    }
+
+    #[test]
     fn stop_and_start_are_agws_own_commands() {
         let x = FakeExec::new();
         x.on(&["/opt/agw", "--non-interactive", "session", "stop", "api-session"], "");
@@ -611,8 +650,29 @@ mod tests {
     }
 
     #[test]
-    fn capture_reads_the_session_socket_over_agws_ssh_alias() {
+    fn capture_uses_owner_aware_logs_on_modern_or_unknown_versions() {
+        for version in ["0.20.0", "0.22.0", "unrecognized"] {
+            let x = FakeExec::new();
+            x.on(&[AGW, "--non-interactive", "--version"], version);
+            x.on(&[AGW, "--non-interactive", "session", "list", "--vm", "my-vm", "--output", "json"], LIST);
+            let logs = [AGW, "--non-interactive", "session", "logs", "--lines", "64", "api-session"];
+            x.on(&logs, "ready ✓\n");
+            let p = provider(&x);
+            assert_eq!(p.capture(&loc("my-vm", "api-session")).unwrap(), "ready ✓\n");
+            assert!(p.capture(&loc("my-vm", "missing")).unwrap_err().is(ErrorCode::NotRunning));
+            assert_eq!(x.ran(&logs), 1);
+            x.on_exit(&logs, 1, "", "Error: unknown host key\n  Hint: Verify the VM host key.");
+            let e = p.capture(&loc("my-vm", "api-session")).unwrap_err();
+            assert!(!e.is(ErrorCode::NotFound));
+            assert!(e.message.contains("Verify the VM host key"));
+            assert!(x.calls().iter().all(|c| c.argv[0] == AGW));
+        }
+    }
+
+    #[test]
+    fn capture_019_reads_the_session_socket_over_agws_ssh_alias() {
         let x = FakeExec::new();
+        x.on(&[AGW, "--non-interactive", "--version"], "0.19.0");
         x.on(&["/opt/agw", "--non-interactive", "session", "list", "--vm", "my-vm", "--output", "json"], LIST);
         x.on(&["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "awvm--my-vm", "--", "*"], "screen\n");
         let p = provider(&x);
@@ -635,6 +695,18 @@ mod tests {
         assert!(caps.attach_existing && caps.start && caps.capture && !caps.local_process);
         assert!(p.remove(&loc("my-vm", "api-session")).is_ok(), "nothing attached: nothing to do");
         assert!(x.calls().is_empty(), "remove never asks agw to delete anything");
+    }
+
+    #[test]
+    fn exec_refuses_ambiguous_identity_or_a_session_that_moved_to_another_vm() {
+        let x = FakeExec::new();
+        let p = provider(&x);
+        let describe = include_str!("fixtures/session_describe.json");
+        for invalid in [describe.replace("admin", "unknown"), describe.replace("admin", "agent"), describe.replace("my-vm", "other-vm")] {
+            x.on(&[AGW, "--non-interactive", "session", "describe", "work", "--output", "json"], &invalid);
+            assert!(p.exec_at(&loc("my-vm", "work")).is_err());
+        }
+        assert!(x.calls().iter().all(|c| c.argv[3] == "describe"));
     }
 
     #[test]
@@ -706,7 +778,7 @@ mod tests {
         let f = provider(&x).create_form(&MachineId::new("my-vm")).unwrap();
         assert_eq!(
             f.error.as_deref(),
-            Some("couldn't list workspaces: VM 'my-vm' is stopped; couldn't list agents: VM 'my-vm' is stopped")
+            Some("couldn't list workspaces: VM 'my-vm' is stopped (agw vm start my-vm); couldn't list agents: VM 'my-vm' is stopped")
         );
         assert_eq!(f.field("workspace").unwrap().default.as_deref(), Some("+new"));
     }
@@ -765,11 +837,15 @@ mod tests {
         let x = FakeExec::new();
         let mut cfg = AgwConfig::new(std::env::temp_dir(), Err("none".into()));
         cfg.exec = x.clone();
-        let p = AgwProvider::new(cfg);
-        // Pretend the PATH lookup already found nothing.
-        let _ = p.agw.set(None);
+        let mut p = AgwProvider::new(cfg);
+        p.lookup = |_| None;
         assert!(p.machines().unwrap_err().is(ErrorCode::Unsupported));
         assert!(p.create_form(&MachineId::new("vm")).unwrap_err().is(ErrorCode::Unsupported));
         assert_eq!(p.version(), None);
+        // Race Engineer installs agw without restarting Pitwall.
+        p.lookup = |_| Some("/opt/new/agw".into());
+        assert_eq!(p.platform_executable().unwrap(), "/opt/new/agw");
+        x.on(&["/opt/new/agw", "--non-interactive", "--version"], "0.22.0");
+        assert_eq!(p.version().as_deref(), Some("0.22.0"));
     }
 }

@@ -1,6 +1,6 @@
 ---
 name: pitwall
-description: "Set up and manage Pitwall, the desktop app that runs and watches coding agents: list, add, stop, restart, remove and rename agents; queue prompts; arrange spaces and windows; manage projects, profiles, Git identities and rules; read what agents changed; wait for an agent to finish; change settings; diagnose an agent's status. Use when the user asks you to do any of that in Pitwall, or to coordinate other agents running in it. Requires the `pitwall` CLI and a running Pitwall app."
+description: "Set up and manage Pitwall, the desktop app that runs and watches coding agents: list, add, stop, restart, remove and rename agents; queue prompts; arrange spaces and windows; set up Agentworks VMs, manage projects, profiles, Git identities and rules; read what agents changed; wait for an agent to finish; change settings; diagnose an agent's status. Use when the user asks you to do any of that in Pitwall, or to coordinate other agents running in it. Requires the `pitwall` CLI and a running Pitwall app."
 ---
 
 # Pitwall
@@ -565,14 +565,92 @@ link, npx for rulesync) ask the user. `onlyOn: true` settings can't be turned
 off (`bad_params`). Without Pitwall running, `safe` settings are written to
 `ui.json` and read at start; `approval` ones fail with `not_running`.
 
-## agw (VMs, templates, sessions)
+## Agentworks (agw) setup and VM management
 
-Pitwall only adds and creates sessions on agw VMs (above). For agw itself
-(VMs, templates, plugins, workspaces), use agw's own agent-mode guides:
+Local agents work without Agentworks. Race Engineer runs locally. To assign
+a provider, use its New Agent kind ID with `pitwall settings set engineer.agent KIND`
+(for example, `codex`). For a custom command, configure `engineer.command`
+before selecting `custom`. Use `auto` to restore automatic selection.
+This affects the next start. To switch a running engineer, direct the user to
+**Switch Race Engineer provider** in the command palette and **Switch now**.
+Confirmation interrupts the current terminal. Each provider keeps its own
+queue and resumes its own conversation when supported.
+
+### Inspect first
+
+1. Run `pitwall machine preflight` and `pitwall machine list`. Report the
+   installed agw version, available sites and templates, existing VMs and
+   any blocker. Do not mistake a listed machine for a reachable one. An
+   onboarding or diagnostic request ends here with a proposed next step.
+2. For the installed release, use `agw guide list` and
+   `agw guide show concept-onboarding --agent`. Consult
+   `concept-prerequisites`, `concept-virtual-machines` or `concept-tailscale`
+   as needed. On a configured workstation check `agw doctor --output json`.
+   Summarize failures without copying private configuration or credentials.
+3. If a choice is missing, ask only for what changes the plan. Reuse a
+   suitable existing VM and template when requested. Explain the site,
+   machine name, template, admin, cost implications and Tailscale route
+   policy before provisioning. Don't invent a template or silently accept
+   a network route. A template controls hardware and initial tools.
+
+### First installation or upgrade
+
+- VM management targets Agentworks CLI 0.22.0. On a fresh machine with uv,
+  an approved terminal task can install it. For an existing installation,
+  identify its package manager first. Never reinstall over an existing
+  setup or change versions as part of a diagnostic request.
+- For a new configuration only, offer the sample configuration. These are
+  separate steps. Run only the requested one through the terminal tile.
+  The operator enters credentials there. Never put a password, token or
+  private key in a prompt, command argument or file sent to an agent.
 
 ```bash
-agw guide show <topic> --agent             # topics: agw guide --help
+pitwall open --terminal --name "Install Agentworks" -- uv tool install agentworks-cli==0.22.0
+pitwall open --terminal --name "Initialize Agentworks" -- agw config init
 ```
 
-Changes made with `agw` directly don't go through Pitwall's approvals: ask
-the user before creating or deleting VMs, workspaces or agents there.
+- Opening a tile is not proof of success. Recheck the version, configuration
+  and preflight. If the CLI isn't visible to the desktop app, check the
+  login PATH. Use `agw resource list --include-disabled` and
+  `agw resource explain vm-site/NAME` for missing choices. Follow the guide
+  for the selected platform, SSH key paths, Tailscale and Git credential
+  integration. Keep interactive logins in a visible operator terminal.
+- For existing 0.19 machines, read the upstream 0.20 and 0.22 migration
+  guides before upgrading. Plan downtime, back up existing state and keep
+  the database backup made on first use. Even a listing can migrate it.
+  Check existing consoles and templates. Import trusted host keys before
+  connecting, then reinitialize each affected VM with its existing policy
+  after approval. Stop on a host-key mismatch. Never disable verification.
+  Replace old double-brace session and workspace placeholders with
+  `${agw:session_name}` and `${agw:workspace_name}`. Remove obsolete
+  workspace `tmuxinator` fields. Never run a blanket migration.
+
+### Provision, verify and hand off
+
+These examples are independent. Replace the example names with values from
+discovery. Use `pitwall machine` for VM changes. Every mutation requires
+Pitwall approval. An expired or rejected request is not permission to retry.
+
+```bash
+pitwall machine create devbox --site lima-local --template default --admin-template default
+pitwall machine verify devbox
+pitwall machine form devbox
+pitwall session list --provider agw --machine devbox
+```
+
+- Create only if the name is free. If provisioning fails or times out,
+  refresh the listing before another attempt. Report partial creation and
+  the failed step. Do not delete a machine as automatic rollback.
+- Use the session commands above to add an existing session or create one
+  with a discovered workspace, agent identity and session template. Prefer
+  a dedicated agent user. Don't assume a local profile, Git identity or
+  Codex login is present on a VM. Confirm the remote session appears in
+  Pitwall and report its machine, workspace, name and status.
+- For a specific requested machine use `pitwall machine start NAME`,
+  `stop NAME`, `backup NAME`, `import-host-keys NAME`, `reinit NAME` or
+  `recover NAME`. Check current sessions before disruptive actions.
+  Create and reinit default to rejecting subnet routes. Only add
+  `--accept-routes` when explicitly agreed, including on reinit.
+  Delete only on an explicit request naming the VM, after discussing backup
+  and data loss, with `pitwall machine delete NAME --confirm NAME`.
+  Removing an agent from Pitwall only detaches its session.

@@ -1,4 +1,4 @@
-//! agw's `--output json` documents (schema_version 1, agw 0.19): an
+//! agw's `--output json` documents (schema_version 1, agw 0.19–0.22): an
 //! envelope `{"schema_version", "command", "data": {<key>: …}}`. Parsing is
 //! lenient: unknown fields are ignored, missing ones are `None`, and a bare
 //! array or a top-level key is accepted too.
@@ -18,6 +18,10 @@ pub struct Vm {
 pub enum Status {
     Running,
     Stopped,
+    /// The agent process is alive but its tmux server is unreachable.
+    Broken,
+    /// A server is left without a canonical session (agw 0.22).
+    Residual,
     /// "unavailable" (no `--status`, or the VM couldn't be asked).
     Unknown,
 }
@@ -61,6 +65,8 @@ fn session(r: &Value) -> Option<Session> {
     let status = match text(r, "status").map(|s| s.to_ascii_lowercase()).as_deref() {
         Some("running") => Status::Running,
         Some("stopped") => Status::Stopped,
+        Some("residual") => Status::Residual,
+        Some("broken") => Status::Broken,
         _ => Status::Unknown,
     };
     // Agent mode names its agent; admin mode has none.
@@ -78,7 +84,13 @@ fn session(r: &Value) -> Option<Session> {
 /// `agw session describe <name> --output json` → `data.session`.
 pub fn described(v: &Value) -> Option<Session> {
     let s = v.get("data").and_then(|d| d.get("session")).or_else(|| v.get("session")).unwrap_or(v);
-    session(s)
+    // A description authorizes which identity runs Review commands.
+    // agw's v1 projections can return "unknown" for invalid persisted modes.
+    // Never interpret a missing agent or unknown mode as admin access.
+    match (text(s, "mode").as_deref(), text(s, "agent_name")) {
+        (Some("admin"), None) | (Some("agent"), Some(_)) => session(s),
+        _ => None,
+    }
 }
 
 pub fn sessions(v: &Value) -> Option<Vec<Session>> {
@@ -101,7 +113,7 @@ pub fn error_line(stderr: &str) -> String {
 
 /// The `Hint:` agw prints after an error, if any.
 pub fn hint_line(stderr: &str) -> Option<String> {
-    let after = stderr.lines().map(str::trim).skip_while(|l| !l.starts_with("Error:"));
+    let after = stderr.lines().map(str::trim);
     after.filter_map(|l| l.strip_prefix("Hint:")).map(|h| h.trim().to_string()).find(|h| !h.is_empty())
 }
 
@@ -189,6 +201,21 @@ mod tests {
         assert_eq!((got[1].harness.as_deref(), got[1].status), (Some("login-shell"), Status::Unknown));
         assert!(json("oops").is_none());
         assert!(sessions(&fixture("{\"data\":{}}")).is_none());
+    }
+
+    #[test]
+    fn live_status_is_distinct_from_desired_runtime_state() {
+        let data = serde_json::json!({"schema_version":1,"command":"session.list","data":{"sessions":[
+            {"name":"x","mode":"agent","agent_name":"bot","vm_name":"dev","harness_integration":"codex",
+              "workspace_name":"work","status":"stopped","desired_runtime_state":"running"},
+            {"name":"y","status":"broken","desired_runtime_state":"stopped"},
+            {"name":"z","status":"residual","desired_runtime_state":"running"}
+        ]}});
+        let rows = sessions(&data).unwrap();
+        assert_eq!(rows[0].agent.as_deref(), Some("bot"));
+        assert_eq!(rows[0].status, Status::Stopped);
+        assert_eq!(rows[1].status, Status::Broken);
+        assert_eq!(rows[2].status, Status::Residual);
     }
 
     #[test]

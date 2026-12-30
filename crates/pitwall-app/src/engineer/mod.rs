@@ -10,9 +10,20 @@ use std::path::{Path, PathBuf};
 
 use gpui::App;
 use pitwall_core::engineer::{Kit, PERSONA};
+use pitwall_core::kind::CUSTOM;
+use pitwall_core::model::KindView;
 use pitwall_core::Shared;
 
 use crate::palette::{self, rank, Command};
+
+/// Validate a saved choice before offering or launching a switch.
+pub(crate) fn target(kinds: &[KindView], agent: &str, command: &str) -> Result<(String, Option<String>), String> {
+    let choice = pitwall_core::engineer::choose(kinds, agent, command)?;
+    if let Some(k) = kinds.iter().find(|k| k.id == choice.0 && !k.installed && k.id != CUSTOM) {
+        return Err(format!("Install {} before switching, or choose another provider.", k.name));
+    }
+    Ok(choice)
+}
 
 /// Once at start: give the engine the engineer's files and add the
 /// palette row.
@@ -22,18 +33,51 @@ pub fn register(cx: &mut App, engine: Option<&Shared>) {
     }
     palette::register(cx, |pc, _| {
         let screen = pc.screen.clone();
-        vec![Command::new(
-            "race-engineer",
-            "Race Engineer",
-            "race engineer assistant preset help setup pitwall agw settings spaces rules",
-            move |window, cx| {
-                if let Some(s) = screen.as_ref().and_then(|s| s.upgrade()) {
-                    s.update(cx, |s, cx| s.open_engineer(window, cx));
-                }
-            },
-        )
-        .icon(ICON)
-        .rank(rank::NEW + 50)]
+        let setup = screen.clone();
+        let settings = screen.clone();
+        vec![
+            Command::new(
+                "race-engineer",
+                "Race Engineer",
+                "race engineer assistant preset help setup pitwall agw settings spaces rules",
+                move |window, cx| {
+                    if let Some(s) = screen.as_ref().and_then(|s| s.upgrade()) {
+                        s.update(cx, |s, cx| s.open_engineer(window, cx));
+                    }
+                },
+            )
+            .icon(ICON)
+            .rank(rank::NEW + 50),
+            Command::new(
+                "agentworks-setup",
+                "Set up Agentworks with Race Engineer",
+                "agentworks agw setup set up with virtual machine vm provision remote race engineer",
+                move |window, cx| {
+                    if let Some(s) = setup.as_ref().and_then(|s| s.upgrade()) {
+                        s.update(cx, |s, cx| s.setup_agentworks(window, cx));
+                    }
+                },
+            )
+            .icon(ICON)
+            .rank(rank::NEW + 51)
+            .query_only(),
+            Command::new(
+                "race-engineer-provider",
+                "Switch Race Engineer provider",
+                "switch change assign settings race engineer agent provider codex claude custom command",
+                move |window, cx| {
+                    if let Some(s) = settings.as_ref().and_then(|s| s.upgrade()) {
+                        s.update(cx, |s, cx| s.open_settings_tile(None, window, cx));
+                        let tile = crate::main_screen::settings_tile::view(cx);
+                        let view = tile.read(cx).settings();
+                        view.update(cx, |v, cx| v.open_engineer_settings(cx));
+                    }
+                },
+            )
+            .icon(ICON)
+            .rank(rank::NEW + 52)
+            .query_only(),
+        ]
     });
 }
 
