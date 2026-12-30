@@ -98,7 +98,11 @@ claude --session-id …   still running
 <details>
 <summary><strong>agw machines</strong></summary>
 
-If you run agents on VMs with `agw`, its sessions sit next to your local agents, grouped by machine.
+Agentworks VM sessions sit next to your local agents, grouped by machine. Local agents work without Agentworks.
+
+Press ⌘K and choose **Set up Agentworks with Race Engineer** for a read-only check of your installation and available VM templates. You can also run `pitwall machine preflight` directly. VM changes require approval. Before upgrading from 0.19, back up your state and review the [0.20 migration](https://github.com/WayfarerLabs/agentworks/blob/v0.22.0/docs/guides/upgrading-to-0.20.md) and [0.22 migration](https://github.com/WayfarerLabs/agentworks/blob/v0.22.0/docs/guides/upgrading-to-0.22.md) guides.
+
+Choose **Switch Race Engineer provider** in the command palette to assign any installed agent or a custom command. Use **Switch now** to change a running engineer. Each provider keeps its own queue and resumes its conversation when supported.
 
 - **Works today:** add an existing session and get its live terminal, its status (screen detection), Next up, stop and start; diffs and Review run git on the VM through agw; New agent → *Runs on* creates a session on a VM using agw's own workspaces, users and templates.
 - **Not yet:** hooks and rules on VMs, merging from Review, and deleting a session on the VM. Removing an agw agent from Pitwall only detaches it.

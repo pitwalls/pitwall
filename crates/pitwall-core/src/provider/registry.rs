@@ -90,6 +90,11 @@ impl Providers {
         Ok(m)
     }
 
+    /// A machine may have been provisioned or removed since discovery.
+    pub fn invalidate_machines(&self, provider: &ProviderId) {
+        self.machines.lock().unwrap_or_else(|e| e.into_inner()).remove(provider);
+    }
+
     /// How a machine is shown; its id when the provider doesn't list it.
     pub fn machine_label(&self, loc: &Locator) -> String {
         self.for_locator(loc)

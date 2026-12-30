@@ -30,6 +30,7 @@ pub mod events;
 pub mod extension_setup;
 pub mod extensions;
 pub mod identity;
+mod machine;
 pub mod manage;
 pub mod methods;
 mod platform;

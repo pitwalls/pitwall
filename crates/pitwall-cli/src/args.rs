@@ -1317,10 +1317,54 @@ pub struct AgentNew {
     pub options: Vec<String>,
 }
 
-#[derive(Debug, Subcommand, PartialEq)]
+#[derive(Debug, Clone, Subcommand, PartialEq)]
 pub enum MachineCmd {
     /// List providers and their machines.
     List,
+    /// Check the Agentworks version and list ready VM sites and templates.
+    Preflight,
+    /// Provision and initialize an Agentworks VM (asks every time).
+    Create {
+        name: String,
+        /// A ready vm-site from machine preflight.
+        #[arg(long)]
+        site: Option<String>,
+        /// A vm-template from machine preflight.
+        #[arg(long)]
+        template: Option<String>,
+        /// An admin-template from machine preflight.
+        #[arg(long)]
+        admin_template: Option<String>,
+        /// Accept Tailscale subnet routes, including future approved routes.
+        #[arg(long)]
+        accept_routes: bool,
+    },
+    /// Verify the Agentworks admin connection without starting the VM.
+    Verify { name: String },
+    /// Start an Agentworks VM (asks every time).
+    Start { name: String },
+    /// Stop an Agentworks VM and interrupt its sessions (asks every time).
+    Stop { name: String },
+    /// Back up an Agentworks VM and its data (asks every time).
+    Backup { name: String },
+    /// Import a VM's existing trusted SSH host keys into Agentworks (asks every time).
+    ImportHostKeys { name: String },
+    /// Repair SSH and Tailscale on an Agentworks VM (asks every time).
+    Recover { name: String },
+    /// Reapply an Agentworks VM's stored setup (asks every time).
+    Reinit {
+        name: String,
+        /// Accept Tailscale subnet routes, including future approved routes.
+        #[arg(long)]
+        accept_routes: bool,
+    },
+    /// Permanently delete an Agentworks VM without forcing removal of dependents (asks every time).
+    Delete {
+        name: String,
+        /// Repeat the exact VM name to confirm the deletion request.
+        #[arg(long, value_name = "NAME")]
+        confirm: String,
+    },
     /// What `agent new --machine` takes there: the machine's form, with the
     /// choices it has now (read-only).
     Form {
@@ -1365,6 +1409,24 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("pitwall").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn machine_setup_has_structured_options_and_no_force_or_inline_commands() {
+        assert_eq!(
+            parse(&["machine", "create", "dev", "--site", "local", "--template", "work", "--admin-template", "ops"]).unwrap().command,
+            Command::Machine(MachineCmd::Create {
+                name: "dev".into(), site: Some("local".into()), template: Some("work".into()), admin_template: Some("ops".into()), accept_routes: false
+            })
+        );
+        assert!(parse(&["machine", "reinit", "dev", "--accept-routes"]).is_ok());
+        assert!(parse(&["machine", "delete", "dev"]).is_err());
+        assert!(parse(&["machine", "delete", "dev", "--confirm", "dev"]).is_ok());
+        assert!(parse(&["machine", "delete", "dev", "--confirm", "dev", "--force"]).is_err());
+        assert!(parse(&["machine", "create", "dev", "--spec", "{}"]).is_err());
+        for cmd in ["start", "stop", "verify", "backup", "recover", "import-host-keys"] {
+            assert!(parse(&["machine", cmd, "dev"]).is_ok(), "{cmd}");
+        }
     }
 
     #[test]

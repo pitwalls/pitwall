@@ -381,24 +381,27 @@ fn an_adopting_fake_provider_passes_too() {
 }
 
 /// Read-only check against the real agw on this Mac: lists VMs and
-/// sessions, reads the state and screen (`tmux capture-pane` over agw's ssh
-/// alias) of every running session. Never attaches, types, starts or stops.
+/// sessions and reads a bounded capture via agw (SSH on 0.19 only).
+/// Never attaches, types, starts or stops. Do not log session contents.
 /// `cargo test -p pitwall-providers --test contract real_agw -- --ignored --nocapture`
 #[test]
 #[ignore = "needs the real agw and its VMs (read-only)"]
 fn real_agw_read_only_listing_and_capture() {
     let p = AgwProvider::new(AgwConfig::new(std::env::temp_dir().join("pw-agw-real-unused"), Err("no attach here".into())));
-    eprintln!("agw {:?}", p.version());
+    let version = p.version();
+    eprintln!("agw {version:?}");
     for m in p.machines().expect("agw vm list") {
         eprintln!("machine {} ({:?})", m.id, m.detail);
         for d in p.discover(&m.id).expect("agw session list") {
             eprintln!("  {} kind={} state={:?} cwd={:?} user={:?}", d.locator, d.kind, d.state, d.cwd, d.user);
             if d.state == Some(pitwall_core::provider::NativeState::Running) {
                 assert_eq!(p.state(&d.locator).unwrap(), pitwall_core::provider::NativeState::Running);
-                let screen = p.capture(&d.locator).expect("capture over ssh");
-                let lines: Vec<_> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
-                eprintln!("    screen: {} non-empty lines, last: {:?}", lines.len(), lines.last());
-                assert!(!lines.is_empty(), "a running session has something on screen");
+                let screen = p.capture(&d.locator).expect("agw capture");
+                let lines = screen.lines().count();
+                eprintln!("    screen: {lines} lines");
+                if !version.as_deref().is_some_and(|v| v.starts_with("0.19.")) {
+                    assert!(lines <= 64, "agw logs must respect the requested line limit");
+                }
             }
         }
     }

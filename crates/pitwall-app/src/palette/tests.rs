@@ -70,6 +70,19 @@ fn typed_paths_and_queue_syntax() {
 }
 
 #[gpui::test]
+fn engineer_actions_are_searchable_without_crowding_the_default_list(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init(cx);
+        crate::engineer::register(cx, None);
+        let st = state();
+        for (query, id) in [("switch race engineer", "race-engineer-provider"), ("set up agentworks", "agentworks-setup")] {
+            assert!(ids(&rows(cx, query, &st)).contains(&id.to_string()));
+            assert!(!ids(&rows(cx, "", &st)).contains(&id.to_string()));
+        }
+    });
+}
+
+#[gpui::test]
 fn empty_query_lists_the_react_rows_in_order(cx: &mut TestAppContext) {
     cx.update(|cx| {
         init(cx);

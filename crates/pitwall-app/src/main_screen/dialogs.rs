@@ -37,6 +37,7 @@ type Choice = (SharedString, bool, Run);
 #[derive(Debug, Clone)]
 pub enum DialogEvent {
     Close,
+    SetupAgentworks,
     Created(Box<AgentView>),
     OpenTerminal(String),
     /// Move these agents of `kind` in `project` to this account (`None`:
@@ -241,6 +242,21 @@ pub fn create_targets(list: &[ProviderMachines]) -> Vec<Target> {
         .collect()
 }
 
+/// Reuse the discovery that fills Runs on, without invoking the CLI on render.
+fn agw_status(p: &ProviderMachines) -> String {
+    let label = match &p.version {
+        Some(version) => format!("Agentworks {version}"),
+        None => "Agentworks".to_string(),
+    };
+    let status = match (p.error.is_some(), p.machines.len()) {
+        (true, _) => "couldn’t list VMs".to_string(),
+        (_, 0) => "no VMs".to_string(),
+        (_, 1) => "1 VM".to_string(),
+        (_, n) => format!("{n} VMs"),
+    };
+    format!("{label} · {status}")
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Open {
     Target,
@@ -273,6 +289,7 @@ pub struct NewAgentDialog {
     name: Entity<TextInput>,
     worktree: bool,
     targets: Vec<Target>,
+    agw_status: Option<String>,
     target: String,
     form: Option<CreateForm>,
     form_loading: bool,
@@ -339,6 +356,7 @@ impl NewAgentDialog {
             name,
             worktree: false,
             targets: vec![],
+            agw_status: None,
             target: String::new(),
             form: None,
             form_loading: false,
@@ -403,7 +421,9 @@ impl NewAgentDialog {
         d._load.push(cx.spawn_in(window, async move |this, cx| {
             let list = machines.await;
             let _ = this.update_in(cx, |d, window, cx| {
+                d.agw_status = list.iter().find(|p| p.provider == "agw").map(agw_status);
                 d.targets = create_targets(&list);
+                cx.notify();
                 if let Some(first) = d.targets.first().map(|t| t.key.clone()) {
                     d.choose_target(first, window, cx);
                 }
@@ -511,6 +531,27 @@ impl NewAgentDialog {
                     ),
             )
             .child(div().pl(px(21.)).text_size(px(11.5)).text_color(t.text_3).child(sub))
+    }
+
+    fn agw_setup(&self, status: &str, t: &Theme, cx: &Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(6.))
+            .child(hint(status.to_string(), t))
+            .child(
+                button("na-agw-setup", BtnKind::Link, self.busy, t)
+                    .debug_selector(|| "na-agw-setup".into())
+                    .child(icon(crate::engineer::ICON, 13., t.text_2))
+                    .child("Set up with Race Engineer")
+                    .on_click(cx.listener(|d, _, _, cx| {
+                        if !d.busy {
+                            cx.emit(DialogEvent::SetupAgentworks);
+                        }
+                    })),
+            )
     }
 
     fn target(&self) -> Option<&Target> {
@@ -1089,6 +1130,7 @@ impl Render for NewAgentDialog {
                         options,
                         cx,
                     ))
+                    .when_some(self.agw_status.as_deref(), |d, status| d.child(self.agw_setup(status, &t, cx)))
                     .when(self.form_loading, |d| {
                         d.child(hint(format!("Reading what {label_text} has…"), &t))
                     })
@@ -1296,7 +1338,9 @@ impl Render for NewAgentDialog {
             let path = self.project_path(cx);
             self.rules.update(cx, |f, cx| f.sync(can, rulesync, &path, wt, cx));
             let rules = self.rules.read(cx).visible();
-            if wt_cap || rules {
+            // Keep the local flow compact when no remote machine is configured.
+            let setup = self.agw_status.as_deref().filter(|_| self.targets.len() <= 1);
+            if wt_cap || rules || setup.is_some() {
                 let open = self.more;
                 let summary = if wt { "Separate worktree" } else { "" };
                 b = b.child(
@@ -1355,7 +1399,8 @@ impl Render for NewAgentDialog {
                                     ),
                             )
                         })
-                        .when(open && rules, |d| d.child(self.rules.clone())),
+                        .when(open && rules, |d| d.child(self.rules.clone()))
+                        .when_some(setup.filter(|_| open), |d, status| d.child(self.agw_setup(status, &t, cx))),
                 );
             }
         }
@@ -2955,6 +3000,53 @@ mod new_agent_tests {
         d.update_in(vcx, |d, window, cx| d.demo_fill(super::super::demo::kinds(), recents, window, cx));
         vcx.run_until_parked();
         (d, vcx)
+    }
+
+    #[test]
+    fn agentworks_status_distinguishes_no_machines_from_an_error() {
+        let mut agw = ProviderMachines {
+            provider: "agw".into(),
+            label: "agw".into(),
+            version: Some("0.22.0".into()),
+            can_create: true,
+            can_add_sessions: true,
+            machines: vec![],
+            error: None,
+        };
+        assert_eq!(agw_status(&agw), "Agentworks 0.22.0 · no VMs");
+        agw.error = Some("failed".into());
+        assert_eq!(agw_status(&agw), "Agentworks 0.22.0 · couldn’t list VMs");
+        agw.error = None;
+        agw.machines.push(pitwall_proto::MachineEntry {
+            id: "dev".into(), label: "Dev".into(), detail: None,
+        });
+        assert_eq!(agw_status(&agw), "Agentworks 0.22.0 · 1 VM");
+    }
+
+    #[gpui::test]
+    fn agentworks_setup_is_optional_without_a_vm(cx: &mut TestAppContext) {
+        let (dialog, vcx) = dialog(cx);
+        dialog.update(vcx, |d, cx| {
+            d.agw_status = Some("Agentworks · no VMs".into());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("na-agw-setup").is_none());
+        dialog.update(vcx, |d, cx| {
+            d.more = true;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("na-agw-setup").is_some());
+        dialog.update(vcx, |d, cx| {
+            d.more = false;
+            d.targets = ["local", "agw"].iter().map(|&provider| Target {
+                key: provider.into(), machine: "vm".into(), provider: provider.into(), label: provider.into(),
+            }).collect();
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("na-agw-setup").is_some());
     }
 
     fn typed(d: &Entity<NewAgentDialog>, vcx: &mut VisualTestContext, q: &str) -> Vec<Pick> {

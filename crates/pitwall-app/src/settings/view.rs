@@ -803,6 +803,9 @@ impl Render for SettingsView {
                     ),
             );
         self.sync(page, window, cx);
+        if std::mem::take(&mut self.engineer.reveal) && page == Page::Agents {
+            self.reveal_part("engineer");
+        }
         let body = div()
             .id("settings-page-body")
             .debug_selector(|| "settings-page-body".into())

@@ -116,7 +116,7 @@ pub struct CreateAgentRequest {
     #[serde(default)]
     pub rows: Option<u16>,
     /// Start it as the Race Engineer (docs/spec/engineer.md): launched with
-    /// Pitwall's own know-how ([`crate::engineer`]); Claude Code or Codex only.
+    /// Pitwall's own know-how ([`crate::engineer`]).
     #[serde(default)]
     pub engineer: bool,
     /// The login it runs with (`crate::accounts`; `"default"`: the user's
@@ -288,6 +288,9 @@ pub struct AgentRecord {
     /// know-how and the `pitwall` CLI ([`crate::engineer`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub engineer: bool,
+    /// Inactive Race Engineer retained for switching back to this provider.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub engineer_parked: bool,
     /// The account (`crate::accounts`) it runs with; `None`: the user's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,

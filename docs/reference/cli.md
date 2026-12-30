@@ -297,6 +297,137 @@ List providers and their machines.
 pitwall machine list [OPTIONS]
 ```
 
+### machine preflight
+
+Check the Agentworks version and list ready VM sites and templates.
+
+```bash
+pitwall machine preflight [OPTIONS]
+```
+
+### machine create
+
+Provision and initialize an Agentworks VM (asks every time).
+
+```bash
+pitwall machine create [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+| Option | |
+|---|---|
+| `--site <SITE>` | A ready vm-site from machine preflight. |
+| `--template <TEMPLATE>` | A vm-template from machine preflight. |
+| `--admin-template <ADMIN_TEMPLATE>` | An admin-template from machine preflight. |
+| `--accept-routes` | Accept Tailscale subnet routes, including future approved routes. |
+
+### machine verify
+
+Verify the Agentworks admin connection without starting the VM.
+
+```bash
+pitwall machine verify [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+### machine start
+
+Start an Agentworks VM (asks every time).
+
+```bash
+pitwall machine start [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+### machine stop
+
+Stop an Agentworks VM and interrupt its sessions (asks every time).
+
+```bash
+pitwall machine stop [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+### machine backup
+
+Back up an Agentworks VM and its data (asks every time).
+
+```bash
+pitwall machine backup [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+### machine import-host-keys
+
+Import a VM's existing trusted SSH host keys into Agentworks (asks every time).
+
+```bash
+pitwall machine import-host-keys [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+### machine recover
+
+Repair SSH and Tailscale on an Agentworks VM (asks every time).
+
+```bash
+pitwall machine recover [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+### machine reinit
+
+Reapply an Agentworks VM's stored setup (asks every time).
+
+```bash
+pitwall machine reinit [OPTIONS] <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+| Option | |
+|---|---|
+| `--accept-routes` | Accept Tailscale subnet routes, including future approved routes. |
+
+### machine delete
+
+Permanently delete an Agentworks VM without forcing removal of dependents (asks every time).
+
+```bash
+pitwall machine delete [OPTIONS] --confirm <NAME> <NAME>
+```
+
+| Argument | |
+|---|---|
+| `NAME` |  |
+
+| Option | |
+|---|---|
+| `--confirm <NAME>` | Repeat the exact VM name to confirm the deletion request. Required. |
+
 ### machine form
 
 What `agent new --machine` takes there: the machine's form, with the choices it has now (read-only).

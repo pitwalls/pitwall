@@ -2,7 +2,7 @@
 //! VM, from agw's own read-only listings, and the `agw session create`
 //! command its answers become.
 //!
-//! agw 0.19 (`agw session create --help`, agentworks' `sessions/manager/
+//! agw 0.19–0.22 (`agw session create --help`, agentworks' `sessions/manager/
 //! _create_plan.py`): a session is created *and started* in one workspace —
 //! an existing one (`--workspace`) or a new one (`--new-workspace
 //! [--workspace-name] [--workspace-template]`) — as the VM's admin user

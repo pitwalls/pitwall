@@ -1,7 +1,7 @@
 # Race Engineer (optional assistant agent)
 
-Pitwall stays AI-free. The Race Engineer is an ordinary agent pane (Claude or
-Codex, on the user's own subscription) that Pitwall launches with a skill
+Pitwall stays AI-free. The Race Engineer is an ordinary agent pane (using the
+user's chosen CLI and login) that Pitwall launches with a skill
 teaching it the Pitwall CLI and agw. Pitwall must work fully without it.
 
 ## Building blocks
@@ -33,7 +33,7 @@ an agent"); diagnose "why is this agent unknown?"; batch queueing ("queue
 
 **Opening it.** The headset button in the top bar's right group and "Race
 Engineer" in ⌘K (`crates/pitwall-app/src/main_screen/engineer.rs`). There is
-at most one: a running engineer is shown, a stopped one is started again
+at most one visible engineer. A running engineer is shown, a stopped one is started again
 (resuming its conversation), and a new one is created when there is none,
 in the current space. It is shown under the selected project (the focused
 agent's, else the project space's, else home) and marked with an
@@ -46,8 +46,19 @@ works fully without it, and a build without its files just reports that.
 `auto` (Claude Code if installed, else the first installed agent; the
 default), a kind id from New agent (`claude`, `codex`, `gemini`, `opencode`,
 `aider`, a kind from `~/.pitwall/agents/*.toml`, …) or `custom` with
-`engineer.command` (an approval setting: it runs a command). A stopped
-engineer of another kind is replaced by a new one the next time it opens.
+`engineer.command` (an approval setting: it runs a command). The palette action **Switch Race Engineer provider** opens this setting.
+Saving selects the next start. **Switch now** asks for confirmation before
+replacing the running terminal. Pitwall starts the selected provider first.
+The previous record stays in storage with `engineer_parked` set. Returning
+to a provider (or the same custom command) reuses its record and resumes
+its conversation when supported. Queued prompts stay with their provider,
+with automatic sending paused for a nonempty queue. A new provider uses
+the original project’s account selection for its own kind.
+
+**Agentworks setup.** The palette action **Set up Agentworks with Race Engineer**
+and the New Agent shortcut queue a read-only preflight request. Race Engineer
+runs locally. Machine changes go through the CLI and require separate approval.
+The setup request replaces the greeting for a new engineer.
 
 **Knowledge, per launch, without touching any agent's global config**
 (`pitwall_core::engineer`). Every launch (create, restart, resume):

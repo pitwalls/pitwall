@@ -24,6 +24,8 @@ pub mod method {
     pub const AGENT_REFRESH: &str = "agent.refresh";
     /// → [`ProviderMachines`](super::ProviderMachines)`[]`
     pub const MACHINE_LIST: &str = "machine.list";
+    /// [`MachineOperation`](super::MachineOperation) → [`MachineReport`](super::MachineReport).
+    pub const MACHINE_OPERATE: &str = "machine.operate";
     /// [`FormRequest`](super::FormRequest) → [`CreateForm`](super::CreateForm):
     /// how new agents are made on one machine (read-only; the provider
     /// lists its choices there).
@@ -584,6 +586,54 @@ pub struct ApprovalAnswer {
     /// quits (ignored unless `rememberable`).
     #[serde(default)]
     pub remember: bool,
+}
+
+/// A closed set of Agentworks operations. No arbitrary flags, programs, specs
+/// or credentials cross the socket. Only discovery and verification are reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum MachineOperation {
+    Preflight,
+    Create {
+        name: String,
+        site: Option<String>,
+        template: Option<String>,
+        admin_template: Option<String>,
+        #[serde(default)]
+        accept_routes: bool,
+    },
+    Verify { name: String },
+    Start { name: String },
+    Stop { name: String },
+    Backup { name: String },
+    ImportHostKeys { name: String },
+    Recover { name: String },
+    Reinit {
+        name: String,
+        #[serde(default)]
+        accept_routes: bool,
+    },
+    Delete { name: String, confirm: String },
+}
+
+/// Only ready choices from Agentworks. Never include specs or credentials.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineChoices {
+    pub sites: Vec<String>,
+    pub templates: Vec<String>,
+    pub admin_templates: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineReport {
+    pub version: Option<String>,
+    pub message: String,
+    /// Present on a successful preflight. An empty list of sites means
+    /// there is no ready site on which to create a VM.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<MachineChoices>,
 }
 
 #[cfg(test)]
