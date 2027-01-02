@@ -420,3 +420,20 @@ See [api.md](api.md) "Explorer". Types are generated from
   window); the PDF engine in `pitwall-app/src/platform/pdf.rs` (the API,
   `can_view_pdf`) and `pdf_macos.rs` (PDFKit, tested on macOS with PDFs
   made by hand and a password-protected one in `platform/testdata`).
+
+
+### Audio and video files
+
+The Files viewer plays local MP4/M4V, MOV, WebM and OGV video and MP3, M4A,
+AAC, WAV, FLAC, OGG and Opus audio with the system web engine's controls.
+Playback is manual: play/pause, seeking and volume are inside the file tab.
+Codec support depends on the installed system engine; an unplayable file shows
+an error, with **Open in default app** available below the player. Remote files
+remain read-only metadata previews and are not downloaded for playback.
+
+A preview streams a single already-open local file through an unguessable URL
+on a private loopback listener. HTTP byte ranges support seeking without reading
+large files into memory. The player cannot navigate to external sites, arbitrary
+local paths or another listener. Switching tabs, hiding the viewer or closing it
+stops playback and releases the preview's stream; showing the file again starts
+a fresh, paused player. Playback is not persisted or started automatically.

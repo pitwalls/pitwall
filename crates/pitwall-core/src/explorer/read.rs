@@ -24,7 +24,7 @@ const BINARY_EXT: &[&str] = &[
     "avif", "pdf", "zip", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar", "tar", "jar", "war",
     "class", "o", "a", "so", "dylib", "dll", "exe", "bin", "wasm", "woff", "woff2", "ttf", "otf",
     "eot", "mp3", "mp4", "m4a", "mov", "avi", "mkv", "webm", "wav", "flac", "ogg", "sqlite", "db",
-    "pyc",
+    "pyc", "m4v", "ogv", "aac", "opus",
 ];
 
 /// Images the viewer draws (contents read separately, [`read_bytes`]).

@@ -59,6 +59,8 @@ pub enum Policy {
     Web,
     /// Sandboxed self-contained artifact; no external navigation.
     Artifact,
+    /// Host-generated media player, confined to its private loopback listener.
+    Media(u16),
 }
 
 /// A main-frame address `policy` keeps in the view. Anything else is
@@ -66,6 +68,7 @@ pub enum Policy {
 /// other scheme (file:, custom app schemes like `msteams:`) isn't opened.
 pub fn stays(policy: Policy, url: &str) -> bool {
     match policy {
+        Policy::Media(port) => url.starts_with(&format!("http://127.0.0.1:{port}/")),
         Policy::Local => allowed(url),
         Policy::Web => is_http(url),
         Policy::Artifact => url.starts_with("data:text/html;base64,") || matches!(url, "about:blank" | "about:srcdoc"),
@@ -74,7 +77,7 @@ pub fn stays(policy: Policy, url: &str) -> bool {
 
 /// A cancelled main-frame address that opens in the browser instead.
 pub fn to_browser(policy: Policy, url: &str) -> bool {
-    policy != Policy::Artifact && is_http(url) && !stays(policy, url)
+    !matches!(policy, Policy::Artifact | Policy::Media(_)) && is_http(url) && !stays(policy, url)
 }
 
 use pitwall_proto::web::is_http;
@@ -218,6 +221,16 @@ mod tests {
     use super::{editing_key, stays, store_id, to_browser, Policy};
     use pitwall_core::accounts::{web_profile_dir, DEFAULT};
     use std::path::Path;
+
+    #[test]
+    fn media_stays_on_its_own_listener_and_never_opens_the_browser() {
+        let policy = Policy::Media(43210);
+        assert!(stays(policy, "http://127.0.0.1:43210/token/media"));
+        for url in ["http://127.0.0.1:43211/token/", "http://127.0.0.1:43210.example.com/", "https://example.com", "file:///tmp/clip.mp4", "data:text/html,test"] {
+            assert!(!stays(policy, url));
+            assert!(!to_browser(policy, url));
+        }
+    }
 
     #[test]
     fn artifacts_never_navigate_to_files_or_network_or_open_a_browser() {
