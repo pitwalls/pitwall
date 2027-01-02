@@ -813,19 +813,19 @@ mod tests {
         let paths = Paths::new(t.path().join("pw"));
         let mut accounts = Accounts::default();
         let fields = GitFields {
-            name: "IFC bot".into(), user_name: "sp-agent-aleksandre-dev".into(),
-            email: "sp-agent-aleksandre-dev".into(), ..Default::default()
+            name: "Test bot".into(), user_name: "sp-agent-example-dev".into(),
+            email: "sp-agent-example-dev".into(), ..Default::default()
         };
         let bot = accounts.add_git(&paths, &fields).unwrap();
         let env = git_env(&bot, false);
         for key in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] {
-            assert_eq!(env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()), Some("sp-agent-aleksandre-dev"));
+            assert_eq!(env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()), Some("sp-agent-example-dev"));
         }
         // Exercise Git's parser against a private HOME; no user/global config is written.
         let output = std::process::Command::new("git").args(["var", "GIT_AUTHOR_IDENT"])
             .env("HOME", t.path()).env("GIT_CONFIG_NOSYSTEM", "1").envs(env).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert!(String::from_utf8_lossy(&output.stdout).starts_with("sp-agent-aleksandre-dev <sp-agent-aleksandre-dev> "));
+        assert!(String::from_utf8_lossy(&output.stdout).starts_with("sp-agent-example-dev <sp-agent-example-dev> "));
         assert!(!t.path().join(".gitconfig").exists());
         for email in ["", "bad email", "bot\nother", "bot\0other", "<bot>"] {
             let invalid = GitFields { email: email.into(), ..fields.clone() };
